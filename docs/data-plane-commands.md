@@ -89,7 +89,7 @@ in bold.
 | `thread` | `list` | `--needs-attention`, `--title-contains`, `--filter`, `--top` (25), `--skip` | `GET /api/v1/threads`, or `/threads/needsAttention` | All four roles | 1 | **Built** |
 | | `show` | **`--thread-id`** | `GET /api/v1/threads/{id}` | All four roles | 1 | **Built** |
 | | `create` | **`--message`**, `--subagent`, `--no-wait` | `POST /api/v1/threads`, then waits like `wait` | Standard User | 1 | **Built** |
-| | `send` | **`--thread-id`**, **`--message`**, `--no-wait` | `POST /api/v1/threads/{id}/messages`, then waits like `wait` | Standard User | 1 | **Built** |
+| | `send` | **`--thread-id`**, **`--message`**, `--no-wait`, `--subagent` (phase 2) | `POST /api/v1/threads/{id}/messages`, then waits like `wait` | Standard User | 1 | **Built** |
 | | `list-messages` | **`--thread-id`**, `--top` (all), `--skip` | `GET /api/v1/threads/{id}/messages` | All four roles | 1 | **Built** |
 | | `wait` | **`--thread-id`**, `--timeout` (3600), `--interval` (1) | Polls `GET /api/v1/threads/{id}/messages` until `state` isn't `Processing` | All four roles | 1 | **Built** |
 | | `cancel` | **`--thread-id`** | `POST /api/v1/threads/{id}/cancel` | Standard User | 2 | Planned |
@@ -211,6 +211,7 @@ Send a message to a thread and wait for the agent's reply.
 | `--thread-id`, `-t` | Yes | | The thread's ID | Path |
 | `--message` | Yes | | The message | `text` |
 | `--no-wait` | No | Off | Return once the message is accepted | |
+| `--subagent` | No | The main agent | Phase 2. The subagent that answers this message, checked like `create --subagent` | `agent` |
 
 REST:
 - `POST /api/v1/threads/{threadId}/messages` with `{"text": "..."}` returns 201 with the message.
@@ -609,6 +610,9 @@ incident platform. This replaces `incident query` from the earlier commands at t
 
 ## Changes to existing commands
 
+- `thread send` (phase 2): add `--subagent`, sent as the message's `agent` and checked like
+  `create --subagent`. Until then, follow-ups go to the main agent, because `create --subagent`
+  reaches only the first message.
 - `knowledge list` (phase 2): add each file's index state from `GET /api/v1/AgentMemory/files`,
   which returns `{"files": [{name, isIndexed, errorReason}], "continuationToken"}` and pages with
   `pageSize` and `continuationToken`. A new file can show an `errorReason` for about a minute
@@ -637,8 +641,6 @@ incident platform. This replaces `incident query` from the earlier commands at t
    lists and large agents still need a test at scale.
 4. **The real contract:** the provisional API description should be replaced by the service's own
    once one is published.
-5. **Subagent follow-ups:** `--subagent` reaches only the first message, so follow-ups from
-   `thread send` go to the main agent. Should `send` take `--subagent` too?
 
 ## How the commands are built
 
