@@ -59,6 +59,8 @@ WRITE_ROLES = (("Standard User", "user"), ("Administrator", "admin"))
 
 WAIT_TIMEOUT_SECONDS = 3600
 WAIT_INTERVAL_SECONDS = 1
+# How long 'thread wait' waits for the agent to start on the last message before it gives up.
+NOT_STARTED_SECONDS = 60
 # No largest page was found, so this only bounds how much each request returns.
 MESSAGES_PAGE_SIZE = 100
 THREAD_FILTER_FIELDS = (
@@ -403,6 +405,10 @@ class ThreadListMessages(_AgentDataPlaneCommand, _MessagePages, _GeneratedThread
         return self._messages
 
 
+def _is_user(message):
+    return str((message.get("author") or {}).get("role") or "").lower() == "user"
+
+
 def _reply(messages):
     """The text of the agent's messages since the last user message, and those messages.
 
@@ -410,7 +416,7 @@ def _reply(messages):
     wrote."""
     start = 0
     for index, message in enumerate(messages):
-        if str((message.get("author") or {}).get("role") or "").lower() == "user":
+        if _is_user(message):
             start = index + 1
     replies = messages[start:]
     text = "\n\n".join(m["text"].strip() for m in replies if isinstance(m.get("text"), str) and m["text"].strip())
@@ -439,7 +445,7 @@ def _pending_questions(messages):
 class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMessages):
     """Wait until the agent stops working on a thread.
 
-    Checks the thread every --interval seconds until its state isn't Processing, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the command says so. A Failed run, or reaching --timeout, makes the command fail.
+    Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the command says so. A Failed run, or reaching --timeout, makes the command fail, and so does an agent that hasn't started on the last message after 60 seconds.
     Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
     :example: Wait up to 10 minutes for the agent's reply
@@ -447,6 +453,8 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
     """
 
     _result = None
+    # Where the thread's last user message is, so later checks read the thread from there on.
+    _from = 0
 
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
@@ -478,28 +486,50 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
     def _output(self, *args, **kwargs):
         return self._result
 
+    def _answered(self):
+        """Whether a complete message follows the thread's last user message."""
+        messages = self._list_messages(skip=self._from)
+        users = [index for index, message in enumerate(messages) if _is_user(message)]
+        if not users:
+            return bool(messages)
+        self._from += users[-1]
+        return users[-1] < len(messages) - 1
+
     def _wait(self):
         thread_id = _arg_value(self.ctx.args.thread_id)
         timeout = _arg_value(self.ctx.args.timeout) or WAIT_TIMEOUT_SECONDS
         interval = _arg_value(self.ctx.args.interval) or WAIT_INTERVAL_SECONDS
-        deadline = time.monotonic() + timeout
+        start = time.monotonic()
+        started = False
+        self._from = 0
         progress = self.cli_ctx.get_progress_controller()
         progress.begin()
         try:
             while True:
                 progress.add(message="Waiting for the agent")
                 _, state = self._messages_page(0, 0)
-                if state != "Processing":
+                # Until the agent starts on a message just sent, the state can still be Idle, or the Waiting or
+                # PendingApproval from before. So the run is over only after Processing, or once it has answered.
+                if state == "Processing":
+                    started = True
+                elif started or self._answered():
                     break
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
+                elapsed = time.monotonic() - start
+                limit = timeout if started else min(timeout, NOT_STARTED_SECONDS)
+                if elapsed >= limit:
+                    if started:
+                        raise CLIError(
+                            f"The agent was still working on thread '{thread_id}' after {limit} seconds. Run "
+                            f"'az sre thread wait --thread-id {thread_id}' with the same agent options to keep "
+                            "waiting.")
                     raise CLIError(
-                        f"The agent was still working on thread '{thread_id}' after {timeout} seconds. Run "
-                        f"'az sre thread wait --thread-id {thread_id}' with the same agent options to keep waiting.")
-                time.sleep(min(interval, remaining))
+                        f"The agent didn't start on the last message in thread '{thread_id}' within {limit} "
+                        f"seconds. Run 'az sre thread wait --thread-id {thread_id}' with the same agent options to "
+                        "keep waiting, or check the agent with 'az sre agent show'.")
+                time.sleep(min(interval, limit - elapsed))
         finally:
             progress.end()
-        reply, replies = _reply(self._list_messages())
+        reply, replies = _reply(self._list_messages(skip=self._from))
         if state == "Failed":
             raise CLIError(f"The agent's run on thread '{thread_id}' failed." + (f" It said: {reply}" if reply else ""))
         if state == "PendingApproval":

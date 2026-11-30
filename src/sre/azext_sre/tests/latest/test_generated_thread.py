@@ -257,6 +257,55 @@ class ThreadCommandTests(unittest.TestCase):
         self.assertEqual(self._arm_lookups(), 1)
         self.sleep.assert_called_once_with(1)
 
+    def test_create_waits_for_the_run_to_start(self):
+        # The new thread reads Idle until the agent starts on its first message.
+        self._route("POST", THREADS, (201, {"id": THREAD}))
+        self._route("GET", MESSAGES,
+                    (200, {"value": [], "state": "Idle"}),
+                    (200, {"value": [_message("User", "Why?")], "state": "Idle"}),
+                    (200, {"value": [], "state": "Processing"}),
+                    (200, {"value": [], "state": "Idle"}),
+                    (200, {"value": [_message("User", "Why?"), _message("SREAgent", "Because.")], "state": "Idle"}))
+        self.assertEqual(self._invoke("create", "--message", "Why?"),
+                         {"threadId": THREAD, "state": "Idle", "reply": "Because."})
+        self.assertEqual([call[2]["top"] for call in self._calls()[1:]], [["0"], ["100"], ["0"], ["0"], ["100"]])
+
+    def test_send_ignores_the_state_left_from_before_the_message(self):
+        # The thread still reads Waiting, from the agent's question, until the agent starts on the answer.
+        question = _message("SREAgent", "Red or blue?", userQuestion={"question": "Red or blue?", "status": "Pending"})
+        self._route("POST", MESSAGES, (201, {"id": "00000000-0000-0000-0000-000000000000", "text": "Blue"}))
+        self._route("GET", MESSAGES,
+                    (200, {"value": [], "state": "Waiting"}),
+                    (200, {"value": [_message("User", "Ask me"), question, _message("User", "Blue")],
+                           "state": "Waiting"}),
+                    (200, {"value": [], "state": "Processing"}),
+                    (200, {"value": [], "state": "Idle"}),
+                    (200, {"value": [_message("User", "Blue"), _message("SREAgent", "Blue it is.")], "state": "Idle"}))
+        self.assertEqual(self._invoke("send", "-t", THREAD, "--message", "Blue"),
+                         {"threadId": THREAD, "state": "Idle", "reply": "Blue it is."})
+        # Once it has found the last user message, it reads the thread from there on.
+        self.assertEqual(self._calls()[-1][2], {"orderby": ["timeStamp"], "top": ["100"], "skip": ["2"]})
+
+    def test_wait_after_send_no_wait_waits_for_the_reply(self):
+        # The last message is the user's and the agent hasn't started on it, so the reply before it isn't the answer.
+        self._route("GET", MESSAGES,
+                    (200, {"value": [], "state": "Idle"}),
+                    (200, {"value": [_message("User", "Why?"), _message("SREAgent", "Old."), _message("User", "And?")],
+                           "state": "Idle"}),
+                    (200, {"value": [], "state": "Idle"}),
+                    (200, {"value": [_message("User", "And?"), _message("SREAgent", "New.")], "state": "Idle"}))
+        self.assertEqual(self._invoke("wait", "-t", THREAD)["reply"], "New.")
+
+    def test_wait_gives_up_when_the_agent_doesnt_start(self):
+        self._route("GET", MESSAGES, (200, {"value": [_message("User", "Why?")], "state": "Idle"}))
+        clock = [0.0]
+        self.sleep.side_effect = lambda seconds: clock.__setitem__(0, clock[0] + seconds)
+        with patch("azext_sre.data_plane.time.monotonic", lambda: clock[0]):
+            code, _, errors = self._run("wait", "-t", THREAD, "--interval", "25")
+        self.assertNotEqual(code, 0)
+        self.assertIn(f"didn't start on the last message in thread '{THREAD}' within 60 seconds", errors)
+        self.assertEqual([call.args for call in self.sleep.call_args_list], [(25,), (25,), (10,)])
+
     def test_create_no_wait_returns_the_new_thread(self):
         self._route("POST", THREADS, (201, {"id": THREAD, "title": "Why"}))
         self.assertEqual(self._invoke("create", "--message", "Why?", "--no-wait"), {"id": THREAD, "title": "Why"})

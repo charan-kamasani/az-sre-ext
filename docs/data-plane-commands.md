@@ -91,7 +91,7 @@ in bold.
 | | `create` | **`--message`**, `--subagent`, `--no-wait` | `POST /api/v1/threads`, then waits like `wait` | Standard User | 1 | **Built** |
 | | `send` | **`--thread-id`**, **`--message`**, `--no-wait`, `--subagent` (phase 2) | `POST /api/v1/threads/{id}/messages`, then waits like `wait` | Standard User | 1 | **Built** |
 | | `list-messages` | **`--thread-id`**, `--top` (all), `--skip` | `GET /api/v1/threads/{id}/messages` | All four roles | 1 | **Built** |
-| | `wait` | **`--thread-id`**, `--timeout` (3600), `--interval` (1) | Polls `GET /api/v1/threads/{id}/messages` until `state` isn't `Processing` | All four roles | 1 | **Built** |
+| | `wait` | **`--thread-id`**, `--timeout` (3600), `--interval` (1) | Polls `GET /api/v1/threads/{id}/messages` until the agent has answered the last message and `state` isn't `Processing` | All four roles | 1 | **Built** |
 | | `cancel` | **`--thread-id`** | `POST /api/v1/threads/{id}/cancel` | Standard User | 2 | Planned |
 | | `rename` | **`--thread-id`**, **`--title`** | `POST /api/v1/threads/{id}/title` | Standard User | 2 | Planned |
 | | `delete` | **`--thread-id`**, `--yes` | `DELETE /api/v1/threads/{id}` | Administrator only | 2 | Planned |
@@ -195,8 +195,9 @@ REST:
 - `agent` applies to that message only. In a live check, a subagent whose handoff description said
   never to hand off to it answered the first message, and the main agent answered a `send` that
   followed.
-- The thread starts `Processing`; one-word replies reached `Idle` in 2 to 5 seconds. Unless
-  `--no-wait` is given, the CLI then waits like `thread wait`.
+- The thread reads `Idle` until the agent starts on the message, then `Processing`; one-word
+  replies were done in 2 to 5 seconds. Unless `--no-wait` is given, the CLI then waits like
+  `thread wait`.
 - Output: `{"threadId", "state", "reply"}`, where `reply` is the text of the agent's messages since
   the last user message. With `--no-wait`, the thread the service returned.
 
@@ -259,8 +260,12 @@ Wait until the agent stops working on a thread.
 | `--interval` | No | 1 | Seconds between checks | |
 
 REST:
-- Polls `GET /api/v1/threads/{threadId}/messages?top=0` until `state` isn't `Processing`, then
-  reads the messages for the reply.
+- Polls `GET /api/v1/threads/{threadId}/messages?top=0` until `state` isn't `Processing` and the
+  agent has answered the last user message, then reads the messages for the reply.
+- Until the agent starts on a message just sent, `state` still reads `Idle`, or the `Waiting` or
+  `PendingApproval` the thread had before. So the CLI counts the run as over only after it has seen
+  `Processing`, or once a complete message follows the last user message. It reads the thread from
+  that user message on, and fails if the agent hasn't started within 60 seconds.
 - States seen: `Processing`, `Idle`, `PendingApproval` (also while a command waits for
   authorization) and `Waiting` (the agent asked a question; `thread list --needs-attention` shows it
   pending on `Question`). The API reference also lists `Completed` and `Failed`.
