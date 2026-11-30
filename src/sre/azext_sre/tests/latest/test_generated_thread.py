@@ -312,6 +312,14 @@ class ThreadCommandTests(unittest.TestCase):
             {"orderby": ["timeStamp"], "top": ["50"], "skip": ["102"]},
         ])
 
+    def test_list_messages_leaves_out_the_reply_being_written(self):
+        # While the agent writes a reply, the service puts it first on every page.
+        writing = _message("SREAgent", "Becau", isComplete=False)
+        self._route("GET", MESSAGES, (200, {"value": [writing, _message("User", "Why?"), _message("SREAgent", "Hi")],
+                                            "state": "Processing"}))
+        self.assertEqual([m["text"] for m in self._invoke("list-messages", "-t", THREAD)], ["Why?", "Hi"])
+        self.assertEqual([m["text"] for m in self._invoke("list-messages", "-t", THREAD, "--top", "1")], ["Why?"])
+
     def test_wait_points_to_pending_approvals(self):
         pending = _message("SREAgent", "", azCliExecution={"status": "Pending", "command": "az group update -n rg"})
         self._route("GET", MESSAGES, (200, {"value": [_message("User", "Tag it"), pending],

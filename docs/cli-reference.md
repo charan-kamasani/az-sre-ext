@@ -2127,7 +2127,7 @@ List threads, most recently active first.
 
 List a thread's messages, oldest first.
 
-Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+A reply the agent is still writing is left out until it's complete. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
 **Syntax**
 

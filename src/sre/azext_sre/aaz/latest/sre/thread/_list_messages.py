@@ -18,6 +18,7 @@ from azure.cli.core.aaz import *
 class ListMessages(AAZCommand):
     """List a thread's messages, oldest first.
 
+    A reply the agent is still writing is left out until it's complete.
     Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
     :example: List a thread's messages

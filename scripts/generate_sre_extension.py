@@ -229,7 +229,10 @@ DATA_PLANE_COMMAND_HELP = {
     },
     ("sre", "thread", "list-messages"): {
         "short": "List a thread's messages, oldest first.",
-        "lines": [_READ_ROLE_HELP],
+        "lines": [
+            "A reply the agent is still writing is left out until it's complete.",
+            _READ_ROLE_HELP,
+        ],
     },
     ("sre", "thread", "list-needs-attention"): {
         "short": "List the items waiting on you across the agent. Called by 'sre thread list --needs-attention'.",

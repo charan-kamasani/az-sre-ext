@@ -329,15 +329,18 @@ class _MessagePages:
         return page.get("value") or [], state if isinstance(state, str) else None
 
     def _list_messages(self, top=None, skip=0):
-        """Every message from skip on, or the first top of them. The API returns no nextLink or total, so a short
-        page means the end."""
+        """Every message from skip on, or the first top of them.
+
+        The API returns no nextLink or total, so a short page means the end. While the agent is writing a reply,
+        the service also puts that reply, marked isComplete false, first on every page; it's left out."""
         messages = []
         while True:
             size = MESSAGES_PAGE_SIZE if top is None else min(MESSAGES_PAGE_SIZE, top - len(messages))
             page, _ = self._messages_page(size, skip + len(messages))
+            page = [message for message in page if message.get("isComplete") is not False]
             messages.extend(page)
             if len(page) < size or (top is not None and len(messages) >= top):
-                return messages
+                return messages if top is None else messages[:top]
 
 
 class ThreadList(_AgentDataPlaneCommand, _GeneratedThreadList):
