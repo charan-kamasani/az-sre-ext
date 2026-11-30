@@ -441,7 +441,7 @@ reject.
 REST:
 - `GET /api/v1/threads/needsAttention` lists pending agent commands across the agent, with
   `threadId`, `pendingOn` (for example `"Approval, CliExecution"`), `executionId` and
-  `executionType`. `GET /api/v1/threads/pendingApprovals` returned the same items.
+  `executionType`.
 - `GET /api/v1/approvals/{threadId}` returns a bare array of the thread's tool approvals. It stayed
   `[]` while an agent command was pending.
 - Proposed order: the `needsAttention` items, then `approvals/{threadId}`, then pending executions
