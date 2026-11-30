@@ -639,10 +639,12 @@ like the ARM commands. What the generator expresses and what `azext_sre/data_pla
 |---|---|
 | Command and option names, help, examples and the preview flag | `--agent-url`, which skips the ARM lookup, and the https `*.azuresre.ai` check on any endpoint |
 | The agent endpoint from ARM and the `https://azuresre.dev` token | No redirects, because the token would follow them, and no retries of a 500 (bad OData) or of a POST, which could start the agent twice |
-| Requests: paths, escaped IDs, query parameters, the fixed sort order, and JSON bodies with `--message` and `--subagent` | Readable errors for the five error shapes and the HTML page, roles on a 403, and the stopped-agent 404 |
-| Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, and no empty messages | `--title-contains` and `--needs-attention` on `thread list` |
+| Requests: paths, escaped IDs, query parameters, the fixed sort order, and JSON bodies with `--message` and `--subagent` | Readable errors for the five error shapes and the HTML 500 page, roles on a 403, and the stopped-agent 404 |
+| Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, and no empty messages | `--message`, `--filter` and `--title-contains` taken as typed, and `--title-contains` and `--needs-attention` on `thread list` |
 | Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages`, the subagent check, the 422 hint, and `thread wait`, which `create` and `send` run |
 
 The generator only accepts error responses shaped like `{"error": {"code", "message"}}`, so the
 other shapes can't be declared. It also has no hook for the endpoint or for options that change
-which route is called.
+which route is called. Generated string options read their value as AAZ shorthand syntax, which
+drops the quotes around a value that starts with `'` (or fails when text follows them), refuses
+`null` and shows help for `??`, so options that take free text are switched to take it as typed.

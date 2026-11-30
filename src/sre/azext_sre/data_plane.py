@@ -11,6 +11,8 @@
 #     on any endpoint before a token is sent to it;
 #   - readable errors for the agent API's five JSON error shapes and its HTML
 #     500 page, including the roles a 403 needs;
+#   - --message, --filter and --title-contains taken as typed, not as AAZ
+#     shorthand syntax;
 #   - 'thread list --title-contains' and '--needs-attention', paging in
 #     'thread list-messages', the subagent check in 'thread create', and
 #     'thread wait', which 'thread create' and 'send' run unless --no-wait.
@@ -26,6 +28,7 @@ import time
 from urllib.parse import urlparse
 
 from azure.cli.core.aaz import AAZBoolArg, AAZIntArg, AAZIntArgFormat, AAZStrArg, register_command
+from azure.cli.core.aaz._arg_action import AAZSimpleTypeArgAction
 from azure.cli.core.aaz.exceptions import AAZUnknownFieldError
 from azure.cli.core.azclierror import (
     AzureInternalError, AzureResponseError, BadRequestError, CLIError, ForbiddenError, InvalidArgumentValueError,
@@ -70,6 +73,31 @@ def _optional_arg(args, name):
         return _arg_value(getattr(args, name))
     except AAZUnknownFieldError:
         return None
+
+
+class _TextArg(AAZStrArg):
+    """A string option whose value is used as typed.
+
+    AAZ reads a string option's value as shorthand syntax: a value that starts with a single quote is a quoted
+    string, so the quotes are dropped, or the command fails when text follows the closing quote; 'null' is
+    refused; and '??' shows help without running the command. Chat text and OData filters can look like any of
+    these.
+    """
+
+    def _build_cmd_action(self):
+        class Action(AAZSimpleTypeArgAction):
+            _schema = self
+
+            @classmethod
+            def decode_str(cls, value):
+                return value
+
+        return Action
+
+
+def _take_as_typed(arg):
+    """Make a generated string option a _TextArg, keeping its generated options, help and checks."""
+    arg.__class__ = _TextArg
 
 
 class _AgentApiRetryPolicy(RetryPolicy):
@@ -253,15 +281,15 @@ class _AgentDataPlaneCommand:
                     "still starting. Check its runningState with 'az sre agent show', start it with "
                     "'az sre agent start', or try again in a minute.")
             return self._not_found(message)
-        if "html" in (response.headers.get("Content-Type") or "").lower():
-            return AzureInternalError(self._page_message(status))
         detail = message or "no details"
-        if status == 400:
-            return BadRequestError(f"The agent rejected the request (400): {detail}")
         if status in (502, 503, 504):
             return AzureInternalError(
                 f"The agent's API isn't answering ({status}: {detail}). If the agent was just started, try again in "
                 "a minute or two.")
+        if status == 500 and "html" in (response.headers.get("Content-Type") or "").lower():
+            return AzureInternalError(self._page_message())
+        if status == 400:
+            return BadRequestError(f"The agent rejected the request (400): {detail}")
         if status >= 500:
             return AzureInternalError(f"The agent's API failed ({status}): {detail}")
         return AzureResponseError(f"The agent's API answered {status}: {detail}")
@@ -276,9 +304,10 @@ class _AgentDataPlaneCommand:
             return ResourceNotFoundError(f"Thread '{thread_id}' wasn't found on the agent.")
         return ResourceNotFoundError(f"The agent's API answered 404: {message}")
 
-    def _page_message(self, status):
-        return (f"The agent's API answered {status} with its web page instead of an error. Try again, and if it "
-                "keeps failing, check the agent with 'az sre agent show'.")
+    def _page_message(self):
+        """The error for a 500 with the agent's web page instead of an error body."""
+        return ("The agent's API failed (500) and answered with its web page instead of an error. Try again, and if "
+                "it keeps failing, check the agent with 'az sre agent show'.")
 
     def _call(self, command_cls, **command_args):
         """Run another data-plane command against the endpoint this one already resolved, without a second ARM
@@ -318,7 +347,8 @@ class ThreadList(_AgentDataPlaneCommand, _GeneratedThreadList):
         if cls._args_schema is not None:
             return cls._args_schema
         schema = super()._build_arguments_schema(*args, **kwargs)
-        schema.title_contains = AAZStrArg(
+        _take_as_typed(schema.filter)
+        schema.title_contains = _TextArg(
             options=["--title-contains"],
             help="Only threads whose title contains this text, ignoring case.",
         )
@@ -346,11 +376,11 @@ class ThreadList(_AgentDataPlaneCommand, _GeneratedThreadList):
         _GeneratedThreadListNeedsAttention.ThreadsListNeedsAttention(ctx=self.ctx)()
         self.post_operations()
 
-    def _page_message(self, status):
+    def _page_message(self):
         if _arg_value(self.ctx.args.filter) and not _arg_value(self.ctx.args.needs_attention):
-            return (f"The agent couldn't run the filter ({status}). It answers this way to a syntax error or a "
-                    f"field it can't filter on. Filterable fields include {THREAD_FILTER_FIELDS}.")
-        return super()._page_message(status)
+            return ("The agent couldn't run the filter (500). It answers this way to a syntax error or a field it "
+                    f"can't filter on. Filterable fields include {THREAD_FILTER_FIELDS}.")
+        return super()._page_message()
 
 
 class ThreadShow(_AgentDataPlaneCommand, _GeneratedThreadShow):
@@ -469,8 +499,8 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
 
 
 class _WaitsForReply:
-    """--no-wait, and otherwise 'thread wait' after the request, for the commands that start the agent. Put it
-    before _AgentDataPlaneCommand in the bases."""
+    """For the commands that send the agent a message: the message as typed, --no-wait, and otherwise
+    'thread wait' after the request. Put it before _AgentDataPlaneCommand in the bases."""
 
     ROLES = WRITE_ROLES
     _reply = None
@@ -480,6 +510,7 @@ class _WaitsForReply:
         if cls._args_schema is not None:
             return cls._args_schema
         schema = super()._build_arguments_schema(*args, **kwargs)
+        _take_as_typed(schema.message)
         schema.no_wait = AAZBoolArg(
             options=["--no-wait"],
             help="Return as soon as the service accepts the message, without waiting for the agent's reply.",

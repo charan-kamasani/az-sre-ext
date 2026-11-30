@@ -217,6 +217,27 @@ class ThreadCommandTests(unittest.TestCase):
         self.assertEqual([call[:2] for call in self._calls()], [
             ("GET", THREADS), ("POST", THREADS), ("GET", f"{THREADS}/{THREAD}"), ("GET", f"{THREADS}/{THREAD}")])
 
+    def test_free_text_is_sent_as_typed(self):
+        # AAZ would read a leading quote, null or ?? in a string option as shorthand syntax.
+        texts = ("'kubectl get pods' returns nothing", "'yes'", "null", "??")
+        self._route("POST", THREADS, (201, {"id": THREAD}))
+        self._route("POST", MESSAGES, (201, {"id": THREAD}))
+        self._route("GET", THREADS, (200, {"value": []}))
+        for text in texts:
+            self._invoke("create", "--message", text, "--no-wait")
+            self._invoke("send", "-t", THREAD, "--message", text, "--no-wait")
+        self._invoke("list", "--filter", "'Incident' eq source", "--title-contains", "'quoted'")
+        self.assertEqual([json.loads(r.body) for r in self.requests if r.method == "POST"],
+                         [body for text in texts for body in ({"startMessage": {"text": text}}, {"text": text})])
+        self.assertEqual(self._calls()[-1][2]["filter"],
+                         ["('Incident' eq source) and contains(tolower(title),'''quoted''')"])
+
+        self.requests.clear()
+        code, _, errors = self._run("create", "--message", "")
+        self.assertNotEqual(code, 0)
+        self.assertIn("--message", errors)
+        self.assertEqual(self.requests, [])
+
     def test_create_waits_for_the_reply_and_uses_the_body_id(self):
         self._route("POST", THREADS, (201, {"id": THREAD, "title": "Why"}))
         self._route("GET", MESSAGES,
@@ -326,6 +347,7 @@ class ThreadCommandTests(unittest.TestCase):
                 (409, {"message": "Busy."}, "application/json", "Busy."),
                 (500, "Failed to getIncident", "application/json", "Failed to getIncident"),
                 (500, b"<!doctype html>", "text/html", "couldn't run the filter"),
+                (503, b"<html>Service Unavailable</html>", "text/html", "isn't answering (503"),
                 (403, None, None, "SRE Agent Reader, SRE Agent Standard User, SRE Agent Author or SRE Agent "
                                   "Administrator"),
                 (404, None, None, "while the agent is stopped or still starting")):

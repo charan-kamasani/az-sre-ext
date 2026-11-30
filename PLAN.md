@@ -66,14 +66,15 @@ hard part, creating a useful agent is.
   token would follow them), no retries of a 500 or a POST (azure-core's
   defaults retry both, so a bad filter took seconds longer and a failed
   create could be sent twice), readable errors for the API's five error
-  shapes,
-  its HTML 500 page and 403s, `--title-contains`, `--needs-attention`,
-  message paging, the subagent check and `thread wait`, which `create` and
-  `send` run unless `--no-wait`. Offline tests run the real CLI against a fake
-  agent API. Every command and option passed against a disposable agent in
-  swedencentral, including review-mode approvals, a stopped agent, and 403s
-  as Reader and with no role; the agent and its resource group were then
-  deleted.
+  shapes, its HTML 500 page and 403s, `--title-contains`,
+  `--needs-attention`, message paging, the subagent check, `thread wait`,
+  which `create` and `send` run unless `--no-wait`, and free-text options
+  (`--message`, `--filter`, `--title-contains`) that take their value as
+  typed rather than as AAZ shorthand syntax.
+  Offline tests run the real CLI against a fake agent API. Every command and
+  option passed against a disposable agent in swedencentral, including
+  review-mode approvals, a stopped agent, and 403s as Reader and with no
+  role; the agent and its resource group were then deleted.
 - Scope decision (2026-11-06): `az sre` is control-plane only. The data-plane
   `thread` and `incident` groups were removed; the last version is preserved at
   git tag `data-plane-thread-incident`. `response-plan` stays ARM-first and

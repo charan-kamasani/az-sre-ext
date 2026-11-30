@@ -100,6 +100,9 @@ same way, from a provisional API description, then customized in
    only what the generator can't express: extra options in
    `_build_arguments_schema`, command-specific errors in `_explain`, and
    follow-up calls with `_call`, which reuses the endpoint already found.
+   Pass a generated option that takes free text, such as a message or a
+   filter, to `_take_as_typed`; otherwise AAZ reads its value as shorthand
+   syntax and mishandles a value that starts with `'`, `null` or `??`.
 5. **Test.** Add offline tests next to
    [`test_generated_thread.py`](src/sre/azext_sre/tests/latest/test_generated_thread.py),
    which runs the real CLI against a fake agent API at
