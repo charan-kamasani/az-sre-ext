@@ -31,6 +31,7 @@ from azure.cli.core.azclierror import (
     AzureInternalError, AzureResponseError, BadRequestError, CLIError, ForbiddenError, InvalidArgumentValueError,
     MutuallyExclusiveArgumentError, RequiredArgumentMissingError, ResourceNotFoundError, UnauthorizedError)
 from azure.core.exceptions import HttpResponseError
+from azure.core.pipeline.policies import RetryPolicy
 from knack.log import get_logger
 
 from .aaz.latest._clients import AAZMicrosoftAppDataPlaneClient
@@ -71,9 +72,23 @@ def _optional_arg(args, name):
         return None
 
 
+class _AgentApiRetryPolicy(RetryPolicy):
+    """azure-core's retries, except for a 500, and for a POST unless the service asks with Retry-After.
+
+    The agent's API answers bad OData with a 500, so retrying it only adds seconds, and a resent thread create
+    or send could start the agent twice.
+    """
+
+    def is_retry(self, settings, response):
+        if not response.http_response.headers.get("Retry-After") and (
+                response.http_response.status_code == 500 or response.http_request.method.upper() == "POST"):
+            return False
+        return super().is_retry(settings, response)
+
+
 def _guard_data_plane_client():
     """Resolve the generated client's endpoint from --agent-url when it's given, send a token only to an https
-    *.azuresre.ai endpoint, and don't follow redirects.
+    *.azuresre.ai endpoint, don't follow redirects, and retry less.
 
     The generated client always reads the endpoint from the agent's ARM resource and trusts whatever it says,
     and azure-core's token policy runs after its redirect policy, so a redirect would get the token too. aaz-dev
@@ -101,7 +116,8 @@ def _guard_data_plane_client():
         return endpoint
 
     def _build_configuration(cls, ctx, credential, **kwargs):
-        return build_configuration(cls, ctx, credential, **{**kwargs, "permit_redirects": False})
+        return build_configuration(cls, ctx, credential, **{
+            **kwargs, "permit_redirects": False, "retry_policy": _AgentApiRetryPolicy(**kwargs)})
 
     _build_base_url._sre_guarded = True
     client._build_base_url = classmethod(_build_base_url)

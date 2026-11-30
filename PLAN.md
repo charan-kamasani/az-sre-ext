@@ -63,7 +63,10 @@ hard part, creating a useful agent is.
   help, preview flag, requests, the fixed sort order, and client-side checks
   of GUIDs, paging values and empty messages. `azext_sre/data_plane.py` adds
   `--agent-url`, the https `*.azuresre.ai` endpoint check, no redirects (the
-  token would follow them), readable errors for the API's five error shapes,
+  token would follow them), no retries of a 500 or a POST (azure-core's
+  defaults retry both, so a bad filter took seconds longer and a failed
+  create could be sent twice), readable errors for the API's five error
+  shapes,
   its HTML 500 page and 403s, `--title-contains`, `--needs-attention`,
   message paging, the subagent check and `thread wait`, which `create` and
   `send` run unless `--no-wait`. Offline tests run the real CLI against a fake

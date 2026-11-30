@@ -206,6 +206,17 @@ class ThreadCommandTests(unittest.TestCase):
         self.assertEqual([urlparse(r.url).hostname for r in self.requests if "Authorization" in r.headers],
                          ["management.azure.com", "myagent.hash.eastus2.azuresre.ai"])
 
+    def test_only_safe_requests_are_retried(self):
+        # The service answers bad OData with a 500, and a resent create could start the agent twice.
+        self._route("GET", THREADS, (500, b"<!doctype html>", "text/html"))
+        self._run("list", "--filter", "bogus eq 1")
+        self._route("POST", THREADS, (503, {"error": "Service unavailable"}))
+        self._run("create", "--message", "Why?")
+        self._route("GET", f"{THREADS}/{THREAD}", (503, None), (200, {"id": THREAD}))
+        self.assertEqual(self._invoke("show", "-t", THREAD), {"id": THREAD})
+        self.assertEqual([call[:2] for call in self._calls()], [
+            ("GET", THREADS), ("POST", THREADS), ("GET", f"{THREADS}/{THREAD}"), ("GET", f"{THREADS}/{THREAD}")])
+
     def test_create_waits_for_the_reply_and_uses_the_body_id(self):
         self._route("POST", THREADS, (201, {"id": THREAD, "title": "Why"}))
         self._route("GET", MESSAGES,

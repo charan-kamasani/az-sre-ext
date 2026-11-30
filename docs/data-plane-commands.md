@@ -638,7 +638,7 @@ like the ARM commands. What the generator expresses and what `azext_sre/data_pla
 | Generated from the API description and generator settings | Added in `data_plane.py` |
 |---|---|
 | Command and option names, help, examples and the preview flag | `--agent-url`, which skips the ARM lookup, and the https `*.azuresre.ai` check on any endpoint |
-| The agent endpoint from ARM and the `https://azuresre.dev` token | No redirects, because the token would follow them |
+| The agent endpoint from ARM and the `https://azuresre.dev` token | No redirects, because the token would follow them, and no retries of a 500 (bad OData) or of a POST, which could start the agent twice |
 | Requests: paths, escaped IDs, query parameters, the fixed sort order, and JSON bodies with `--message` and `--subagent` | Readable errors for the five error shapes and the HTML page, roles on a 403, and the stopped-agent 404 |
 | Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, and no empty messages | `--title-contains` and `--needs-attention` on `thread list` |
 | Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages`, the subagent check, the 422 hint, and `thread wait`, which `create` and `send` run |
