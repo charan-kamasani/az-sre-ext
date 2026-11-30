@@ -158,7 +158,7 @@
       ],
       "get": {
         "operationId": "ThreadMessages_List",
-        "description": "List a thread's messages, oldest first. The response's state says whether the agent is still working on the thread. top=0 returns only the state.",
+        "description": "List a thread's messages, oldest first. The response's state says whether the agent is still working on the thread. top=0 returns the state without stored messages. While the agent is writing a reply, every page also starts with that reply, marked isComplete false.",
         "x-ms-pageable": {
           "nextLinkName": null
         },
@@ -206,7 +206,7 @@
       },
       "post": {
         "operationId": "ThreadMessages_Send",
-        "description": "Send a message to a thread. While the agent is still working on the thread, the service returns 422 with {\"message\": \"...\"}. The returned message has an empty ID.",
+        "description": "Send a message to a thread. While the agent is still working on the thread, the service returns 422 with {\"message\": \"...\"}. A message sent while the agent waits for an answer to its question (state Waiting) answers it. The returned message has an empty ID.",
         "parameters": [
           {
             "name": "body",
@@ -282,7 +282,7 @@
         },
         "agent": {
           "type": "string",
-          "description": "Name of the subagent that handles the thread. The service ignores an unknown name and uses the main agent."
+          "description": "Name of the subagent that answers this message. Later messages without it go to the main agent. The service ignores an unknown name and uses the main agent."
         }
       }
     },
@@ -313,7 +313,7 @@
         },
         "source": {
           "type": "string",
-          "description": "Conversation, Incident or ScheduledTask."
+          "description": "Where the thread came from, for example Conversation, Incident or ScheduledTask."
         },
         "createdTimestamp": {
           "type": "string",
@@ -366,7 +366,7 @@
         },
         "pendingOn": {
           "type": "string",
-          "description": "For example \"Approval, CliExecution\"."
+          "description": "For example \"Approval, CliExecution\", or \"Question\" when the agent asked a question."
         },
         "pendingSince": {
           "type": "string",
@@ -380,7 +380,7 @@
         },
         "executionType": {
           "type": "string",
-          "description": "azCliExecution, kubectlExecution or psqlExecution."
+          "description": "For example azCliExecution."
         }
       }
     },
@@ -397,7 +397,7 @@
     },
     "Message": {
       "type": "object",
-      "description": "A message in a thread. Besides text, a message has one field per kind of content, such as approval, azCliExecution, kubectlExecution, psqlExecution, mcpToolExecution, hookExecution and userQuestion.",
+      "description": "A message in a thread. Besides text, a message has one field per kind of content, such as approval, azCliExecution, kubectlExecution, psqlExecution, mcpToolExecution, hookExecution and userQuestion (a question the agent asked, with its options and status).",
       "additionalProperties": true,
       "properties": {
         "id": {
@@ -431,7 +431,7 @@
         },
         "state": {
           "type": "string",
-          "description": "Whether the agent is working on the thread. Seen: Processing, Idle and PendingApproval. The API reference also lists Waiting, Completed and Failed."
+          "description": "Whether the agent is working on the thread. Seen: Processing, Idle, PendingApproval and Waiting (the agent asked a question). The API reference also lists Completed and Failed."
         }
       }
     },

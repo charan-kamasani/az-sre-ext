@@ -2061,7 +2061,7 @@ Prints the thread's ID, the agent's state and its reply. With --no-wait it print
 | --- | --- | --- | --- | --- | --- |
 | `--agent-name` | String | No |  |  | Name of the SRE Agent. |
 | `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
-| `--subagent` | String | No |  |  | Start the thread with this subagent instead of the main agent. |
+| `--subagent` | String | No |  |  | Send the first message to this subagent instead of the main agent. |
 | `--message` | String | Yes |  |  | The first message. |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name; 'az sre endpoint show' prints it. |
 | `--no-wait` | Flag | No |  |  | Return as soon as the service accepts the message, without waiting for the agent's reply. |

@@ -71,7 +71,7 @@ class Create(AAZCommand):
         _args_schema = cls._args_schema
         _args_schema.subagent = AAZStrArg(
             options=["--subagent"],
-            help={"short-summary": "Start the thread with this subagent instead of the main agent.", "long-summary": "The CLI checks that the subagent exists, because the service would ignore an unknown name."},
+            help={"short-summary": "Send the first message to this subagent instead of the main agent.", "long-summary": "Later messages go to the main agent. The CLI checks that the subagent exists, because the service would ignore an unknown name."},
         )
         _args_schema.message = AAZStrArg(
             options=["--message"],

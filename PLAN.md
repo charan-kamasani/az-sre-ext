@@ -74,7 +74,12 @@ hard part, creating a useful agent is.
   Offline tests run the real CLI against a fake agent API. Every command and
   option passed against a disposable agent in swedencentral, including
   review-mode approvals, a stopped agent, and 403s as Reader and with no
-  role; the agent and its resource group were then deleted.
+  role; the agent and its resource group were then deleted. A second
+  disposable agent confirmed the later fixes: free text sent as typed, a bad
+  filter failing in about 4 seconds instead of 9, the reply still being
+  written left out of `list-messages`, `--subagent` reaching only the first
+  message, and the hint that says how to answer when the agent asks a
+  question (state `Waiting`); it was deleted too.
 - Scope decision (2026-11-06): `az sre` is control-plane only. The data-plane
   `thread` and `incident` groups were removed; the last version is preserved at
   git tag `data-plane-thread-incident`. `response-plan` stays ARM-first and

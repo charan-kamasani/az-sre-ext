@@ -19,7 +19,7 @@ rest.
 | The [API reference](https://sre.azure.com/docs/reference/api-reference) (an older copy is on [Learn](https://learn.microsoft.com/azure/sre-agent/api-reference)) | Documents routes, the token audience, request bodies, status codes and a streaming hub. It doesn't document paging, filters or most response shapes. |
 | The [Azure MCP Server](https://github.com/microsoft/mcp)'s SRE Agent tools (`tools/Azure.Mcp.Tools.SreAgent`) | Thread, approval and memory routes and bodies. |
 | The built-in SRE Agent role definitions | Read from ARM with `az role definition list`. |
-| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` commands against another test agent. |
+| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` commands against two more test agents. |
 
 The agent's API has no machine-readable description, so every route below was checked against a
 running agent before it was planned.
@@ -186,12 +186,15 @@ Start a thread and wait for the agent's reply.
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
 | `--message` | Yes | | The first message | `startMessage.text` |
-| `--subagent` | No | The main agent | Start the thread with this subagent. The service ignores an unknown name, so the CLI checks it first with `GET /api/v2/extendedAgent/agents/{name}` | `startMessage.agent` |
+| `--subagent` | No | The main agent | The subagent that answers the first message. Later messages go to the main agent. The service ignores an unknown name, so the CLI checks it first with `GET /api/v2/extendedAgent/agents/{name}` | `startMessage.agent` |
 | `--no-wait` | No | Off | Print the new thread as soon as it exists | |
 
 REST:
 - `POST /api/v1/threads` with `{"startMessage": {"text": "...", "agent": "..."}}` returns 201 with
   the thread. The service fills in the author.
+- `agent` applies to that message only. In a live check, a subagent whose handoff description said
+  never to hand off to it answered the first message, and the main agent answered a `send` that
+  followed.
 - The thread starts `Processing`; one-word replies reached `Idle` in 2 to 5 seconds. Unless
   `--no-wait` is given, the CLI then waits like `thread wait`.
 - Output: `{"threadId", "state", "reply"}`, where `reply` is the text of the agent's messages since
@@ -215,6 +218,8 @@ REST:
 - While the agent is `Processing`, the service returns 422 `{"message": "The agent is currently busy ..."}`;
   the CLI says to run `thread wait` and send again. A missing thread returns 404, and empty text
   returns 400 (the CLI refuses empty text first).
+- While the agent waits for an answer to its question (`Waiting`), a sent message answers it: the
+  agent went on with the answer, and the question's `status` became `Cancelled`.
 - Unless `--no-wait` is given, the CLI then waits like `thread wait`. Output as for `create`.
 
 ### az sre thread list-messages (built)
@@ -231,11 +236,13 @@ List a thread's messages, oldest first.
 
 REST:
 - `GET /api/v1/threads/{threadId}/messages?orderby=timeStamp&top=&skip=` returns 200
-  `{"value": [message], "state": "<state>"}`. `top=0` returns only the state.
+  `{"value": [message], "state": "<state>"}`. `top=0` returns the state without stored messages.
+- While the agent is writing a reply, the service also puts that reply, with `isComplete` false,
+  first on every page, ahead of older messages. The CLI leaves it out until it's complete.
 - Message fields: `id`, `timeStamp`, `author` (`role` is `User` or `SREAgent`, `userId`,
   `displayName`), `text`, `isComplete`, and one field per kind of content. These include
   `approval`, `azCliExecution`, `kubectlExecution`, `psqlExecution`, `mcpToolExecution`,
-  `hookExecution` and `userQuestion`.
+  `hookExecution` and `userQuestion` (the question, its `options` and its `status`).
 - The CLI asks for 100 messages at a time and stops at a short page or at `--top`.
 
 ### az sre thread wait (built)
@@ -253,10 +260,12 @@ Wait until the agent stops working on a thread.
 REST:
 - Polls `GET /api/v1/threads/{threadId}/messages?top=0` until `state` isn't `Processing`, then
   reads the messages for the reply.
-- States seen: `Processing`, `Idle` and `PendingApproval` (also while a command waits for
-  authorization). The API reference also lists `Waiting`, `Completed` and `Failed`.
+- States seen: `Processing`, `Idle`, `PendingApproval` (also while a command waits for
+  authorization) and `Waiting` (the agent asked a question; `thread list --needs-attention` shows it
+  pending on `Question`). The API reference also lists `Completed` and `Failed`.
 - On `PendingApproval`, the CLI names the commands waiting for approval and points to
-  `thread list --needs-attention`. On `Failed`, it exits non-zero.
+  `thread list --needs-attention`. On `Waiting`, it prints the question with its options and the
+  `thread send` command that answers it. On `Failed`, it exits non-zero.
 - Output as for `create`.
 
 ### az sre thread cancel
@@ -628,6 +637,8 @@ incident platform. This replaces `incident query` from the earlier commands at t
    lists and large agents still need a test at scale.
 4. **The real contract:** the provisional API description should be replaced by the service's own
    once one is published.
+5. **Subagent follow-ups:** `--subagent` reaches only the first message, so follow-ups from
+   `thread send` go to the main agent. Should `send` take `--subagent` too?
 
 ## How the commands are built
 
@@ -641,7 +652,7 @@ like the ARM commands. What the generator expresses and what `azext_sre/data_pla
 | The agent endpoint from ARM and the `https://azuresre.dev` token | No redirects, because the token would follow them, and no retries of a 500 (bad OData) or of a POST, which could start the agent twice |
 | Requests: paths, escaped IDs, query parameters, the fixed sort order, and JSON bodies with `--message` and `--subagent` | Readable errors for the five error shapes and the HTML 500 page, roles on a 403, and the stopped-agent 404 |
 | Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, and no empty messages | `--message`, `--filter` and `--title-contains` taken as typed, and `--title-contains` and `--needs-attention` on `thread list` |
-| Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages`, the subagent check, the 422 hint, and `thread wait`, which `create` and `send` run |
+| Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, and `thread wait` with its approval and question hints, which `create` and `send` run |
 
 The generator only accepts error responses shaped like `{"error": {"code", "message"}}`, so the
 other shapes can't be declared. It also has no hook for the endpoint or for options that change
