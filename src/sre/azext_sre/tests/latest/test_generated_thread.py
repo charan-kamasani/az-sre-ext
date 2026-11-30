@@ -255,7 +255,7 @@ class ThreadCommandTests(unittest.TestCase):
         ])
         self.assertEqual(json.loads(self.requests[1].body), {"startMessage": {"text": "Why?"}})
         self.assertEqual(self._arm_lookups(), 1)
-        self.sleep.assert_called_once_with(5)
+        self.sleep.assert_called_once_with(1)
 
     def test_create_no_wait_returns_the_new_thread(self):
         self._route("POST", THREADS, (201, {"id": THREAD, "title": "Why"}))

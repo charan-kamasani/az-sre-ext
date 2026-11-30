@@ -91,7 +91,7 @@ in bold.
 | | `create` | **`--message`**, `--subagent`, `--no-wait` | `POST /api/v1/threads`, then waits like `wait` | Standard User | 1 | **Built** |
 | | `send` | **`--thread-id`**, **`--message`**, `--no-wait` | `POST /api/v1/threads/{id}/messages`, then waits like `wait` | Standard User | 1 | **Built** |
 | | `list-messages` | **`--thread-id`**, `--top` (all), `--skip` | `GET /api/v1/threads/{id}/messages` | All four roles | 1 | **Built** |
-| | `wait` | **`--thread-id`**, `--timeout` (3600), `--interval` (5) | Polls `GET /api/v1/threads/{id}/messages` until `state` isn't `Processing` | All four roles | 1 | **Built** |
+| | `wait` | **`--thread-id`**, `--timeout` (3600), `--interval` (1) | Polls `GET /api/v1/threads/{id}/messages` until `state` isn't `Processing` | All four roles | 1 | **Built** |
 | | `cancel` | **`--thread-id`** | `POST /api/v1/threads/{id}/cancel` | Standard User | 2 | Planned |
 | | `rename` | **`--thread-id`**, **`--title`** | `POST /api/v1/threads/{id}/title` | Standard User | 2 | Planned |
 | | `delete` | **`--thread-id`**, `--yes` | `DELETE /api/v1/threads/{id}` | Administrator only | 2 | Planned |
@@ -255,7 +255,7 @@ Wait until the agent stops working on a thread.
 |---|---|---|---|---|
 | `--thread-id`, `-t` | Yes | | The thread's ID | Path |
 | `--timeout` | No | 3600 | Seconds to wait before giving up, which fails the command | |
-| `--interval` | No | 5 | Seconds between checks | |
+| `--interval` | No | 1 | Seconds between checks | |
 
 REST:
 - Polls `GET /api/v1/threads/{threadId}/messages?top=0` until `state` isn't `Processing`, then

@@ -58,7 +58,7 @@ READ_ROLES = (("Reader", "reader"), ("Standard User", "user"), ("Author", "autho
 WRITE_ROLES = (("Standard User", "user"), ("Administrator", "admin"))
 
 WAIT_TIMEOUT_SECONDS = 3600
-WAIT_INTERVAL_SECONDS = 5
+WAIT_INTERVAL_SECONDS = 1
 # No largest page was found, so this only bounds how much each request returns.
 MESSAGES_PAGE_SIZE = 100
 THREAD_FILTER_FIELDS = (

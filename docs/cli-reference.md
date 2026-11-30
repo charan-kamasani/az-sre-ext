@@ -2224,7 +2224,7 @@ Checks the thread every --interval seconds until its state isn't Processing, the
 | `-t`, `--thread-id` | String | Yes |  |  | The thread's ID, a GUID. |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name; 'az sre endpoint show' prints it. |
 | `--timeout` | Integer | No | 3600 |  | Seconds to wait before giving up. |
-| `--interval` | Integer | No | 5 |  | Seconds between checks. |
+| `--interval` | Integer | No | 1 |  | Seconds between checks. |
 
 **Examples**
 
