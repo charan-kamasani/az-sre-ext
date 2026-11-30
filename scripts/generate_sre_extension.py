@@ -225,6 +225,9 @@ DATA_PLANE_COMMAND_HELP = {
         "lines": [
             "The agent takes one message at a time. While it's still working on the thread, run "
             "'az sre thread wait' first.",
+            "When the agent is waiting for your answer to its question, the message answers it.",
+            "When the agent is waiting for an approval, the message cancels the pending approvals and the commands "
+            "waiting on them, so the command asks first. --yes skips the question.",
             _WRITE_ROLE_HELP,
         ],
     },

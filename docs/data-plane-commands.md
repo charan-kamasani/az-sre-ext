@@ -89,7 +89,7 @@ in bold.
 | `thread` | `list` | `--needs-attention`, `--title-contains`, `--filter`, `--top` (25), `--skip` | `GET /api/v1/threads`, or `/threads/needsAttention` | All four roles | 1 | **Built** |
 | | `show` | **`--thread-id`** | `GET /api/v1/threads/{id}` | All four roles | 1 | **Built** |
 | | `create` | **`--message`**, `--subagent`, `--no-wait` | `POST /api/v1/threads`, then waits like `wait` | Standard User | 1 | **Built** |
-| | `send` | **`--thread-id`**, **`--message`**, `--no-wait`, `--subagent` (phase 2) | `POST /api/v1/threads/{id}/messages`, then waits like `wait` | Standard User | 1 | **Built** |
+| | `send` | **`--thread-id`**, **`--message`**, `--no-wait`, `--yes`, `--subagent` (phase 2) | `POST /api/v1/threads/{id}/messages`, then waits like `wait` | Standard User | 1 | **Built** |
 | | `list-messages` | **`--thread-id`**, `--top` (all), `--skip` | `GET /api/v1/threads/{id}/messages` | All four roles | 1 | **Built** |
 | | `wait` | **`--thread-id`**, `--timeout` (3600), `--interval` (1) | Polls `GET /api/v1/threads/{id}/messages` until the agent has answered the last message and `state` isn't `Processing` | All four roles | 1 | **Built** |
 | | `cancel` | **`--thread-id`** | `POST /api/v1/threads/{id}/cancel` | Standard User | 2 | Planned |
@@ -212,6 +212,7 @@ Send a message to a thread and wait for the agent's reply.
 | `--thread-id`, `-t` | Yes | | The thread's ID | Path |
 | `--message` | Yes | | The message | `text` |
 | `--no-wait` | No | Off | Return once the message is accepted | |
+| `--yes`, `-y` | No | Off | Don't ask first when the message would cancel pending approvals | |
 | `--subagent` | No | The main agent | Phase 2. The subagent that answers this message, checked like `create --subagent` | `agent` |
 
 REST:
@@ -222,6 +223,10 @@ REST:
   returns 400 (the CLI refuses empty text first).
 - While the agent waits for an answer to its question (`Waiting`), a sent message answers it: the
   agent went on with the answer, and the question's `status` became `Cancelled`.
+- While the agent waits for an approval (`PendingApproval`), a sent message cancels the pending
+  approvals and the commands waiting on them, and the agent works on the message instead. So unless
+  `--yes` is given, the CLI first reads the state with `GET .../messages?top=0`, and in
+  `PendingApproval` it names the commands that would be cancelled and asks before sending.
 - Unless `--no-wait` is given, the CLI then waits like `thread wait`. Output as for `create`.
 
 ### az sre thread list-messages (built)
@@ -660,7 +665,7 @@ like the ARM commands. What the generator expresses and what `azext_sre/data_pla
 | The agent endpoint from ARM and the `https://azuresre.dev` token | No redirects, because the token would follow them, and no retries of a 500 (bad OData) or of a POST, which could start the agent twice |
 | Requests: paths, escaped IDs, query parameters, the fixed sort order, and JSON bodies with `--message` and `--subagent` | Readable errors for the five error shapes and the HTML 500 page, roles on a 403, and the stopped-agent 404 |
 | Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, and no empty messages | `--message`, `--filter` and `--title-contains` taken as typed, and `--title-contains` and `--needs-attention` on `thread list` |
-| Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, and `thread wait` with its approval and question hints, which `create` and `send` run |
+| Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, the question `send` asks before it cancels pending approvals, and `thread wait` with its approval and question hints, which `create` and `send` run |
 
 The generator only accepts error responses shaped like `{"error": {"code", "message"}}`, so the
 other shapes can't be declared. It also has no hook for the endpoint or for options that change

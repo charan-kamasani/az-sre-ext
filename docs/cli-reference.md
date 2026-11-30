@@ -2043,7 +2043,7 @@ These commands call the agent's own API, so the agent must be running and you ne
 | `create` | `az sre thread create [--agent-name <value>] [--resource-group <value>] [--subagent <value>] --message <value> [--agent-url <value>] [--no-wait]` |
 | `list` | `az sre thread list [--agent-name <value>] [--resource-group <value>] [--filter <value>] [--skip <integer>] [--top <integer>] [--agent-url <value>] [--title-contains <value>] [--needs-attention {false,true}]` |
 | `list-messages` | `az sre thread list-messages [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--skip <integer>] [--top <integer>] [--agent-url <value>]` |
-| `send` | `az sre thread send [--agent-name <value>] [--resource-group <value>] --thread-id <value> --message <value> [--agent-url <value>] [--no-wait]` |
+| `send` | `az sre thread send [--agent-name <value>] [--resource-group <value>] --thread-id <value> --message <value> [--agent-url <value>] [--no-wait] [--yes {false,true}]` |
 | `show` | `az sre thread show [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--agent-url <value>]` |
 | `wait` | `az sre thread wait [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--agent-url <value>] [--timeout <integer>] [--interval <integer>]` |
 
@@ -2159,11 +2159,11 @@ A reply the agent is still writing is left out until it's complete. Needs a runn
 
 Send a message to a thread and wait for the agent's reply.
 
-The agent takes one message at a time. While it's still working on the thread, run 'az sre thread wait' first. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
+The agent takes one message at a time. While it's still working on the thread, run 'az sre thread wait' first. When the agent is waiting for your answer to its question, the message answers it. When the agent is waiting for an approval, the message cancels the pending approvals and the commands waiting on them, so the command asks first. --yes skips the question. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
 **Syntax**
 
-`az sre thread send [--agent-name <value>] [--resource-group <value>] --thread-id <value> --message <value> [--agent-url <value>] [--no-wait]`
+`az sre thread send [--agent-name <value>] [--resource-group <value>] --thread-id <value> --message <value> [--agent-url <value>] [--no-wait] [--yes {false,true}]`
 
 | Option / aliases | Type | Required | Default | Allowed values | Description |
 | --- | --- | --- | --- | --- | --- |
@@ -2173,6 +2173,7 @@ The agent takes one message at a time. While it's still working on the thread, r
 | `--message` | String | Yes |  |  | The message to send. |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name; 'az sre endpoint show' prints it. |
 | `--no-wait` | Flag | No |  |  | Return as soon as the service accepts the message, without waiting for the agent's reply. |
+| `--yes`, `-y` | Boolean | No |  | `false`, `true` | Send without asking first when the agent is waiting for an approval, which the message cancels. |
 
 **Examples**
 

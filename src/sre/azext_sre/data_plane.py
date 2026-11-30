@@ -14,7 +14,8 @@
 #   - --message, --filter and --title-contains taken as typed, not as AAZ
 #     shorthand syntax;
 #   - 'thread list --title-contains' and '--needs-attention', paging in
-#     'thread list-messages', the subagent check in 'thread create', and
+#     'thread list-messages', the subagent check in 'thread create', the
+#     question 'thread send' asks before it cancels pending approvals, and
 #     'thread wait', which 'thread create' and 'send' run unless --no-wait.
 # Classes without @register_command keep the generated command's name, help,
 # examples and preview flag, which scripts/generate_sre_extension.py sets.
@@ -33,6 +34,7 @@ from azure.cli.core.aaz.exceptions import AAZUnknownFieldError
 from azure.cli.core.azclierror import (
     AzureInternalError, AzureResponseError, BadRequestError, CLIError, ForbiddenError, InvalidArgumentValueError,
     MutuallyExclusiveArgumentError, RequiredArgumentMissingError, ResourceNotFoundError, UnauthorizedError)
+from azure.cli.core.util import user_confirmation
 from azure.core.exceptions import HttpResponseError
 from azure.core.pipeline.policies import RetryPolicy
 from knack.log import get_logger
@@ -591,6 +593,26 @@ class _ThreadShowSubagent(_AgentDataPlaneCommand, _GeneratedThreadShowSubagent):
             "leave out --subagent to use the main agent.")
 
 
+class _ThreadState(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMessages):
+    """Not registered: 'thread send' runs it to see whether the thread waits for an approval."""
+
+    AZ_NAME = None
+    ROLES = WRITE_ROLES
+    _result = None
+
+    def _execute_operations(self):
+        self.pre_operations()
+        _, state = self._messages_page(0, 0)
+        commands = []
+        if state == "PendingApproval":
+            commands = sorted(set(filter(None, _pending_commands(_reply(self._list_messages())[1]))))
+        self._result = {"state": state, "pendingCommands": commands}
+        self.post_operations()
+
+    def _output(self, *args, **kwargs):
+        return self._result
+
+
 class ThreadCreate(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadCreate):
 
     def pre_operations(self):
@@ -610,6 +632,35 @@ class ThreadCreate(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadCreat
 
 
 class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
+
+    @classmethod
+    def _build_arguments_schema(cls, *args, **kwargs):
+        if cls._args_schema is not None:
+            return cls._args_schema
+        schema = super()._build_arguments_schema(*args, **kwargs)
+        schema.yes = AAZBoolArg(
+            options=["--yes", "-y"],
+            help="Send without asking first when the agent is waiting for an approval, which the message cancels.",
+        )
+        return schema
+
+    def pre_operations(self):
+        super().pre_operations()
+        if not _arg_value(self.ctx.args.yes):
+            self._confirm(_arg_value(self.ctx.args.thread_id))
+
+    def _confirm(self, thread_id):
+        """Ask first when the thread waits for an approval: the service cancels the pending approvals and the
+        commands waiting on them, and runs the new message instead."""
+        self.ctx.get_http_client(DATA_PLANE_CLIENT)
+        thread = self._call(_ThreadState, thread_id=thread_id)
+        if thread["state"] == "PendingApproval":
+            commands = "; ".join(thread["pendingCommands"])
+            user_confirmation(
+                f"The agent is waiting for an approval on thread '{thread_id}'"
+                + (f" before it runs: {commands}" if commands else "")
+                + ". Sending a message cancels the pending approvals and the commands waiting on them, and the "
+                "agent works on your message instead. Send it anyway?")
 
     def post_operations(self):
         super().post_operations()

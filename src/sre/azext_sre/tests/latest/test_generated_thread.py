@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 from azure.cli.core import get_default_cli
 from azure.cli.core.extension import DevExtension
 from azure.core.credentials import AccessToken
+from knack.prompting import NoTTYException
 from requests import Response
 
 
@@ -222,6 +223,7 @@ class ThreadCommandTests(unittest.TestCase):
         texts = ("'kubectl get pods' returns nothing", "'yes'", "null", "??")
         self._route("POST", THREADS, (201, {"id": THREAD}))
         self._route("POST", MESSAGES, (201, {"id": THREAD}))
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "Idle"}))
         self._route("GET", THREADS, (200, {"value": []}))
         for text in texts:
             self._invoke("create", "--message", text, "--no-wait")
@@ -276,13 +278,16 @@ class ThreadCommandTests(unittest.TestCase):
         self._route("POST", MESSAGES, (201, {"id": "00000000-0000-0000-0000-000000000000", "text": "Blue"}))
         self._route("GET", MESSAGES,
                     (200, {"value": [], "state": "Waiting"}),
+                    (200, {"value": [], "state": "Waiting"}),
                     (200, {"value": [_message("User", "Ask me"), question, _message("User", "Blue")],
                            "state": "Waiting"}),
                     (200, {"value": [], "state": "Processing"}),
                     (200, {"value": [], "state": "Idle"}),
                     (200, {"value": [_message("User", "Blue"), _message("SREAgent", "Blue it is.")], "state": "Idle"}))
-        self.assertEqual(self._invoke("send", "-t", THREAD, "--message", "Blue"),
-                         {"threadId": THREAD, "state": "Idle", "reply": "Blue it is."})
+        with patch("knack.prompting.prompt_y_n") as prompt:
+            self.assertEqual(self._invoke("send", "-t", THREAD, "--message", "Blue"),
+                             {"threadId": THREAD, "state": "Idle", "reply": "Blue it is."})
+        prompt.assert_not_called()  # A message answers the question, so there's nothing to confirm.
         # Once it has found the last user message, it reads the thread from there on.
         self.assertEqual(self._calls()[-1][2], {"orderby": ["timeStamp"], "top": ["100"], "skip": ["2"]})
 
@@ -326,10 +331,41 @@ class ThreadCommandTests(unittest.TestCase):
         self.assertEqual(self._arm_lookups(), 1)
 
     def test_send_to_a_busy_thread_says_to_wait(self):
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "Processing"}))
         self._route("POST", MESSAGES, (422, {"message": "The agent is currently busy processing your request."}))
         code, _, errors = self._run("send", "-t", THREAD, "--message", "And?")
         self.assertNotEqual(code, 0)
         self.assertIn(f"az sre thread wait --thread-id {THREAD}", errors)
+        self.assertEqual([call[:2] for call in self._calls()], [("GET", MESSAGES), ("POST", MESSAGES)])
+
+    def test_send_asks_before_cancelling_a_pending_approval(self):
+        pending = _message("SREAgent", "", azCliExecution={"status": "Pending", "command": "az group update -n rg"})
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "PendingApproval"}),
+                    (200, {"value": [_message("User", "Tag it"), pending], "state": "PendingApproval"}))
+        self._route("POST", MESSAGES, (201, {"id": "00000000-0000-0000-0000-000000000000", "text": "Stop"}))
+        send = ("send", "-t", THREAD, "--message", "Stop", "--no-wait")
+        with patch("knack.prompting.prompt_y_n", return_value=False) as prompt:
+            code, _, errors = self._run(*send)
+        self.assertNotEqual(code, 0)
+        self.assertIn("Operation cancelled", errors)
+        self.assertIn(f"approval on thread '{THREAD}' before it runs: az group update -n rg. Sending a message cancels "
+                      "the pending approvals and the commands waiting on them", prompt.call_args.args[0])
+        self.assertNotIn("POST", [call[0] for call in self._calls()])
+
+        with patch("knack.prompting.prompt_y_n", side_effect=NoTTYException):
+            code, _, errors = self._run(*send)
+        self.assertNotEqual(code, 0)
+        self.assertIn("Use --yes", errors)
+        self.assertNotIn("POST", [call[0] for call in self._calls()])
+
+        with patch("knack.prompting.prompt_y_n", return_value=True):
+            self._invoke(*send)
+        self.assertEqual(self._calls()[-1][:2], ("POST", MESSAGES))
+
+        self.requests.clear()
+        with patch("knack.prompting.prompt_y_n") as prompt:
+            self._invoke(*send, "--yes")
+        prompt.assert_not_called()
         self.assertEqual([call[:2] for call in self._calls()], [("POST", MESSAGES)])
 
     def test_send_returns_the_reply_to_the_message(self):
@@ -339,7 +375,7 @@ class ThreadCommandTests(unittest.TestCase):
             _message("User", "And?"), _message("SREAgent", "That's all.")], "state": "Idle"}))
         self.assertEqual(self._invoke("send", "-t", THREAD, "--message", "And?"),
                          {"threadId": THREAD, "state": "Idle", "reply": "That's all."})
-        self.assertEqual(json.loads(self.requests[1].body), {"text": "And?"})
+        self.assertEqual(json.loads(next(r for r in self.requests if r.method == "POST").body), {"text": "And?"})
 
     def test_list_messages_pages_until_a_short_page(self):
         page = [_message("SREAgent", str(i)) for i in range(100)]
