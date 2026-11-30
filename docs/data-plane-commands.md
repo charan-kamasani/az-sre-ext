@@ -268,10 +268,11 @@ REST:
   that user message on, and fails if the agent hasn't started within 60 seconds.
 - States seen: `Processing`, `Idle`, `PendingApproval` (also while a command waits for
   authorization) and `Waiting` (the agent asked a question; `thread list --needs-attention` shows it
-  pending on `Question`). The API reference also lists `Completed` and `Failed`.
+  pending on `Question`). The API reference also lists `Completed` and `Failed`, but a run that
+  fails or is cancelled ends `Idle`, with the agent's message saying so as the reply.
 - On `PendingApproval`, the CLI names the commands waiting for approval and points to
   `thread list --needs-attention`. On `Waiting`, it prints the question with its options and the
-  `thread send` command that answers it. On `Failed`, it exits non-zero.
+  `thread send` command that answers it. A failed run shows up only in the reply's text.
 - Output as for `create`.
 
 ### az sre thread cancel

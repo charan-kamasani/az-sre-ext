@@ -431,7 +431,7 @@
         },
         "state": {
           "type": "string",
-          "description": "Whether the agent is working on the thread. Seen: Processing, Idle, PendingApproval and Waiting (the agent asked a question). The API reference also lists Completed and Failed."
+          "description": "Whether the agent is working on the thread. Seen: Processing, Idle, PendingApproval and Waiting (the agent asked a question). The API reference also lists Completed and Failed, but a run that fails or is cancelled ends Idle, with the agent's message saying so as the reply."
         }
       }
     },
