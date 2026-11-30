@@ -330,6 +330,17 @@ class ThreadCommandTests(unittest.TestCase):
         self.assertIn("before it runs: az group update -n rg", errors)
         self.assertIn("az sre thread list --needs-attention", errors)
 
+    def test_wait_says_how_to_answer_a_question(self):
+        question = _message("SREAgent", "Question: Red or blue?", userQuestion={
+            "question": "Red or blue?", "status": "Pending", "options": [{"label": "Red"}, {"label": "Blue"}]})
+        self._route("GET", MESSAGES, (200, {"value": [_message("User", "Ask me"), question], "state": "Waiting"}))
+        code, output, errors = self._run("wait", "-t", THREAD)
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(json.loads(output), {"threadId": THREAD, "state": "Waiting", "reply": "Question: Red or blue?"})
+        self.assertIn("waiting for your answer on thread", errors)
+        self.assertIn("Red or blue? (Red, Blue)", errors)
+        self.assertIn(f"az sre thread send --thread-id {THREAD} --message <answer>", errors)
+
     def test_wait_fails_when_the_run_fails_or_time_runs_out(self):
         self._route("GET", MESSAGES, (200, {"value": [_message("SREAgent", "Out of tokens.")], "state": "Failed"}))
         code, _, errors = self._run("wait", "-t", THREAD)

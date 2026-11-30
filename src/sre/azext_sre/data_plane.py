@@ -425,11 +425,21 @@ def _pending_commands(messages):
                 yield execution.get("command") or field
 
 
+def _pending_questions(messages):
+    """The agent's unanswered questions, each with its options."""
+    for message in messages:
+        question = message.get("userQuestion")
+        if isinstance(question, dict) and question.get("status") == "Pending" and question.get("question"):
+            options = [option.get("label") for option in question.get("options") or [] if isinstance(option, dict)]
+            options = [label for label in options if label]
+            yield question["question"] + (f" ({', '.join(options)})" if options else "")
+
+
 @register_command("sre thread wait", is_preview=True)
 class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMessages):
     """Wait until the agent stops working on a thread.
 
-    Checks the thread every --interval seconds until its state isn't Processing, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval, the command says so. A Failed run, or reaching --timeout, makes the command fail.
+    Checks the thread every --interval seconds until its state isn't Processing, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the command says so. A Failed run, or reaching --timeout, makes the command fail.
     Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
     :example: Wait up to 10 minutes for the agent's reply
@@ -498,6 +508,12 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
                 "The agent is waiting for an approval on thread '%s'%s. 'az sre thread list --needs-attention' "
                 "lists what's waiting; approve or reject it in the SRE Agent portal.",
                 thread_id, f" before it runs: {pending}" if pending else "")
+        if state == "Waiting":
+            questions = "; ".join(dict.fromkeys(_pending_questions(replies)))
+            logger.warning(
+                "The agent is waiting for your answer on thread '%s'%s. Answer with 'az sre thread send --thread-id "
+                "%s --message <answer>' with the same agent options.",
+                thread_id, f": {questions}" if questions else "", thread_id)
         return {"threadId": thread_id, "state": state, "reply": reply}
 
 
