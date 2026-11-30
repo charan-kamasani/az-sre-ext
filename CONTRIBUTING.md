@@ -1,12 +1,14 @@
 # Contributing
 
 This repository is a personal/private project tracking `az sre`, a CLI
-extension for the `Microsoft.App/agents` (SRE Agent) control plane.
+extension for the `Microsoft.App/agents` (SRE Agent) control plane and, in
+preview, for using a running agent through its own API.
 
 1. Create focused changes that follow the generated-AAZ-plus-hand-written-
    overlay model (see [docs/source-code.md](docs/source-code.md)): generated
    recipes under `azext_sre/aaz/latest/` are never hand-edited; anything a
-   Swagger spec cannot express lives in `azext_sre/custom.py`.
+   Swagger spec cannot express lives in `azext_sre/custom.py`, or in
+   `azext_sre/data_plane.py` for the agent data-plane commands.
 2. Do not commit secrets, credentials, tokens, customer data, or local
    environment files.
 3. Before claiming a command works, live-verify it against a real Azure
@@ -54,3 +56,59 @@ Azure/aaz has paths longer than 260 characters; the script passes
 `-c core.longpaths=true` to its own git calls, so no git config change is
 needed. Regeneration is deterministic: on an unchanged checkout the last command
 reports no diff, and CI runs the same check on every pull request.
+
+## Adding an agent data-plane command
+
+Commands that use a running agent's own API (see
+[docs/data-plane-commands.md](docs/data-plane-commands.md)) are generated the
+same way, from a provisional API description, then customized in
+`src/sre/azext_sre/data_plane.py`. To add one:
+
+1. **Describe the route.** Add the path to
+   [`threads.json`](specification/app/data-plane/Microsoft.App/preview/2026-11-20-preview/threads.json),
+   using shapes from a real call, not only the docs:
+   - GUID path parameters get `"format": "uuid"`, and numeric query
+     parameters get `minimum` and `maximum`, so bad values are refused before
+     anything is sent.
+   - A query parameter the CLI always sends with one value is `required`
+     with a one-value `enum`; the generator sends it as a constant.
+   - Required body fields that can't be empty get `"minLength": 1`.
+   - Service objects are open (`"additionalProperties": true`), so fields
+     the service adds are kept.
+   - A list returned as `{"value": [...]}` gets
+     `"x-ms-pageable": {"nextLinkName": null}`, so the command prints a plain
+     array without paging options.
+   - The error response is `#/responses/Error`: aaz-dev accepts only that
+     shape, and `data_plane.py` handles the ones the service really returns.
+2. **Name and describe the command** in
+   [`scripts/generate_sre_extension.py`](scripts/generate_sre_extension.py):
+   map the route and method to its name in `DATA_PLANE_COMMANDS`, then add its
+   help (including the roles it needs) to `DATA_PLANE_COMMAND_HELP`, its
+   examples to `DATA_PLANE_EXAMPLES`, option names, help and groups to
+   `DATA_PLANE_ARGS`, and body objects to flatten to `DATA_PLANE_FLATTEN_ARGS`.
+   A new group also needs `DATA_PLANE_GROUP_HELP` and
+   `DATA_PLANE_PREVIEW_GROUPS`. A route that's only called by another command
+   goes in `DATA_PLANE_UNREGISTERED_COMMANDS`.
+3. **Generate.** Run the generator as described above. The diff should touch
+   only the new command's files, and a second run should show no diff. Never
+   edit `aaz/latest` by hand.
+4. **Customize.** In `data_plane.py`, subclass the generated command with
+   `_AgentDataPlaneCommand` first in the bases. That adds `--agent-url` and
+   readable errors. Without `@register_command`, the subclass keeps the
+   generated name, help, examples and preview flag, and `commands.py`
+   registers it. Set `ROLES` to the roles that passed in a live check, and add
+   only what the generator can't express: extra options in
+   `_build_arguments_schema`, command-specific errors in `_explain`, and
+   follow-up calls with `_call`, which reuses the endpoint already found.
+5. **Test.** Add offline tests next to
+   [`test_generated_thread.py`](src/sre/azext_sre/tests/latest/test_generated_thread.py),
+   which runs the real CLI against a fake agent API at
+   `requests.adapters.HTTPAdapter.send`, and run them with
+   `python -m unittest discover -s azext_sre/tests/latest -t . -p "test_generated_thread.py"`
+   from `src/sre`. Then check every option against a disposable agent
+   ([docs/testing.md](docs/testing.md#live-verification-workflow)). Create it
+   with `--grant-access-to-me admin`; its API answers about 30 seconds later,
+   and a changed role can take a few minutes to apply.
+6. **Document.** Mark the command built in
+   [docs/data-plane-commands.md](docs/data-plane-commands.md), add a line to
+   `src/sre/HISTORY.rst`, and commit the regenerated `docs/cli-reference.md`.

@@ -19,9 +19,27 @@ regenerate (see [CONTRIBUTING.md](../CONTRIBUTING.md#regenerating-the-generated-
 ## Agent data plane (provisional)
 
 `app/data-plane/Microsoft.App/preview/2026-11-20-preview/threads.json` is
-**not** an upstream copy: no published data-plane contract exists yet. It was
-written from the [API reference](https://learn.microsoft.com/azure/sre-agent/api-reference)
-and the models in `microsoft/mcp` (`tools/Azure.Mcp.Tools.SreAgent`), and
-drives the generated `az sre thread` commands. The version folder is a local
-snapshot label, not a wire `api-version`. Replace this file with the service's
-contract once one is available.
+**not** an upstream copy: no published data-plane contract exists yet. It
+describes the agent's own API (the endpoint in the agent's
+`properties.agentEndpoint`) for the generated `az sre thread` commands:
+
+- Routes and bodies come from the
+  [API reference](https://learn.microsoft.com/azure/sre-agent/api-reference)
+  and the [Azure MCP Server](https://github.com/microsoft/mcp)'s SRE Agent
+  tools (`tools/Azure.Mcp.Tools.SreAgent`).
+- Paging, ordering, fields, status codes and error bodies were checked
+  against a running agent. Lists have no `nextLink`, so they're declared with
+  `"x-ms-pageable": {"nextLinkName": null}`, and the fixed sort orders are
+  required one-value enums, which the generator sends as constants.
+- Threads, messages, attention items and subagents are open objects
+  (`"additionalProperties": true`), so fields the service adds are kept.
+- The `default` error responses use the `{"error": {"code", "message"}}`
+  shape, the only one aaz-dev accepts. The service also returns problem
+  details, `{"error": "..."}`, `{"message": "..."}`, bare strings and an HTML
+  page for invalid OData; `src/sre/azext_sre/data_plane.py` handles those.
+
+The version folder is a local snapshot label, not a wire `api-version`.
+[CONTRIBUTING.md](../CONTRIBUTING.md#adding-an-agent-data-plane-command)
+explains how to add a route. Replace this file with the service's contract
+once one is available, and keep the commands' names in the generator's
+`DATA_PLANE_*` tables so they don't change.

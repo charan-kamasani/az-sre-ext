@@ -3,7 +3,8 @@
 `sre` is an Azure CLI extension for creating and operating Azure SRE Agent
 (`Microsoft.App/agents`) resources. It manages agents, identities, access,
 repositories, data connectors, tools, skills, scheduled tasks, and incident
-response plans under `az sre`.
+response plans under `az sre`. In preview, `az sre thread` also chats with a
+running agent through the agent's own API.
 
 > [!NOTE]
 > This project is in preview. The command surface is not stable. Use it in
@@ -150,6 +151,7 @@ az group delete \
 | `repo` | `connect` | Connect a GitHub or Azure DevOps repository with automatic authentication configuration. |
 | `skill` | `create, show, list, delete` | Create and manage custom SKILL.md-based skills. |
 | `subagent` | `create, show, list, delete` | Manage named subagents the main agent hands work to (portal: Agent Canvas). |
+| `thread` (preview) | `create, send, wait, list, show, list-messages` | Start and continue conversations with a running agent and read its replies. Needs an SRE Agent role on the agent; see the [data-plane plan](docs/data-plane-commands.md). |
 | `tool` | `create, show, list, delete` | Manage custom tools the agent can invoke. |
 | `usage` | `list` | View agent usage and billing statistics. |
 | `automation` | **scheduled-task:** `create, show, list, delete, pause, resume`<br>**http-trigger:** `create, show, list, delete, invoke` | Manage scheduled runs and inbound webhook triggers. |
@@ -201,7 +203,10 @@ pip install azure-cli-core azure-cli-testsdk msrest azure-common build setuptool
 
 Most commands are generated from the `Microsoft.App/agents` API spec under
 `azext_sre/aaz/latest/`. Don't edit those by hand. Hand-written behavior lives in
-`azext_sre/custom.py`. See the [development guide](docs/development.md).
+`azext_sre/custom.py`, and in `azext_sre/data_plane.py` for the `thread` commands,
+which are generated from a provisional description of the agent's own API. See the
+[development guide](docs/development.md) and
+[CONTRIBUTING.md](CONTRIBUTING.md#adding-an-agent-data-plane-command).
 
 ## More documentation
 
@@ -211,7 +216,8 @@ Most commands are generated from the `Microsoft.App/agents` API spec under
 | [Quickstart](docs/quickstart.md) | Create an agent, connect sources and route incidents, from the CLI |
 | [Portal and CLI handoff](docs/portal-cli-handoff.md) | Each Microsoft Learn tutorial step, with the `az sre` command to run or the portal page to use |
 | [Connector types](docs/connector-types.md) | Values for `--data-connector-type` and their portal names |
-| [CLI shape design](docs/shape-design.md) | Why the command surface is flat top-level nouns instead of everything nested under `agent`, and why each runbook-extension type gets its own noun instead of one generic `extension --type` |
+| [CLI shape design](docs/shape-design.md) | Why the command surface is flat top-level nouns instead of everything nested under `agent`, why each runbook-extension type gets its own noun instead of one generic `extension --type`, and why the agent's data plane is part of `az sre` |
+| [Data-plane commands](docs/data-plane-commands.md) | The planned commands that use a running agent's own API: options, REST calls, roles and phases |
 | [Operations](docs/operations.md) | Agent lifecycle, RBAC, connectors, and confirmed/unconfirmed runbook extension payload shapes |
 | [Networking](docs/networking.md) | VNet injection, sandbox egress, and safe sequencing for `network update` |
 | [Testing](docs/testing.md) | Coverage layers and the live-verification workflow (rebuild/reinstall, throwaway agents, round-trip shape confirmation) |
