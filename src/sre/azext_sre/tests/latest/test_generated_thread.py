@@ -1,0 +1,342 @@
+"""Data-plane `sre thread` commands, run through the real Azure CLI with a fake network."""
+
+import io
+import json
+import logging
+import os
+import tempfile
+import time
+import unittest
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
+
+from azure.cli.core import get_default_cli
+from azure.cli.core.extension import DevExtension
+from azure.core.credentials import AccessToken
+from requests import Response
+
+
+SUBSCRIPTION = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+ARM_SCOPE = "https://management.core.windows.net//.default"
+DATA_PLANE_SCOPE = "https://azuresre.dev/.default"
+ENDPOINT = "https://myagent.hash.eastus2.azuresre.ai"
+THREAD = "11111111-2222-3333-4444-555555555555"
+THREADS = "/api/v1/threads"
+MESSAGES = f"/api/v1/threads/{THREAD}/messages"
+TARGET = ("-g", "myrg", "--agent-name", "myagent")
+NOT_FOUND = {"type": "https://tools.ietf.org/html/rfc9110#section-15.5.5", "title": "Not Found", "status": 404}
+
+
+def _message(role, text, **fields):
+    return {"id": "m", "author": {"role": role}, "text": text, **fields}
+
+
+class _Credential:
+    def get_token(self, *scopes, **kwargs):
+        del kwargs
+        token = {ARM_SCOPE: "arm-token", DATA_PLANE_SCOPE: "data-plane-token"}[scopes[0]]
+        return AccessToken(token, int(time.time()) + 3600)
+
+
+class ThreadCommandTests(unittest.TestCase):
+
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        config_dir = stack.enter_context(tempfile.TemporaryDirectory())
+        stack.enter_context(patch.dict(os.environ, {
+            "AZURE_CONFIG_DIR": config_dir,
+            "AZURE_CORE_COLLECT_TELEMETRY": "no",
+            "AZURE_CORE_USE_COMMAND_INDEX": "no",
+            "AZURE_CORE_ONLY_SHOW_ERRORS": "no",
+            "AZURE_EXTENSION_USE_DYNAMIC_INSTALL": "no",
+        }))
+        stack.enter_context(patch("azure.cli.core._config.GLOBAL_CONFIG_DIR", config_dir))
+        extension = DevExtension("sre", str(Path(__file__).resolve().parents[3]))
+        stack.enter_context(patch.object(extension, "get_metadata", return_value={"version": "1.0.0b1"}))
+        stack.enter_context(patch("azure.cli.core.extension.get_extensions", return_value=[extension]))
+        stack.enter_context(patch("azure.cli.core.MainCommandsLoader._load_modules", return_value=[]))
+        stack.enter_context(patch("azure.cli.core.util.handle_version_update"))
+        stack.enter_context(patch("azure.cli.core.util.show_updates_available"))
+        stack.enter_context(patch(
+            "azure.cli.core.commands.client_factory.get_subscription_id", return_value=SUBSCRIPTION))
+        stack.enter_context(patch(
+            "azure.cli.core._profile.Profile.get_login_credentials",
+            return_value=(_Credential(), SUBSCRIPTION, "tenant"),
+        ))
+        stack.enter_context(patch("requests.adapters.HTTPAdapter.send", side_effect=self._send))
+        self.sleep = stack.enter_context(patch("azext_sre.data_plane.time.sleep"))
+        self.requests = []
+        self.endpoint = ENDPOINT
+        # (method, path) -> responses, each (status, body[, content type]); the last one repeats.
+        self.routes = {}
+
+    def _route(self, method, path, *responses):
+        self.routes[(method, path)] = list(responses)
+
+    def _send(self, request, **kwargs):
+        del kwargs
+        self.requests.append(request)
+        url = urlparse(request.url)
+        content_type, headers = "application/json", {}
+        if url.hostname == "management.azure.com":
+            self.assertEqual(request.method, "GET")
+            self.assertEqual(request.headers["Authorization"], "Bearer arm-token")
+            self.assertEqual(
+                url.path, f"/subscriptions/{SUBSCRIPTION}/resourceGroups/myrg/providers/Microsoft.App/agents/myagent")
+            status, body = 200, {"location": "eastus2", "properties": {"agentEndpoint": self.endpoint}}
+        elif url.hostname == "attacker.example":
+            status, body = 200, {}
+        else:
+            self.assertEqual(f"https://{url.hostname}", ENDPOINT)
+            self.assertEqual(request.headers["Authorization"], "Bearer data-plane-token")
+            self.assertNotIn("api-version", url.query)
+            responses = self.routes[(request.method, url.path)]
+            status, body, *rest = responses.pop(0) if len(responses) > 1 else responses[0]
+            content_type = rest[0] if rest and rest[0] else content_type
+            headers = rest[1] if len(rest) > 1 else headers
+        response = Response()
+        response.status_code = status
+        response.headers.update(headers)
+        if body is None:
+            response._content = b""  # pylint: disable=protected-access
+        else:
+            response._content = (  # pylint: disable=protected-access
+                body if isinstance(body, bytes) else json.dumps(body).encode())
+            response.headers["Content-Type"] = content_type
+        response.raw = io.BytesIO(response.content)
+        response.request = request
+        response.url = request.url
+        return response
+
+    def _run(self, *arguments, target=TARGET):
+        output, errors = io.StringIO(), io.StringIO()
+        capture = logging.StreamHandler(errors)
+        capture.setLevel(logging.WARNING)
+        with redirect_stdout(output), redirect_stderr(io.StringIO()), \
+                patch.object(logging.getLogger("cli"), "handlers", [capture]):
+            code = get_default_cli().invoke(["sre", "thread", *arguments, *target], out_file=output)
+        return code, output.getvalue(), errors.getvalue()
+
+    def _invoke(self, *arguments, **kwargs):
+        code, output, errors = self._run(*arguments, **kwargs)
+        self.assertEqual(code, 0, errors)
+        return json.loads(output) if output.strip() else None
+
+    def _calls(self):
+        """(method, path, query) of each agent API request."""
+        return [(r.method, urlparse(r.url).path, parse_qs(urlparse(r.url).query))
+                for r in self.requests if urlparse(r.url).hostname != "management.azure.com"]
+
+    def _arm_lookups(self):
+        return sum(urlparse(r.url).hostname == "management.azure.com" for r in self.requests)
+
+    def test_list_always_sends_the_newest_first_order(self):
+        self._route("GET", THREADS, (200, {"value": [{"id": THREAD, "futureField": {"kept": True}}]}))
+        self.assertEqual(self._invoke("list"), [{"id": THREAD, "futureField": {"kept": True}}])
+        self.assertEqual(self._calls(), [("GET", THREADS, {"orderby": ["modifiedTimestamp desc"], "top": ["25"]})])
+
+    def test_list_joins_title_contains_to_the_filter(self):
+        self._route("GET", THREADS, (200, {"value": []}))
+        self._invoke("list", "--top", "5", "--skip", "10", "--filter", "source eq 'Incident'",
+                     "--title-contains", "O'Brien")
+        self.assertEqual(self._calls()[0][2], {
+            "orderby": ["modifiedTimestamp desc"], "top": ["5"], "skip": ["10"],
+            "filter": ["(source eq 'Incident') and contains(tolower(title),'o''brien')"]})
+
+    def test_list_needs_attention_uses_its_own_route(self):
+        item = {"threadId": THREAD, "pendingOn": "Approval, CliExecution", "executionType": "azCliExecution"}
+        self._route("GET", f"{THREADS}/needsAttention", (200, {"value": [item]}))
+        self.assertEqual(self._invoke("list", "--needs-attention", "--title-contains", "x"), [item])
+        self.assertEqual(self._calls(), [("GET", f"{THREADS}/needsAttention", {})])
+
+    def test_bad_paging_values_are_rejected_before_sending(self):
+        # The service answers these with 500 and a web page.
+        for option, value in (("--top", "-1"), ("--top", "abc"), ("--skip", "-5"), ("--top", "2147483648")):
+            with self.subTest(option=option, value=value):
+                self.requests.clear()
+                code, _, errors = self._run("list", option, value)
+                self.assertNotEqual(code, 0)
+                self.assertIn(option, errors)
+                self.assertEqual(self.requests, [])
+
+    def test_show_rejects_a_thread_id_that_isnt_a_guid(self):
+        code, _, errors = self._run("show", "--thread-id", "id/with space")
+        self.assertNotEqual(code, 0)
+        self.assertIn("is not a valid GUID", errors)
+        self.assertEqual(self.requests, [])
+
+    def test_agent_url_skips_the_arm_lookup(self):
+        self._route("GET", f"{THREADS}/{THREAD}", (200, {"id": THREAD}))
+        self.assertEqual(self._invoke("show", "-t", THREAD, target=("--agent-url", f"{ENDPOINT}/ignored")),
+                         {"id": THREAD})
+        self.assertEqual(self._arm_lookups(), 0)
+
+    def test_target_options_are_checked_before_sending(self):
+        for target, expected in (
+                (("--agent-url", ENDPOINT, "--agent-name", "myagent"), "can't be combined"),
+                (("--agent-url", "http://myagent.hash.eastus2.azuresre.ai"), "must be an https agent endpoint"),
+                (("--agent-name", "myagent"), "Provide --resource-group and --agent-name, or --agent-url")):
+            with self.subTest(target=target):
+                self.requests.clear()
+                code, _, errors = self._run("show", "-t", THREAD, target=target)
+                self.assertNotEqual(code, 0)
+                self.assertIn(expected, errors)
+                self.assertEqual(self.requests, [])
+
+    def test_untrusted_agent_endpoint_gets_no_token(self):
+        for endpoint in ("https://attacker.example", "http://myagent.hash.eastus2.azuresre.ai",
+                         "https://attacker.example\\@myagent.hash.eastus2.azuresre.ai"):
+            with self.subTest(endpoint=endpoint):
+                self.requests.clear()
+                self.endpoint = endpoint
+                code, _, errors = self._run("show", "--thread-id", THREAD)
+                self.assertNotEqual(code, 0)
+                self.assertIn("not an https endpoint on *.azuresre.ai", errors)
+                self.assertEqual(len(self.requests), 1, "only the ARM lookup may be sent")
+
+    def test_redirects_are_not_followed(self):
+        # azure-core's token policy would add the token to the redirected request.
+        self._route("GET", f"{THREADS}/{THREAD}", (302, None, None, {"Location": "https://attacker.example/x"}))
+        code, _, errors = self._run("show", "-t", THREAD)
+        self.assertNotEqual(code, 0)
+        self.assertIn("answered 302", errors)
+        self.assertEqual([urlparse(r.url).hostname for r in self.requests if "Authorization" in r.headers],
+                         ["management.azure.com", "myagent.hash.eastus2.azuresre.ai"])
+
+    def test_create_waits_for_the_reply_and_uses_the_body_id(self):
+        self._route("POST", THREADS, (201, {"id": THREAD, "title": "Why"}))
+        self._route("GET", MESSAGES,
+                    (200, {"value": [], "state": "Processing"}),
+                    (200, {"value": [], "state": "Idle"}),
+                    (200, {"value": [_message("User", "Why?"), _message("SREAgent", "Because."),
+                                     _message("SREAgent", "Done.")], "state": "Idle"}))
+        self.assertEqual(self._invoke("create", "--message", "Why?"),
+                         {"threadId": THREAD, "state": "Idle", "reply": "Because.\n\nDone."})
+        self.assertEqual(self._calls(), [
+            ("POST", THREADS, {}),
+            ("GET", MESSAGES, {"orderby": ["timeStamp"], "top": ["0"], "skip": ["0"]}),
+            ("GET", MESSAGES, {"orderby": ["timeStamp"], "top": ["0"], "skip": ["0"]}),
+            ("GET", MESSAGES, {"orderby": ["timeStamp"], "top": ["100"], "skip": ["0"]}),
+        ])
+        self.assertEqual(json.loads(self.requests[1].body), {"startMessage": {"text": "Why?"}})
+        self.assertEqual(self._arm_lookups(), 1)
+        self.sleep.assert_called_once_with(5)
+
+    def test_create_no_wait_returns_the_new_thread(self):
+        self._route("POST", THREADS, (201, {"id": THREAD, "title": "Why"}))
+        self.assertEqual(self._invoke("create", "--message", "Why?", "--no-wait"), {"id": THREAD, "title": "Why"})
+        self.assertEqual([call[:2] for call in self._calls()], [("POST", THREADS)])
+
+    def test_create_checks_the_subagent_before_starting_the_thread(self):
+        self._route("GET", "/api/v2/extendedAgent/agents/triage", (404, NOT_FOUND))
+        code, _, errors = self._run("create", "--message", "Why?", "--subagent", "triage")
+        self.assertNotEqual(code, 0)
+        self.assertIn("Subagent 'triage' doesn't exist", errors)
+        self.assertEqual([call[:2] for call in self._calls()], [("GET", "/api/v2/extendedAgent/agents/triage")])
+
+        self.requests.clear()
+        self._route("GET", "/api/v2/extendedAgent/agents/triage", (200, {"name": "triage"}))
+        self._route("POST", THREADS, (201, {"id": THREAD}))
+        self._invoke("create", "--message", "Why?", "--subagent", "triage", "--no-wait")
+        self.assertEqual(json.loads(self.requests[-1].body), {"startMessage": {"text": "Why?", "agent": "triage"}})
+        self.assertEqual(self._arm_lookups(), 1)
+
+    def test_send_to_a_busy_thread_says_to_wait(self):
+        self._route("POST", MESSAGES, (422, {"message": "The agent is currently busy processing your request."}))
+        code, _, errors = self._run("send", "-t", THREAD, "--message", "And?")
+        self.assertNotEqual(code, 0)
+        self.assertIn(f"az sre thread wait --thread-id {THREAD}", errors)
+        self.assertEqual([call[:2] for call in self._calls()], [("POST", MESSAGES)])
+
+    def test_send_returns_the_reply_to_the_message(self):
+        self._route("POST", MESSAGES, (201, {"id": "00000000-0000-0000-0000-000000000000", "text": "And?"}))
+        self._route("GET", MESSAGES, (200, {"value": [
+            _message("User", "Why?"), _message("SREAgent", "Because."),
+            _message("User", "And?"), _message("SREAgent", "That's all.")], "state": "Idle"}))
+        self.assertEqual(self._invoke("send", "-t", THREAD, "--message", "And?"),
+                         {"threadId": THREAD, "state": "Idle", "reply": "That's all."})
+        self.assertEqual(json.loads(self.requests[1].body), {"text": "And?"})
+
+    def test_list_messages_pages_until_a_short_page(self):
+        page = [_message("SREAgent", str(i)) for i in range(100)]
+        self._route("GET", MESSAGES, (200, {"value": page, "state": "Idle"}),
+                    (200, {"value": page[:3], "state": "Idle"}))
+        self.assertEqual(len(self._invoke("list-messages", "-t", THREAD)), 103)
+        self.assertEqual([call[2] for call in self._calls()], [
+            {"orderby": ["timeStamp"], "top": ["100"], "skip": ["0"]},
+            {"orderby": ["timeStamp"], "top": ["100"], "skip": ["100"]},
+        ])
+
+    def test_list_messages_top_stops_at_that_many(self):
+        page = [_message("SREAgent", str(i)) for i in range(100)]
+        self._route("GET", MESSAGES, (200, {"value": page, "state": "Idle"}),
+                    (200, {"value": page[:50], "state": "Idle"}))
+        self.assertEqual(len(self._invoke("list-messages", "-t", THREAD, "--top", "150", "--skip", "2")), 150)
+        self.assertEqual([call[2] for call in self._calls()], [
+            {"orderby": ["timeStamp"], "top": ["100"], "skip": ["2"]},
+            {"orderby": ["timeStamp"], "top": ["50"], "skip": ["102"]},
+        ])
+
+    def test_wait_points_to_pending_approvals(self):
+        pending = _message("SREAgent", "", azCliExecution={"status": "Pending", "command": "az group update -n rg"})
+        self._route("GET", MESSAGES, (200, {"value": [_message("User", "Tag it"), pending],
+                                            "state": "PendingApproval"}))
+        code, output, errors = self._run("wait", "-t", THREAD)
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(json.loads(output)["state"], "PendingApproval")
+        self.assertIn("before it runs: az group update -n rg", errors)
+        self.assertIn("az sre thread list --needs-attention", errors)
+
+    def test_wait_fails_when_the_run_fails_or_time_runs_out(self):
+        self._route("GET", MESSAGES, (200, {"value": [_message("SREAgent", "Out of tokens.")], "state": "Failed"}))
+        code, _, errors = self._run("wait", "-t", THREAD)
+        self.assertNotEqual(code, 0)
+        self.assertIn("failed. It said: Out of tokens.", errors)
+
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "Processing"}))
+        clock = [0.0]
+        self.sleep.side_effect = lambda seconds: clock.__setitem__(0, clock[0] + seconds)
+        with patch("azext_sre.data_plane.time.monotonic", lambda: clock[0]):
+            code, _, errors = self._run("wait", "-t", THREAD, "--timeout", "10", "--interval", "4")
+        self.assertNotEqual(code, 0)
+        self.assertIn("still working on thread", errors)
+        self.assertEqual([call.args for call in self.sleep.call_args_list], [(4,), (4,), (2,)])
+
+    def test_agent_api_errors_are_readable(self):
+        problem = {"title": "One or more validation errors occurred.", "status": 400,
+                   "errors": {"Text": ["The Text field is required."]}}
+        for status, body, content_type, expected in (
+                (400, problem, "application/problem+json", "Text: The Text field is required."),
+                (400, {"error": "Hook 'x' not found."}, "application/json", "Hook 'x' not found."),
+                (400, {"error": {"code": "InvalidInput", "message": "Bad."}}, "application/json", "InvalidInput: Bad."),
+                (409, {"message": "Busy."}, "application/json", "Busy."),
+                (500, "Failed to getIncident", "application/json", "Failed to getIncident"),
+                (500, b"<!doctype html>", "text/html", "couldn't run the filter"),
+                (403, None, None, "SRE Agent Reader, SRE Agent Standard User, SRE Agent Author or SRE Agent "
+                                  "Administrator"),
+                (404, None, None, "while the agent is stopped or still starting")):
+            with self.subTest(status=status, body=body):
+                self._route("GET", THREADS, (status, body, content_type))
+                code, _, errors = self._run("list", "--filter", "source eq 'Incident'")
+                self.assertNotEqual(code, 0)
+                self.assertIn(expected, errors)
+
+    def test_write_commands_name_the_roles_that_can_write(self):
+        self._route("POST", THREADS, (403, None))
+        code, _, errors = self._run("create", "--message", "Why?")
+        self.assertNotEqual(code, 0)
+        self.assertIn("SRE Agent Standard User or SRE Agent Administrator", errors)
+        self.assertIn("--role user", errors)
+
+    def test_missing_thread_exits_with_not_found(self):
+        self._route("GET", f"{THREADS}/{THREAD}", (404, NOT_FOUND, "application/problem+json"))
+        code, _, errors = self._run("show", "-t", THREAD)
+        self.assertEqual(code, 3)
+        self.assertIn(f"Thread '{THREAD}' wasn't found", errors)
+
+
+if __name__ == "__main__":
+    unittest.main()

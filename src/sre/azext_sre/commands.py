@@ -3,8 +3,9 @@
 # Licensed under the MIT License. See License.txt in the project root for license information.
 #
 # Auto-discovery wiring: every AAZCommand/AAZCommandGroup subclass defined
-# in custom.py (and ONLY custom.py -- generated recipes under aaz/latest/
-# are untouched) is registered under its own AZ_NAME. There is no
+# in custom.py (and data_plane.py, for the agent data-plane commands --
+# generated recipes under aaz/latest/ are untouched) is registered under its
+# own AZ_NAME. There is no
 # hand-maintained per-command list to keep in sync when a new override is
 # added to custom.py.
 #
@@ -28,7 +29,12 @@ def load_command_table(self, _):  # pylint: disable=unused-argument
 
     from azure.cli.core.aaz import AAZCommand, AAZCommandGroup
 
-    from . import custom
+    from . import custom, data_plane
+
+    # Modules whose AAZ subclasses override or add commands: custom.py for the
+    # ARM commands, data_plane.py for the agent data-plane ones.
+    override_modules = (custom, data_plane)
+    override_module_names = {module.__name__ for module in override_modules}
 
     def _is_custom_recipe(value):
         return (
@@ -36,12 +42,13 @@ def load_command_table(self, _):  # pylint: disable=unused-argument
             and issubclass(value, AAZCommand)
             and value is not AAZCommand
             and getattr(value, "AZ_NAME", None)
-            and value.__module__ == custom.__name__
+            and value.__module__ in override_module_names
         )
 
     from ._transformers import TABLE_TRANSFORMERS
 
-    recipes = [value for value in vars(custom).values() if _is_custom_recipe(value)]
+    recipes = [
+        value for module in override_modules for value in vars(module).values() if _is_custom_recipe(value)]
     if not recipes:
         raise RuntimeError("azext_sre.custom registered no AAZ command recipes.")
     for recipe in recipes:
