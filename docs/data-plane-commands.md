@@ -19,7 +19,7 @@ rest.
 | The [API reference](https://sre.azure.com/docs/reference/api-reference) (an older copy is on [Learn](https://learn.microsoft.com/azure/sre-agent/api-reference)) | Documents routes, the token audience, request bodies, status codes and a streaming hub. It doesn't document paging, filters or most response shapes. |
 | The [Azure MCP Server](https://github.com/microsoft/mcp)'s SRE Agent tools (`tools/Azure.Mcp.Tools.SreAgent`) | Thread, approval and memory routes and bodies. |
 | The built-in SRE Agent role definitions | Read from ARM with `az role definition list`. |
-| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` commands against three more test agents. |
+| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` commands against four more test agents. |
 
 The agent's API has no machine-readable description, so every route below was checked against a
 running agent before it was planned.
@@ -158,7 +158,8 @@ REST:
   `threadOrigin`, `agentMode`, `favorite` and `modelTier`. These return 500 as filters, because
   threads don't store them: `status`, `state`, `investigationStatus`, `type` and `waitReason`.
   Nested paths to fields threads do have work, for example `incidentDetails/investigationStatus`;
-  `incidentDetails/incidentId` returns 500 because there's no such field. `createdByUserId` holds
+  `incidentDetails/incidentId` returns 500 because there's no such field. A thread without
+  `incidentDetails` matches neither `eq` nor `ne` on its fields. `createdByUserId` holds
   an internal user ID, not the object ID.
 - The service renames a new thread soon after the first reply, so a title may not contain the
   words of the first message.
@@ -443,9 +444,10 @@ The CLI sends no `top` or `skip`, which would limit what's counted.
 | `--description` | Yes | | What's wrong. The service requires it | `description` |
 
 REST: `POST /api/v1/threads/incidents` with `{"title": "...", "description": "..."}` returns 201
-with a thread whose `source` is `Incident` and whose `incidentId` is empty. The thread opens with a
-"New Incident Reported" message containing the title and description, and the agent starts on it
-at once.
+with a thread whose `source` is `Incident`, whose `incidentId` is empty and whose `incidentDetails`
+is null. The thread opens with a "New Incident Reported" message containing the title and
+description, written as the agent's (`role: SREAgent`), and the agent starts on it at once. With no
+user message in the thread, `thread wait` returns that message as part of the reply.
 
 ## approval
 

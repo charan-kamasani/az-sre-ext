@@ -94,7 +94,10 @@ hard part, creating a useful agent is.
   several threads, deleting a thread also deletes scheduled tasks bound to
   it, hook `disable` also turns off always-on hooks, and what no live check
   has reached yet (incident platforms, tool approvals, newer connector
-  features) is marked to confirm live.
+  features) is marked to confirm live. A fourth disposable agent confirmed
+  the filter points: nested fields are accepted, `--title-contains` ignored
+  case and matched a `'`, and an `or` in `--filter` stayed inside its
+  parentheses. It was deleted too.
 - Scope decision (2026-11-06): `az sre` is control-plane only. The data-plane
   `thread` and `incident` groups were removed; the last version is preserved at
   git tag `data-plane-thread-incident`. `response-plan` stays ARM-first and
