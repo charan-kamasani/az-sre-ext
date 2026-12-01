@@ -91,6 +91,12 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    - The operation returns `| ErrorResponse`: aaz-dev accepts only that
      `{"error": {"code", "message"}}` shape, and `data_plane.py` handles the
      ones the service really returns.
+   - Renames that only generated client code needs, such as a model whose
+     name clashes with a .NET type in C#, go in
+     [`client.tsp`](specification/app/data-plane/Microsoft.App/SreAgent/client.tsp),
+     unscoped: the next-generation Azure CLI preview's generator ignores
+     `"csharp"`-scoped ones. The compile script also compiles `client.tsp`, and
+     fails if a change to `main.tsp` breaks it.
 2. **Name and describe the command** in
    [`scripts/generate_sre_extension.py`](scripts/generate_sre_extension.py):
    map the route and method to its name in `DATA_PLANE_COMMANDS`, then add its

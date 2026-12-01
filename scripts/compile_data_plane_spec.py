@@ -6,9 +6,13 @@
 agent's own API. Its ``tspconfig.yaml`` emits it with
 ``@azure-tools/typespec-autorest`` as Swagger 2.0 into
 ``specification/app/data-plane/Microsoft.App/<status>/<version>/threads.json``,
-which ``scripts/generate_sre_extension.py`` reads. The compiler and emitter
-versions are pinned in ``package.json`` and ``package-lock.json``: install them
-once with ``npm ci`` in the repository root. Never edit the Swagger by hand.
+which ``scripts/generate_sre_extension.py`` reads. ``client.tsp``, next to it,
+imports ``main.tsp`` and adds customizations that only client generators read.
+The Swagger never comes from it, but both runs below also compile it, emitting
+nothing, and fail if it doesn't compile, so a change to ``main.tsp`` can't
+leave it broken. The compiler and emitter versions are pinned in
+``package.json`` and ``package-lock.json``: install them once with ``npm ci``
+in the repository root. Never edit the Swagger by hand.
 
 Usage::
 
@@ -25,11 +29,18 @@ from pathlib import Path
 
 
 TYPESPEC_PROJECT = Path("specification") / "app" / "data-plane" / "Microsoft.App" / "SreAgent"
+# The Swagger comes from main.tsp alone. client.tsp imports it and adds what
+# only client generators read, such as renamed types.
+SWAGGER_ENTRYPOINT = TYPESPEC_PROJECT / "main.tsp"
+CLIENT_ENTRYPOINT = TYPESPEC_PROJECT / "client.tsp"
 # tspconfig.yaml sets the emitter's output directory to the project's parent.
 OUTPUT_ROOT = TYPESPEC_PROJECT.parent
 EMITTER = "@azure-tools/typespec-autorest"
-# The installed versions of these decide the output, so they must match package.json.
-PINNED_PACKAGES = ("@typespec/compiler", "@typespec/http", "@typespec/openapi", EMITTER)
+# The installed versions of these decide what compiles and what's emitted, so they must match package.json.
+PINNED_PACKAGES = (
+    "@typespec/compiler", "@typespec/http", "@typespec/openapi",
+    "@azure-tools/typespec-client-generator-core", EMITTER,
+)
 
 
 def repository_root() -> Path:
@@ -37,7 +48,7 @@ def repository_root() -> Path:
 
 
 def tsp_command(root: Path) -> list:
-    """Return the command that compiles the TypeSpec, after checking the pinned toolchain is installed."""
+    """Check that the pinned toolchain is installed, and return the compile command without an entrypoint."""
     node = shutil.which("node")
     if not node:
         raise SystemExit("Compiling the data-plane TypeSpec needs Node.js 22 or later on PATH.")
@@ -50,14 +61,26 @@ def tsp_command(root: Path) -> list:
                 f"{name} {pins[name]} isn't installed (found {installed or 'none'}). Run 'npm ci' in {root}."
             )
     tsp = root / "node_modules" / "@typespec" / "compiler" / "cmd" / "tsp.js"
-    return [node, str(tsp), "compile", str(root / TYPESPEC_PROJECT), "--warn-as-error"]
+    return [node, str(tsp), "compile"]
 
 
-def compile_spec(command: list, output_dir=None) -> None:
+def compile_spec(tsp: list, entrypoint: Path, output_dir=None) -> None:
+    command = [*tsp, str(entrypoint), "--warn-as-error"]
     if output_dir is not None:
-        command = [*command, "--option", f"{EMITTER}.emitter-output-dir={output_dir}"]
+        command += ["--option", f"{EMITTER}.emitter-output-dir={output_dir}"]
     print("+ " + " ".join(command), flush=True)
     subprocess.run(command, check=True)
+
+
+def compile_client_customizations(tsp: list, entrypoint: Path) -> None:
+    """Compile client.tsp without emitting anything, and fail on any error or warning."""
+    command = [*tsp, str(entrypoint), "--warn-as-error", "--no-emit"]
+    print("+ " + " ".join(command), flush=True)
+    if subprocess.run(command).returncode != 0:
+        raise SystemExit(
+            f"{entrypoint.name} doesn't compile; see the errors above. "
+            "It holds the client-generator customizations of main.tsp, so update it to match main.tsp."
+        )
 
 
 def _text(path: Path) -> str:
@@ -89,19 +112,21 @@ def main() -> None:
     )
     args = parser.parse_args()
     root = repository_root()
-    command = tsp_command(root)
+    tsp = tsp_command(root)
     if not args.check:
-        compile_spec(command)
+        compile_spec(tsp, root / SWAGGER_ENTRYPOINT)
+        compile_client_customizations(tsp, root / CLIENT_ENTRYPOINT)
         return
     with tempfile.TemporaryDirectory() as scratch:
-        compile_spec(command, scratch)
+        compile_spec(tsp, root / SWAGGER_ENTRYPOINT, scratch)
         stale = stale_files(Path(scratch), root / OUTPUT_ROOT)
     if stale:
         raise SystemExit(
             f"The data-plane Swagger doesn't match its TypeSpec: {', '.join(stale)} under {OUTPUT_ROOT.as_posix()}. "
             "Run 'python scripts/compile_data_plane_spec.py', delete any file it no longer emits, and commit."
         )
-    print("The data-plane Swagger matches its TypeSpec.")
+    compile_client_customizations(tsp, root / CLIENT_ENTRYPOINT)
+    print("The data-plane Swagger matches its TypeSpec, and client.tsp compiles.")
 
 
 if __name__ == "__main__":

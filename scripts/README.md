@@ -20,9 +20,9 @@
   arguments are rejected. Run it locally with
   `python scripts/verify_installed_wheel.py src/sre/dist/sre-<version>-py3-none-any.whl`.
 - **regeneration-drift**: installs the pinned TypeSpec compiler (`npm ci`),
-  fails if the agent data-plane Swagger doesn't match its TypeSpec
-  (`compile_data_plane_spec.py --check`), then regenerates the aaz code from
-  pinned Azure/aaz models and rejects any diff.
+  fails if the agent data-plane Swagger doesn't match its TypeSpec or its
+  `client.tsp` doesn't compile (`compile_data_plane_spec.py --check`), then
+  regenerates the aaz code from pinned Azure/aaz models and rejects any diff.
 
 `.github/workflows/live-canary.yml` runs weekly (Monday 07:17 UTC) and on
 manual dispatch, never on pull requests. It builds the wheel, installs it into

@@ -49,6 +49,16 @@ hard part, creating a useful agent is.
 
 ## Implementation progress
 
+- Client-generator customizations (2026-12-01): `client.tsp`, next to
+  `main.tsp` in `specification/app/data-plane/Microsoft.App/SreAgent`,
+  imports it and renames the model `Thread` to `AgentThread` in generated
+  client code only, so the next-generation Azure CLI preview's generated C#
+  no longer clashes with `System.Threading.Thread`; a trial `ace compile` of
+  `client.tsp` builds. The rename is unscoped because that generator ignores
+  `"csharp"`-scoped renames. The Swagger is still compiled from `main.tsp`
+  alone, so the names on the wire and the generated commands don't change.
+  `scripts/compile_data_plane_spec.py` also compiles `client.tsp`, emitting
+  nothing, and fails if it doesn't compile.
 - Data-plane description in TypeSpec (2026-12-01): the agent's API is now
   described in TypeSpec,
   `specification/app/data-plane/Microsoft.App/SreAgent/main.tsp`, the input

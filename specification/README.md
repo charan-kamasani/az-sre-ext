@@ -37,6 +37,17 @@ preview's generator ([Azure/azclips](https://github.com/Azure/azclips),
 `ace compile`) reads only TypeSpec. One description serves both, as the ARM
 API's TypeSpec does upstream.
 
+[`client.tsp`](app/data-plane/Microsoft.App/SreAgent/client.tsp), next to
+`main.tsp`, imports it and holds customizations that only client generators
+read, so point a client generator at `client.tsp`. The Swagger is never
+compiled from it. It renames the model `Thread` to `AgentThread` in generated
+client code only, because `Thread` clashes with `System.Threading.Thread` in
+C#; the names on the wire don't change. The rename is deliberately unscoped:
+the next-generation Azure CLI preview's generator ignores renames scoped to
+`"csharp"`. `scripts/compile_data_plane_spec.py` also compiles `client.tsp`,
+emitting nothing, and fails if it doesn't compile, so a change to `main.tsp`
+can't leave it broken.
+
 What the description says:
 
 - Routes and bodies come from the
