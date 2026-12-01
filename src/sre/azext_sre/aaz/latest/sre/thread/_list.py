@@ -18,6 +18,7 @@ from azure.cli.core.aaz import *
 class List(AAZCommand):
     """List threads, most recently active first.
 
+    --filter takes an OData filter on fields such as source, title, id, incidentId, incidentStatus, threadOrigin, agentMode, favorite and modelTier, or on nested fields such as incidentDetails/investigationStatus. With --title-contains too, a thread must match both.
     --needs-attention lists what's waiting on you across the agent instead, such as agent commands that need approval. It returns those items, not threads, and ignores the other options.
     Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
@@ -71,7 +72,7 @@ class List(AAZCommand):
         _args_schema = cls._args_schema
         _args_schema.filter = AAZStrArg(
             options=["--filter"],
-            help={"short-summary": "OData filter for anything the other options don't cover, such as \"source eq 'Incident'\".", "long-summary": "Filterable fields include source, title, id, incidentId, incidentStatus, threadOrigin, agentMode, favorite and modelTier, and nested fields such as incidentDetails/investigationStatus. Joined to --title-contains with 'and'."},
+            help="OData filter for anything the other options don't cover, such as \"source eq 'Incident'\".",
         )
         _args_schema.skip = AAZIntArg(
             options=["--skip"],

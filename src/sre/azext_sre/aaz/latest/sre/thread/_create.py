@@ -19,6 +19,7 @@ class Create(AAZCommand):
     """Start a thread and wait for the agent's reply.
 
     Prints the thread's ID, the agent's state and its reply. With --no-wait it prints the new thread as soon as it exists; run 'az sre thread wait' to wait for the reply later.
+    --subagent sends only the first message to that subagent; later messages go to the main agent. The CLI checks that the subagent exists first, because the service would ignore an unknown name.
     Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
     :example: Ask the agent a question and wait for its reply
@@ -71,7 +72,7 @@ class Create(AAZCommand):
         _args_schema = cls._args_schema
         _args_schema.subagent = AAZStrArg(
             options=["--subagent"],
-            help={"short-summary": "Send the first message to this subagent instead of the main agent.", "long-summary": "Later messages go to the main agent. The CLI checks that the subagent exists, because the service would ignore an unknown name."},
+            help="Send the first message to this subagent instead of the main agent.",
         )
         _args_schema.message = AAZStrArg(
             options=["--message"],

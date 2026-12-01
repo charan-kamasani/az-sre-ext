@@ -86,6 +86,8 @@ same way, from a provisional API description, then customized in
    help (including the roles it needs) to `DATA_PLANE_COMMAND_HELP`, its
    examples to `DATA_PLANE_EXAMPLES`, option names, help and groups to
    `DATA_PLANE_ARGS`, and body objects to flatten to `DATA_PLANE_FLATTEN_ARGS`.
+   az shows only an option's short help, so anything longer about an option
+   goes in the command's help.
    A new group also needs `DATA_PLANE_GROUP_HELP` and
    `DATA_PLANE_PREVIEW_GROUPS`. A route that's only called by another command
    goes in `DATA_PLANE_UNREGISTERED_COMMANDS`.

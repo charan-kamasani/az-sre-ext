@@ -156,11 +156,7 @@ DATA_PLANE_ARGS = {
     },
     (("sre", "thread", "create"), "$body.startMessage.agent"): {
         "group": "",
-        "help": {
-            "short": "Send the first message to this subagent instead of the main agent.",
-            "lines": ["Later messages go to the main agent. The CLI checks that the subagent exists, because the "
-                      "service would ignore an unknown name."],
-        },
+        "help": {"short": "Send the first message to this subagent instead of the main agent."},
     },
     (("sre", "thread", "send"), "$body.text"): {
         "options": ["message"],
@@ -172,11 +168,6 @@ DATA_PLANE_ARGS = {
     (("sre", "thread", "list"), "$Query.filter"): {
         "help": {
             "short": "OData filter for anything the other options don't cover, such as \"source eq 'Incident'\".",
-            "lines": [
-                "Filterable fields include source, title, id, incidentId, incidentStatus, threadOrigin, "
-                "agentMode, favorite and modelTier, and nested fields such as "
-                "incidentDetails/investigationStatus. Joined to --title-contains with 'and'.",
-            ],
         },
     },
     (("sre", "thread", "list-messages"), "$Query.top"): {
@@ -204,6 +195,9 @@ DATA_PLANE_COMMAND_HELP = {
     ("sre", "thread", "list"): {
         "short": "List threads, most recently active first.",
         "lines": [
+            "--filter takes an OData filter on fields such as source, title, id, incidentId, incidentStatus, "
+            "threadOrigin, agentMode, favorite and modelTier, or on nested fields such as "
+            "incidentDetails/investigationStatus. With --title-contains too, a thread must match both.",
             "--needs-attention lists what's waiting on you across the agent instead, such as agent commands "
             "that need approval. It returns those items, not threads, and ignores the other options.",
             _READ_ROLE_HELP,
@@ -218,6 +212,8 @@ DATA_PLANE_COMMAND_HELP = {
         "lines": [
             "Prints the thread's ID, the agent's state and its reply. With --no-wait it prints the new thread "
             "as soon as it exists; run 'az sre thread wait' to wait for the reply later.",
+            "--subagent sends only the first message to that subagent; later messages go to the main agent. The "
+            "CLI checks that the subagent exists first, because the service would ignore an unknown name.",
             _WRITE_ROLE_HELP,
         ],
     },

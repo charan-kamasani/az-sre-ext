@@ -2051,7 +2051,7 @@ These commands call the agent's own API, so the agent must be running and you ne
 
 Start a thread and wait for the agent's reply.
 
-Prints the thread's ID, the agent's state and its reply. With --no-wait it prints the new thread as soon as it exists; run 'az sre thread wait' to wait for the reply later. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
+Prints the thread's ID, the agent's state and its reply. With --no-wait it prints the new thread as soon as it exists; run 'az sre thread wait' to wait for the reply later. --subagent sends only the first message to that subagent; later messages go to the main agent. The CLI checks that the subagent exists first, because the service would ignore an unknown name. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
 **Syntax**
 
@@ -2088,7 +2088,7 @@ Prints the thread's ID, the agent's state and its reply. With --no-wait it print
 
 List threads, most recently active first.
 
---needs-attention lists what's waiting on you across the agent instead, such as agent commands that need approval. It returns those items, not threads, and ignores the other options. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+--filter takes an OData filter on fields such as source, title, id, incidentId, incidentStatus, threadOrigin, agentMode, favorite and modelTier, or on nested fields such as incidentDetails/investigationStatus. With --title-contains too, a thread must match both. --needs-attention lists what's waiting on you across the agent instead, such as agent commands that need approval. It returns those items, not threads, and ignores the other options. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
 **Syntax**
 
