@@ -29,7 +29,6 @@ import time
 from urllib.parse import urlparse
 
 from azure.cli.core.aaz import AAZBoolArg, AAZIntArg, AAZIntArgFormat, AAZStrArg, register_command
-from azure.cli.core.aaz._arg_action import AAZSimpleTypeArgAction
 from azure.cli.core.aaz.exceptions import AAZUnknownFieldError
 from azure.cli.core.azclierror import (
     AzureInternalError, AzureResponseError, BadRequestError, CLIError, ForbiddenError, InvalidArgumentValueError,
@@ -50,6 +49,16 @@ from .aaz.latest.sre.thread import ShowSubagent as _GeneratedThreadShowSubagent
 from .custom import _arg_value, _is_azuresre_https_url, _validate_agent_url
 
 logger = get_logger(__name__)
+
+# AAZ has no public way to take an option's value as typed, so _TextArg overrides decode_str in a private AAZ class.
+# If a later Azure CLI moves or renames either, _TextArg falls back to AAZ's usual parsing, rather than a failed
+# import here breaking every 'az sre' command.
+try:
+    from azure.cli.core.aaz._arg_action import AAZSimpleTypeArgAction  # pylint: disable=ungrouped-imports
+    AAZSimpleTypeArgAction.decode_str  # pylint: disable=pointless-statement
+except (ImportError, AttributeError) as err:
+    AAZSimpleTypeArgAction = None
+    logger.debug("Options that take free text use AAZ's usual parsing: %s", err)
 
 DATA_PLANE_CLIENT = "AAZMicrosoftAppDataPlaneClient_sre"
 
@@ -89,6 +98,9 @@ class _TextArg(AAZStrArg):
     """
 
     def _build_cmd_action(self):
+        if AAZSimpleTypeArgAction is None:
+            return super()._build_cmd_action()
+
         class Action(AAZSimpleTypeArgAction):
             _schema = self
 

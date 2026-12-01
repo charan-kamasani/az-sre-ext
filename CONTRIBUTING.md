@@ -121,7 +121,9 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    follow-up calls with `_call`, which reuses the endpoint already found.
    Pass a generated option that takes free text, such as a message or a
    filter, to `_take_as_typed`; otherwise AAZ reads its value as shorthand
-   syntax and mishandles a value that starts with `'`, `null` or `??`.
+   syntax and mishandles a value that starts with `'`, `null` or `??`. It
+   falls back to the usual Azure CLI rules if the private AAZ class it relies
+   on is ever missing.
 5. **Test.** Add offline tests next to
    [`test_generated_thread.py`](src/sre/azext_sre/tests/latest/test_generated_thread.py),
    which runs the real CLI against a fake agent API at

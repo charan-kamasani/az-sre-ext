@@ -1,11 +1,14 @@
 """Data-plane `sre thread` commands, run through the real Azure CLI with a fake network."""
 
+import importlib
 import io
 import json
 import logging
 import os
+import sys
 import tempfile
 import time
+import types
 import unittest
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -17,6 +20,8 @@ from azure.cli.core.extension import DevExtension
 from azure.core.credentials import AccessToken
 from knack.prompting import NoTTYException
 from requests import Response
+
+from azext_sre import data_plane
 
 
 SUBSCRIPTION = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
@@ -217,6 +222,32 @@ class ThreadCommandTests(unittest.TestCase):
         self.assertEqual(self._invoke("show", "-t", THREAD), {"id": THREAD})
         self.assertEqual([call[:2] for call in self._calls()], [
             ("GET", THREADS), ("POST", THREADS), ("GET", f"{THREADS}/{THREAD}"), ("GET", f"{THREADS}/{THREAD}")])
+
+    def test_free_text_falls_back_to_the_usual_parsing_without_the_private_aaz_class(self):
+        # Taking free text as typed relies on a private AAZ class. If a later Azure CLI moves or renames it, the
+        # extension must still load, and the options must still take ordinary text.
+        self.addCleanup(importlib.reload, data_plane)
+        without_the_class = types.ModuleType("azure.cli.core.aaz._arg_action")
+        with patch.dict(sys.modules, {"azure.cli.core.aaz._arg_action": without_the_class}), \
+                self.assertNoLogs(data_plane.logger.name, "INFO"):
+            importlib.reload(data_plane)
+        self._route("POST", THREADS, (201, {"id": THREAD}))
+        self._route("POST", MESSAGES, (201, {"id": THREAD}))
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "Idle"}))
+        self._route("GET", THREADS, (200, {"value": []}))
+
+        self._invoke("create", "--message", "Why do the pods restart?", "--no-wait")
+        self._invoke("send", "-t", THREAD, "--message", "And on which nodes?", "--no-wait")
+        self._invoke("list", "--filter", "source eq 'Incident'", "--title-contains", "Pod restarts")
+        # AAZ's usual parsing drops the quotes around a value, which taking it as typed keeps.
+        self._invoke("create", "--message", "'yes'", "--no-wait")
+
+        self.assertEqual([json.loads(r.body) for r in self.requests if r.method == "POST"], [
+            {"startMessage": {"text": "Why do the pods restart?"}}, {"text": "And on which nodes?"},
+            {"startMessage": {"text": "yes"}}])
+        lists = [query for method, path, query in self._calls() if (method, path) == ("GET", THREADS)]
+        self.assertEqual([query["filter"] for query in lists],
+                         [["(source eq 'Incident') and contains(tolower(title),'pod restarts')"]])
 
     def test_free_text_is_sent_as_typed(self):
         # AAZ would read a leading quote, null or ?? in a string option as shorthand syntax.

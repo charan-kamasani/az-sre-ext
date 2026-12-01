@@ -703,4 +703,5 @@ The generator only accepts error responses shaped like `{"error": {"code", "mess
 other shapes can't be declared. It also has no hook for the endpoint or for options that change
 which route is called. Generated string options read their value as AAZ shorthand syntax, which
 drops the quotes around a value that starts with `'` (or fails when text follows them), refuses
-`null` and shows help for `??`, so options that take free text are switched to take it as typed.
+`null` and shows help for `??`, so options that take free text are switched to take it as typed,
+falling back to the usual Azure CLI rules if the private AAZ class this relies on is ever missing.
