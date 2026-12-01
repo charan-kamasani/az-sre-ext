@@ -282,7 +282,11 @@ lists, revisit a separate natively compiled CLI.
 The data-plane commands are generated with the same aaz-dev pipeline as the
 ARM commands, from a provisional API description under
 [`specification/app/data-plane`](../specification/README.md#agent-data-plane-provisional)
-that will be replaced by the service's own once it's published.
+that will be replaced by the service's own once it's published. The
+description is TypeSpec, compiled to the Swagger aaz-dev reads. TypeSpec is
+also the only input of the next-generation Azure CLI preview's generator
+([Azure/azclips](https://github.com/Azure/azclips)), so the same description
+can serve both CLIs.
 `azext_sre/data_plane.py` adds what the description can't express, such as
 `--agent-url`, waiting for the agent's reply and readable errors (see
 [data-plane-commands.md](data-plane-commands.md#how-the-commands-are-built)).

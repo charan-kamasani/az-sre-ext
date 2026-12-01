@@ -7,8 +7,8 @@ memory and run history. They ship in the same `az sre` extension (see
 preview, and need an SRE Agent role on the agent.
 
 27 commands are planned: 12 in phase 1, 10 in phase 2 and 5 in phase 3. The six `thread`
-commands marked **Built** below are implemented, generated from the provisional API description
-under [`specification/app/data-plane`](../specification/README.md#agent-data-plane-provisional);
+commands marked **Built** below are implemented, generated from the provisional TypeSpec
+description under [`specification/app/data-plane`](../specification/README.md#agent-data-plane-provisional);
 [CONTRIBUTING.md](../CONTRIBUTING.md#adding-an-agent-data-plane-command) explains how to add the
 rest.
 
@@ -684,9 +684,11 @@ the earlier commands at tag `data-plane-thread-incident`.
 
 ## How the commands are built
 
-The [provisional API description](../specification/README.md#agent-data-plane-provisional)
-declares each route, and `scripts/generate_sre_extension.py` generates its command with aaz-dev,
-like the ARM commands. The description is replaced by the service's own once one is published.
+The [provisional API description](../specification/README.md#agent-data-plane-provisional), in
+TypeSpec, declares each route. `scripts/generate_sre_extension.py` compiles it to Swagger and
+generates each command with aaz-dev, like the ARM commands. TypeSpec is also what the
+next-generation Azure CLI preview's generator reads, so one description can serve both. The
+description is replaced by the service's own once one is published.
 What the generator expresses and what `azext_sre/data_plane.py` adds:
 
 | Generated from the API description and generator settings | Added in `data_plane.py` |

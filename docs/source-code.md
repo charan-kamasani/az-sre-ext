@@ -130,7 +130,8 @@ identity and `agent list-models`. Regenerate with
 `specification/` (api-version `2026-01-01`); see
 [CONTRIBUTING.md](../CONTRIBUTING.md#regenerating-the-generated-code).
 The preview `thread` commands come from the same script and the provisional
-agent data-plane description under `specification/app/data-plane`; what
+agent data-plane TypeSpec under `specification/app/data-plane`, which
+`scripts/compile_data_plane_spec.py` compiles to Swagger; what
 they add by hand is in `data_plane.py` (see
 [data-plane-commands.md](data-plane-commands.md#how-the-commands-are-built)).
 

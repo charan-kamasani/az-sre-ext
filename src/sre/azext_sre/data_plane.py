@@ -2,8 +2,8 @@
 # Copyright (c) Microsoft Corporation. All rights reserved.
 # Licensed under the MIT License. See License.txt in the project root for license information.
 #
-# Overrides for the agent data-plane commands, which are generated from the
-# provisional Swagger under specification/app/data-plane. The generated
+# Overrides for the agent data-plane commands, generated from the provisional
+# TypeSpec under specification/app/data-plane (via its Swagger). The generated
 # commands under aaz/latest/sre/thread build every request; this module adds
 # what the Swagger can't express:
 #   - --agent-url instead of --resource-group and --agent-name, which skips

@@ -49,6 +49,23 @@ hard part, creating a useful agent is.
 
 ## Implementation progress
 
+- Data-plane description in TypeSpec (2026-12-01): the agent's API is now
+  described in TypeSpec,
+  `specification/app/data-plane/Microsoft.App/SreAgent/main.tsp`, the input
+  both generators read: aaz-dev, which generates this extension, through the
+  Swagger it's compiled to, and the next-generation Azure CLI preview's
+  generator (Azure/azclips `ace compile`), which reads only TypeSpec.
+  `scripts/compile_data_plane_spec.py` compiles it with the pinned
+  `@azure-tools/typespec-autorest` emitter (exact versions in `package.json`
+  and `package-lock.json`, installed with `npm ci`) into the Swagger the
+  generator reads. The generator runs it first, and CI rejects a Swagger that
+  doesn't match the TypeSpec. The generated commands are byte-identical to
+  those generated from the hand-written Swagger. A trial `ace compile`
+  accepted the description and generated a model per schema and a processor
+  per operation. Its C# builds once the model `Thread`, which clashes with
+  `System.Threading.Thread`, is renamed, but its requests add
+  `api-version=unknown` and leave out the fixed sort orders, so it isn't
+  usable as generated yet.
 - Agent data plane in `az sre` (2026-11-30): the data plane is part of this
   extension (one CLI for both planes, decided 2026-11-19; see
   [docs/shape-design.md](docs/shape-design.md#decision-3-one-cli-az-sre-for-both-planes)),
