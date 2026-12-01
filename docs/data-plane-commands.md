@@ -31,8 +31,8 @@ running agent before it was planned.
 - Calls use a bearer token for `https://azuresre.dev`.
 - Most lists come as `{"value": [...]}`. Hooks, search, memory files, scheduled tasks and
   approvals differ; their sections say how.
-- No list returns a `nextLink` or a total. `top` and `skip` page by offset, with or without a `$`;
-  the commands send them without one. No largest page was found.
+- No list returns a `nextLink` or a total, and there's no largest page. `top` and `skip` page by
+  offset, with or without a `$`; the commands send them without one.
 - Errors come in five JSON shapes:
   - problem details (`application/problem+json`, RFC 9457);
   - `{"error": "..."}`;
@@ -46,8 +46,8 @@ running agent before it was planned.
 - A 403 has an empty body. Authorization runs before validation, so a 403 can hide a bad request.
 - While the agent is stopped or starting, its API answers 404 with an empty body. A 404 with
   problem details means the route exists and the item doesn't.
-- Thread create and cancel return a `Location` header with an address inside the service. Use the
-  body's `id` instead.
+- Thread create, send and cancel, and incident create, return a `Location` header with an address
+  inside the service. Use the body's `id` instead; after `send` it's all zeros.
 
 ## Roles
 
@@ -110,7 +110,7 @@ in bold.
 | | `list-runs` | **`--name`** | `GET /api/v1/scheduledtasks/{taskId}/executions` | Standard User | 2 | Planned |
 | `connector` (existing) | `test` | **`--name`** | Gets the connector, then `POST /api/v2/extendedAgent/connectors/{name}/testconnection` | Author | 2 | Planned |
 | | `show-status` | **`--name`** | `GET /api/v2/extendedAgent/connectors/{name}/status` | Standard User, Author | 2 | Planned |
-| `response-plan` (existing) | `preview` | One of `--name`, `--keywords`, or `create`'s match options | `POST /api/v2/incidentManagement/incidents/query` | Unknown | 3 | Planned |
+| `response-plan` (existing) | `preview` | One of `--name`, `--keywords`, or `create`'s match options | `POST /api/v2/incidentManagement/incidents/query` | All four roles, to confirm live | 3 | Planned |
 
 "All four roles" means Reader, Standard User, Author and Administrator. The incident commands'
 roles are inferred from the thread routes they use. `thread hook enable` and `disable`, and
@@ -143,8 +143,8 @@ List threads, most recently active first.
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
 | `--needs-attention` | No | Off | Items waiting on you across the agent, such as agent commands that need approval. Returns those items, not threads, and ignores the other options. | Uses the `needsAttention` route |
-| `--title-contains` | No | | Only threads whose title contains this text, ignoring case | `filter=contains(tolower(title),'<text>')` |
-| `--filter` | No | | An OData filter for anything the other options don't cover | `filter`, joined to `--title-contains` with `and` |
+| `--title-contains` | No | | Only threads whose title contains this text, ignoring case | `filter=contains(tolower(title),'<text>')`, with the text lowercased and each `'` doubled |
+| `--filter` | No | | An OData filter for anything the other options don't cover | `filter`. With `--title-contains`, it's wrapped in parentheses and joined with `and` |
 | `--top` | No | 25 | Maximum number of threads, 0 to 2147483647 | `top` |
 | `--skip` | No | 0 | Threads to skip, for paging | `skip` |
 
@@ -155,13 +155,17 @@ REST:
   `createdTimestamp`, `modifiedTimestamp`, `status` (an object with `actionsStatus` and
   `incidentStatus`), `incidentDetails`, `agentMode`, `activatedHooks` and `deactivatedHooks`.
 - Filterable fields include `source`, `title`, `id`, `incidentId`, `incidentStatus`,
-  `threadOrigin`, `agentMode`, `favorite` and `modelTier`. These return 500 as filters: `status`,
-  `state`, `investigationStatus`, `type`, `waitReason`, and any `incidentDetails/...` path.
-  `createdByUserId` holds an internal user ID, not the object ID.
+  `threadOrigin`, `agentMode`, `favorite` and `modelTier`. These return 500 as filters, because
+  threads don't store them: `status`, `state`, `investigationStatus`, `type` and `waitReason`.
+  Nested paths to fields threads do have work, for example `incidentDetails/investigationStatus`;
+  `incidentDetails/incidentId` returns 500 because there's no such field. `createdByUserId` holds
+  an internal user ID, not the object ID.
 - The service renames a new thread soon after the first reply, so a title may not contain the
   words of the first message.
 - With `--needs-attention`: `GET /api/v1/threads/needsAttention` returns
   `{"value": [{threadId, title, source, pendingOn, pendingSince, reason, executionId, executionType, ...}]}`.
+  `pendingOn` says what's waiting, for example `"Approval, CliExecution"` for an agent command or
+  `"Question"` for a question from the agent.
 
 Dropped: `--status`. Threads have no status field to filter on; the run state comes only from the
 messages route.
@@ -195,9 +199,9 @@ REST:
 - `agent` applies to that message only. In a live check, a subagent whose handoff description said
   never to hand off to it answered the first message, and the main agent answered a `send` that
   followed.
-- The agent starts on the message at once (in a live check, the first state read 0.1 s after a
-  send already showed `Processing`), and one-word replies were done in 2 to 5 seconds. Unless
-  `--no-wait` is given, the CLI then waits like `thread wait`.
+- The agent starts on the message after the call returns: within 0.1 s of a send in a live check.
+  One-word replies were done in 2 to 5 seconds. Unless `--no-wait` is given, the CLI then waits
+  like `thread wait`, which doesn't count on that timing.
 - Output: `{"threadId", "state", "reply"}`, where `reply` is the text of the agent's messages since
   the last user message. With `--no-wait`, the thread the service returned.
 
@@ -295,7 +299,8 @@ Stop the agent's current run on a thread.
 
 REST: `POST /api/v1/threads/{threadId}/cancel` (no body) returns 202 with
 `"Cancellation in progress"`. The state is `Idle` on the next poll and the partial reply is
-discarded. An idle thread also gets 202, and a missing thread gets 404.
+discarded. An idle thread also gets 202, and a missing thread gets 404. A 202 doesn't confirm
+that the run stopped, so the CLI checks the state afterwards.
 
 ### az sre thread rename
 
@@ -319,7 +324,9 @@ nothing, so the CLI checks that the thread exists first.
 | `--thread-id`, `-t` | Yes | | The thread's ID | Path |
 | `--yes`, `-y` | No | Off | Don't ask for confirmation | |
 
-REST: `DELETE /api/v1/threads/{threadId}` returns 204. A missing thread returns 404.
+REST: `DELETE /api/v1/threads/{threadId}` returns 204. A missing thread returns 404. Deleting a
+thread also deletes any scheduled task bound to it (whose `threadId` is that thread), so the
+confirmation prompt says so.
 
 ## thread hook
 
@@ -346,7 +353,7 @@ REST:
 
 **Phase 3. Who:** Standard User.
 
-Turn an on-demand hook on or off for one thread.
+Turn an on-demand hook on, or an always-on hook off, for one thread.
 
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
@@ -356,14 +363,17 @@ Turn an on-demand hook on or off for one thread.
 REST:
 - `POST /api/v1/threads/{threadId}/hooks/{hookName}/activate` or `/deactivate` (no body) returns
   200 `{"message": "Hook '<name>' activated for thread"}`.
-- An unknown hook returns 404. A system hook can't be deactivated (400).
+- `disable` also turns off an always-on hook for the thread. Only a hook with
+  `activationMode: required`, such as the `system__*` hooks, can't be disabled (400), and enabling
+  one changes nothing. An unknown hook returns 404.
 
 ## incident
 
-Incidents are threads with `source: "Incident"`, normally opened by the incident platform. Their
-incident fields are `incidentId`, `incidentStatus` and `incidentDetails`; there's no separate
-incidents collection. The test agents had no incident platform, so incident data couldn't be
-seen.
+Incidents are threads with `source: "Incident"`, normally opened by the incident platform. Filters
+use `incidentId`, `incidentStatus` and nested `incidentDetails/...` fields, and responses show the
+first two as `status.incidentStatus.incidentId` and `status.incidentStatus.status`; there's no
+separate incidents collection. The test agents had no incident platform, so incident data couldn't
+be seen.
 
 ### az sre incident list
 
@@ -373,16 +383,16 @@ List incident threads, most recently active first.
 
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
-| `--status` | No | | Incident status, for example `active`. The values couldn't be seen without an incident platform | `tolower(incidentStatus) eq '<status>'` |
-| `--title-contains` | No | | Only incidents whose title contains this text | `contains(tolower(title),'<text>')` |
+| `--status` | No | | Incident status, lowercased, such as `active`, `acknowledged`, `mitigated` or `resolved`. Which values occur depends on the platform (to confirm live). `active`, `new` and `triggered` also match an empty status, which the test incident had | `tolower(incidentStatus) eq '<status>'`, or also an empty status for those three |
+| `--title-contains` | No | | Only incidents whose title contains this text | `contains(tolower(title),'<text>')`, with the text lowercased and each `'` doubled |
 | `--top` | No | 25 | Maximum number of incidents | `top` |
 | `--skip` | No | 0 | Incidents to skip, for paging | `skip` |
 
 REST:
 - `GET /api/v1/threads?orderby=modifiedTimestamp desc&filter=source eq 'Incident' and ...` found
   the test incident thread.
-- Nested `incidentDetails/...` paths return 500 as filters, so `--title-contains` matches `title`
-  only.
+- Nested paths such as `incidentDetails/incidentTitle` work as filters too, but `title` is enough:
+  an incident thread's title includes the incident's title.
 - `GET /api/v2/incidentManagement/incidents` looks up one incident by `incidentId` and can't list.
 
 ### az sre incident show
@@ -399,12 +409,15 @@ stricter name would be `--incident`.
 REST:
 - `GET /api/v1/threads?filter=source eq 'Incident' and incidentId eq '<id>'` is accepted. It's the
   only lookup that answers without an incident platform. Then `GET /api/v1/threads/{threadId}`.
-- `GET /api/v1/threads/byAlertId/{id}` exists, but it takes an alert ID, which may not be the
-  platform's incident ID.
-- `GET /api/v2/incidentManagement/incidents?incidentId=<id>` returns 500 without an incident
-  platform.
-- All three need a check on an agent with an incident platform. Output: the thread ID, the
-  incident status and the incident details.
+- One incident can have several threads, for example one per response plan that handles it. So
+  the command handles none (it exits with code 3), one, or several (it lists them).
+- `GET /api/v1/threads/byAlertId/{id}` takes an Azure Monitor alert ID, which for an Azure Monitor
+  incident is the thread's `incidentId`; other platforms get 404 (to confirm live). The CLI can try
+  it when the filter finds nothing and the ID is a GUID.
+- `GET /api/v2/incidentManagement/incidents?incidentId=<id>` returns the platform's own record, not
+  a thread (to confirm live), and 500 without an incident platform.
+- The success paths still need a check on an agent with an incident platform. Output: the thread
+  ID, the incident status and the incident details.
 
 ### az sre incident count
 
@@ -418,6 +431,7 @@ REST:
 REST: `GET /api/v1/threads/threadsCountByStatus?filter=` returns
 `{"incidentStatusCounts": [{"status", "count"}], "investigationStatusCounts": [{"status", "count"}]}`.
 It counts incident threads only; with one test incident it showed `[{"status": "", "count": 1}]`.
+The CLI sends no `top` or `skip`, which would limit what's counted.
 
 ### az sre incident create
 
@@ -439,11 +453,13 @@ There are two kinds of pending item:
 - **Agent commands.** In review mode, each command the agent wants to run waits in the thread's
   messages as an `azCliExecution`, `kubectlExecution` or `psqlExecution` object with
   `status: Pending`. These are what users approve.
-- **Tool approvals.** A message can carry an `approval` object, for approving a tool once, for the
-  thread, or for the whole agent. None could be triggered in the live checks.
+- **Tool approvals.** A message can carry an `approval` object for a tool call, which can be
+  approved once or for later calls too. None could be triggered in the live checks, so what creates
+  them and how they're decided is still to confirm live.
 
-Approving runs the command with your delegated permissions. Only Administrator can approve or
-reject.
+Approving runs the command with the agent's own identity. Only if that identity is denied does the
+command wait for authorization (`PendingAuthorization`), as it did in the live check; approving it
+again then runs it with your delegated permissions. Only Administrator can approve or reject.
 
 ### az sre approval list
 
@@ -454,13 +470,13 @@ reject.
 | `--thread-id`, `-t` | No | All threads | Only this thread's items | Filters the results, and adds `approvals/{threadId}` |
 
 REST:
-- `GET /api/v1/threads/needsAttention` lists pending agent commands across the agent, with
-  `threadId`, `pendingOn` (for example `"Approval, CliExecution"`), `executionId` and
-  `executionType`.
+- `GET /api/v1/threads/needsAttention` lists the threads that wait on a person, with `threadId`,
+  `pendingOn` and `reason`, and for agent commands `executionId` and `executionType`. It also lists
+  questions from the agent (`pendingOn: "Question"`), so `approval list` keeps only approval items.
 - `GET /api/v1/approvals/{threadId}` returns a bare array of the thread's tool approvals. It stayed
-  `[]` while an agent command was pending.
-- Proposed order: the `needsAttention` items, then `approvals/{threadId}`, then pending executions
-  in the newest 20 messages.
+  `[]` while an agent command was pending. The CLI lists only the ones still pending.
+- `needsAttention` may not show every pending item in a thread, so `approval list` also reads each
+  thread's messages for pending commands (to confirm live).
 - To show an item, `GET /api/v1/{executionType}/{threadId}/{executionId}/status` returns
   `{id, command, description, status, requiredScopes, ...}`. Its status moves from `Pending` to
   `Running`, sometimes `PendingAuthorization`, then `Completed` or `Cancelled`.
@@ -472,7 +488,7 @@ REST:
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
 | `--thread-id`, `-t` | Yes | | The thread's ID | Path |
-| `--approval-id` | Yes | | The item's ID from `approval list`. For an agent command, that's its `executionId`, a GUID | Path |
+| `--approval-id` | Yes | | The item's ID from `approval list`: an agent command's `executionId`, or a tool approval's `id`. Both are GUIDs | Path |
 | `--yes`, `-y` | No | Off | `approve` only; rejecting runs nothing. Without it, the CLI shows the command and asks first | |
 
 REST for agent commands (confirmed):
@@ -487,12 +503,14 @@ REST for agent commands (confirmed):
   - The CLI then sends `run` again with the header `x-sreagent-obo-scope: <scope>`, and the command
     runs with the caller's permissions. The scope comes from `GET /api/v1/agentIdentity/oboScope`,
     or from `requiredScopes` when that returns null, as it did in the test.
-  - That second call returns only when the command finishes (40 seconds in the test), so it needs a
-    long timeout.
+  - That second call returned only when the command had finished (40 seconds in the test), so it
+    needs a long timeout, and the CLI reads `/status` for the outcome. It may also ask for another
+    scope (to confirm live).
 
-REST for tool approvals (not tested): `POST /api/v1/approvals/{threadId}/{id}/decision` with
-`{"Status": "Approved", "Authorized" or "Cancelled", "User", "Scope", "ApproveScope": "none", "thread" or "global"}`.
-`POST /api/v1/approvals/{id}/approve` doesn't exist (405).
+REST for tool approvals (to confirm live): `POST /api/v1/approvals/{threadId}/{id}/decision` with
+`{"Status", "User", "Scope", "ApproveScope"}`. Which `Status` values apply depends on the approval's
+state, and `Scope` must match the approval's. `POST /api/v1/approvals/{id}/approve` doesn't exist
+(405).
 
 ## knowledge (existing group)
 
@@ -509,8 +527,10 @@ Memory commands join `knowledge`: the portal treats memory and knowledge as one 
 | `--top` | No | 10 | Maximum number of results | Applied by the CLI |
 
 REST:
-- `GET /api/v1/agentmemory/documents?query=<text>` returns 200 `{"results": ["<JSON string>", ...]}`,
-  most relevant first. Each string parses to `{"Id", "Title", "Type", "Filter", "Contents", "DerivedTypeName"}`.
+- `GET /api/v1/agentmemory/documents?query=<text>` returns 200 `{"results": ["<string>", ...]}`,
+  most relevant first. In the live checks each string was a small file's stored JSON,
+  `{"Id", "Title", "Type", "Filter", "Contents", "DerivedTypeName"}`. A result can also be part of a
+  longer document, or plain text (to confirm live), so the CLI parses one as JSON only if it can.
 - `q` returns 400. `k` is accepted but doesn't limit the results, so the CLI cuts the list to
   `--top` itself.
 
@@ -555,6 +575,8 @@ REST:
 - `POST /api/v1/scheduledtasks/{taskId}/execute` returns 200
   `{"message": "Task execution initiated successfully", "execution": {executionTime, threadId, success, durationMs, completed, ...}}`.
 - It runs paused tasks too; the help should say so.
+- `success` says whether the run started, not how it went (to confirm live); the result shows later
+  in `list-runs`.
 
 ### az sre automation scheduled-task list-runs
 
@@ -585,7 +607,8 @@ REST:
   `POST /api/v2/extendedAgent/connectors/{name}/testconnection`, with that definition as the body.
   It returns 200 `{connectorName, success, tools, totalCount, errorMessage, responseTimeMs, clusterResults}`.
 - The body is required: `{}` returns 400 and no body returns 415.
-- Only MCP, Kusto, AWS and GCP connectors can be tested; knowledge connectors get 400.
+- MCP, Kusto, AWS and GCP connectors can be tested; others, including knowledge connectors, get
+  400. Newer service versions may add more types (to confirm live).
 - `errorMessage` is a long multi-line log, so the CLI should summarize it.
 
 ### az sre connector show-status
@@ -599,13 +622,15 @@ REST:
 REST: `GET /api/v2/extendedAgent/connectors/{name}/status` returns 200
 `{name, type, healthy, message, details, status, executionTimeMs}`, for example
 `"status": "Connecting"` with `"healthy": false`. Knowledge connectors and unknown names return
-404.
+404. Newer service versions may also say what the user needs to do, such as sign in (to confirm
+live).
 
 ## response-plan (existing group)
 
 ### az sre response-plan preview
 
-**Phase 3. Who:** unknown; every role got 500 without an incident platform.
+**Phase 3. Who:** all four roles have the permission it needs (to confirm live); every role got 500
+without an incident platform.
 
 Show which incidents a plan would match. Give exactly one of `--name`, `--keywords`, or one or more
 match options.
@@ -613,14 +638,15 @@ match options.
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
 | `--name`, `-n` | One of the three | | A saved plan; the CLI uses its filter | `{"Filter": {...}}` |
-| `--keywords` | One of the three | | Text to search incidents for | `{"Keywords": "..."}` |
-| `--platform`, `--priority`, `--title-contains`, `--title-not-contains`, `--incident-type`, `--impacted-service`, `--owning-team`, `--alert-id`, `--target-resource-type`, `--target-resource` | One of the three | | An unsaved filter, using the same options as `response-plan create` | `{"Filter": {...}}` |
+| `--keywords` | One of the three | | Words to look for in incidents | `{"Keywords": ...}` |
+| `--platform`, `--priority`, `--title-contains`, `--title-not-contains`, `--incident-type`, `--impacted-service`, `--owning-team`, `--alert-id`, `--target-resource-type`, `--target-resource` | One of the three | | An unsaved filter, using `response-plan create`'s match options | `{"Filter": {...}}` |
 
 REST: `POST /api/v2/incidentManagement/incidents/query`. Without an incident platform, a body with
 neither `Filter` nor `Keywords` returns 400 "Invalid query request", and either one returns 500
-"Failed to query incidents". Its paging fields and response need a check on an agent with an
-incident platform. This replaces `incident query` from the earlier commands at tag
-`data-plane-thread-incident`.
+"Failed to query incidents". The body's exact fields (the shape of `Keywords`, which of a saved
+plan's fields `Filter` accepts, and whether `--platform` applies), its paging fields and its
+response need a check on an agent with an incident platform. This replaces `incident query` from
+the earlier commands at tag `data-plane-thread-incident`.
 
 ## Changes to existing commands
 
@@ -630,7 +656,8 @@ incident platform. This replaces `incident query` from the earlier commands at t
 - `knowledge list` (phase 2): add each file's index state from `GET /api/v1/AgentMemory/files`,
   which returns `{"files": [{name, isIndexed, errorReason}], "continuationToken"}` and pages with
   `pageSize` and `continuationToken`. A new file can show an `errorReason` for about a minute
-  before it's indexed.
+  before it's indexed. The call needs `memory/read`, which Author lacks, so the index state shows
+  only when the call succeeds.
 - `automation scheduled-task pause` and `resume`: no change. They set the task's `status` through
   ARM; `POST /api/v1/scheduledtasks/{taskId}/pause` and `/resume` could be a fallback.
 
@@ -647,20 +674,18 @@ incident platform. This replaces `incident query` from the earlier commands at t
 
 ## Still open
 
-1. **Incident routes need an agent with an incident platform:** `incident show`'s lookups, the
-   values `incident list --status` takes, `response-plan preview`, and which roles these routes
-   need.
-2. **Tool approvals:** the decision route's success path, since none could be triggered.
-3. **Paging:** no largest page was found, but there were only a few threads to test with. Large
-   lists and large agents still need a test at scale.
-4. **The real contract:** the provisional API description should be replaced by the service's own
-   once one is published.
+1. **Incident routes need an agent with an incident platform**, for their success paths:
+   `incident show`'s lookups, the values `incident list --status` takes, and `response-plan
+   preview`'s body and roles.
+2. **Tool approvals:** none could be triggered, so what creates them and the decision route still
+   need a live check.
 
 ## How the commands are built
 
 The [provisional API description](../specification/README.md#agent-data-plane-provisional)
 declares each route, and `scripts/generate_sre_extension.py` generates its command with aaz-dev,
-like the ARM commands. What the generator expresses and what `azext_sre/data_plane.py` adds:
+like the ARM commands. The description is replaced by the service's own once one is published.
+What the generator expresses and what `azext_sre/data_plane.py` adds:
 
 | Generated from the API description and generator settings | Added in `data_plane.py` |
 |---|---|

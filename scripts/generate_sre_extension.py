@@ -174,7 +174,8 @@ DATA_PLANE_ARGS = {
             "short": "OData filter for anything the other options don't cover, such as \"source eq 'Incident'\".",
             "lines": [
                 "Filterable fields include source, title, id, incidentId, incidentStatus, threadOrigin, "
-                "agentMode, favorite and modelTier. Joined to --title-contains with 'and'.",
+                "agentMode, favorite and modelTier, and nested fields such as "
+                "incidentDetails/investigationStatus. Joined to --title-contains with 'and'.",
             ],
         },
     },

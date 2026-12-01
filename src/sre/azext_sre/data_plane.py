@@ -63,7 +63,7 @@ WAIT_TIMEOUT_SECONDS = 3600
 WAIT_INTERVAL_SECONDS = 1
 # How long 'thread wait' waits for the agent to start on the last message before it gives up.
 NOT_STARTED_SECONDS = 60
-# No largest page was found, so this only bounds how much each request returns.
+# There's no largest page, so this only bounds how much each request returns.
 MESSAGES_PAGE_SIZE = 100
 THREAD_FILTER_FIELDS = (
     "source, title, id, incidentId, incidentStatus, threadOrigin, agentMode, favorite and modelTier")

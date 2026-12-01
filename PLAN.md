@@ -89,6 +89,12 @@ hard part, creating a useful agent is.
   without `--yes` it asked, and sent nothing when refused or without a
   terminal; when confirmed, or with `--yes`, the pending command was
   cancelled and the agent answered the new message. It was deleted too.
+  A later review of all 27 commands refined the plan: nested filter fields
+  such as `incidentDetails/investigationStatus` work, one incident can have
+  several threads, deleting a thread also deletes scheduled tasks bound to
+  it, hook `disable` also turns off always-on hooks, and what no live check
+  has reached yet (incident platforms, tool approvals, newer connector
+  features) is marked to confirm live.
 - Scope decision (2026-11-06): `az sre` is control-plane only. The data-plane
   `thread` and `incident` groups were removed; the last version is preserved at
   git tag `data-plane-thread-incident`. `response-plan` stays ARM-first and

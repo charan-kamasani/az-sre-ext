@@ -57,7 +57,7 @@
             "name": "filter",
             "in": "query",
             "type": "string",
-            "description": "OData filter. Filterable fields include source, title, id, incidentId, incidentStatus, threadOrigin, agentMode, favorite and modelTier. status, state, type, waitReason and incidentDetails paths return 500."
+            "description": "OData filter. Filterable fields include source, title, id, incidentId, incidentStatus, threadOrigin, agentMode, favorite and modelTier, and nested fields such as incidentDetails/investigationStatus. Fields threads don't store, such as status, state, investigationStatus, type and waitReason, return 500."
           }
         ],
         "responses": {

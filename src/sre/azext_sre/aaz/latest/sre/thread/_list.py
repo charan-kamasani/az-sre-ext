@@ -71,7 +71,7 @@ class List(AAZCommand):
         _args_schema = cls._args_schema
         _args_schema.filter = AAZStrArg(
             options=["--filter"],
-            help={"short-summary": "OData filter for anything the other options don't cover, such as \"source eq 'Incident'\".", "long-summary": "Filterable fields include source, title, id, incidentId, incidentStatus, threadOrigin, agentMode, favorite and modelTier. Joined to --title-contains with 'and'."},
+            help={"short-summary": "OData filter for anything the other options don't cover, such as \"source eq 'Incident'\".", "long-summary": "Filterable fields include source, title, id, incidentId, incidentStatus, threadOrigin, agentMode, favorite and modelTier, and nested fields such as incidentDetails/investigationStatus. Joined to --title-contains with 'and'."},
         )
         _args_schema.skip = AAZIntArg(
             options=["--skip"],
