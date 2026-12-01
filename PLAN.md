@@ -70,7 +70,11 @@ hard part, creating a useful agent is.
   `--needs-attention`, message paging, the subagent check, `thread wait`,
   which `create` and `send` run unless `--no-wait`, and free-text options
   (`--message`, `--filter`, `--title-contains`) that take their value as
-  typed rather than as AAZ shorthand syntax.
+  typed rather than as AAZ shorthand syntax. `thread wait` checks every
+  second, and counts a run as over only once the agent has started on the
+  last message or answered it, so it never returns the state from before
+  the message. `thread send` asks before it cancels approvals the agent is
+  waiting for (`--yes` skips the question).
   Offline tests run the real CLI against a fake agent API. Every command and
   option passed against a disposable agent in swedencentral, including
   review-mode approvals, a stopped agent, and 403s as Reader and with no
@@ -79,7 +83,12 @@ hard part, creating a useful agent is.
   filter failing in about 4 seconds instead of 9, the reply still being
   written left out of `list-messages`, `--subagent` reaching only the first
   message, and the hint that says how to answer when the agent asks a
-  question (state `Waiting`); it was deleted too.
+  question (state `Waiting`); it was deleted too. A third confirmed
+  `create`, `send`, and `send --no-wait` followed at once by `wait`, each
+  returning the new reply, and `send` to a thread waiting for an approval:
+  without `--yes` it asked, and sent nothing when refused or without a
+  terminal; when confirmed, or with `--yes`, the pending command was
+  cancelled and the agent answered the new message. It was deleted too.
 - Scope decision (2026-11-06): `az sre` is control-plane only. The data-plane
   `thread` and `incident` groups were removed; the last version is preserved at
   git tag `data-plane-thread-incident`. `response-plan` stays ARM-first and

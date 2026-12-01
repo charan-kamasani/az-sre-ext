@@ -19,7 +19,7 @@ rest.
 | The [API reference](https://sre.azure.com/docs/reference/api-reference) (an older copy is on [Learn](https://learn.microsoft.com/azure/sre-agent/api-reference)) | Documents routes, the token audience, request bodies, status codes and a streaming hub. It doesn't document paging, filters or most response shapes. |
 | The [Azure MCP Server](https://github.com/microsoft/mcp)'s SRE Agent tools (`tools/Azure.Mcp.Tools.SreAgent`) | Thread, approval and memory routes and bodies. |
 | The built-in SRE Agent role definitions | Read from ARM with `az role definition list`. |
-| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` commands against two more test agents. |
+| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` commands against three more test agents. |
 
 The agent's API has no machine-readable description, so every route below was checked against a
 running agent before it was planned.
@@ -195,9 +195,9 @@ REST:
 - `agent` applies to that message only. In a live check, a subagent whose handoff description said
   never to hand off to it answered the first message, and the main agent answered a `send` that
   followed.
-- The thread reads `Idle` until the agent starts on the message, then `Processing`; one-word
-  replies were done in 2 to 5 seconds. Unless `--no-wait` is given, the CLI then waits like
-  `thread wait`.
+- The agent starts on the message at once (in a live check, the first state read 0.1 s after a
+  send already showed `Processing`), and one-word replies were done in 2 to 5 seconds. Unless
+  `--no-wait` is given, the CLI then waits like `thread wait`.
 - Output: `{"threadId", "state", "reply"}`, where `reply` is the text of the agent's messages since
   the last user message. With `--no-wait`, the thread the service returned.
 
@@ -224,9 +224,11 @@ REST:
 - While the agent waits for an answer to its question (`Waiting`), a sent message answers it: the
   agent went on with the answer, and the question's `status` became `Cancelled`.
 - While the agent waits for an approval (`PendingApproval`), a sent message cancels the pending
-  approvals and the commands waiting on them, and the agent works on the message instead. So unless
-  `--yes` is given, the CLI first reads the state with `GET .../messages?top=0`, and in
-  `PendingApproval` it names the commands that would be cancelled and asks before sending.
+  approvals and the commands waiting on them, and the agent works on the message instead: in a live
+  check, the pending `azCliExecution`'s `status` became `Cancelled`, the item left
+  `thread list --needs-attention`, and the agent answered the new message. So unless `--yes` is
+  given, the CLI first reads the state with `GET .../messages?top=0`, and in `PendingApproval` it
+  names the commands that would be cancelled and asks before sending.
 - Unless `--no-wait` is given, the CLI then waits like `thread wait`. Output as for `create`.
 
 ### az sre thread list-messages (built)
@@ -267,10 +269,11 @@ Wait until the agent stops working on a thread.
 REST:
 - Polls `GET /api/v1/threads/{threadId}/messages?top=0` until `state` isn't `Processing` and the
   agent has answered the last user message, then reads the messages for the reply.
-- Until the agent starts on a message just sent, `state` still reads `Idle`, or the `Waiting` or
-  `PendingApproval` the thread had before. So the CLI counts the run as over only after it has seen
-  `Processing`, or once a complete message follows the last user message. It reads the thread from
-  that user message on, and fails if the agent hasn't started within 60 seconds.
+- Until the agent starts on a message just sent, a thread can still read `Idle`, or the `Waiting`
+  or `PendingApproval` it had before. On a test agent the agent always started within 0.1 s, but
+  the CLI doesn't count on that: it counts the run as over only after it has seen `Processing`, or
+  once a complete message follows the last user message. It reads the thread from that user message
+  on, and fails if the agent hasn't started within 60 seconds.
 - States seen: `Processing`, `Idle`, `PendingApproval` (also while a command waits for
   authorization) and `Waiting` (the agent asked a question; `thread list --needs-attention` shows it
   pending on `Question`). The API reference also lists `Completed` and `Failed`, but a run that
