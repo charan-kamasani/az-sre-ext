@@ -186,17 +186,29 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+
+      - name: Reject a data-plane Swagger that doesn't match its TypeSpec
+        run: |
+          # The TypeSpec compiler and emitter are pinned in package.json and package-lock.json.
+          npm ci --ignore-scripts --no-audit --no-fund
+          python scripts/compile_data_plane_spec.py --check
+
       - name: Regenerate and reject source drift
         run: |
           python -m pip install --upgrade pip
           python -m pip install aaz-dev==4.7.1 azure-cli-core==2.81.0
           python scripts/generate_sre_extension.py --aaz-dev "$(command -v aaz-dev)" --aaz-repo .aaz
-          git add --intent-to-add src/sre/azext_sre/aaz
-          git diff --exit-code -- src/sre/azext_sre/aaz docs/cli-reference.md
+          git add --intent-to-add src/sre/azext_sre/aaz specification/app/data-plane
+          git diff --exit-code -- src/sre/azext_sre/aaz docs/cli-reference.md specification/app/data-plane
 
 # NOTE: This CI runs unit tests on Windows/macOS/Linux, the CLI reference
 # check, azdev style + linter, a clean-install smoke of the built wheel on
-# every OS at the minimum and pinned Azure CLI versions, and a byte-for-byte
+# every OS at the minimum and pinned Azure CLI versions, a check that the
+# agent data-plane Swagger matches its TypeSpec, and a byte-for-byte
 # regeneration check of the generated aaz code. Releases are built by
 # .github/workflows/release.yml. Swagger-drift validation stays parked in
 # .github/workflows-future/.

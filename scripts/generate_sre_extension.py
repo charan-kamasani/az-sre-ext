@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-"""Regenerate the AAZ code of the `az sre` extension from the committed Swagger.
+"""Regenerate the AAZ code of the `az sre` extension from the committed API specifications.
 
 The generated code under ``src/sre/azext_sre/aaz/latest/sre`` is produced by
 aaz-dev-tools directly with its final ``sre ...`` command names, so nothing has
@@ -8,25 +8,29 @@ to be renamed, overridden or deleted when the extension loads.
 
 Pipeline (all inputs are pinned, so the output is deterministic):
 
-1. Verify the pinned aaz-dev version and that the Azure/aaz checkout contains
+1. Compile the agent data-plane TypeSpec under
+   ``specification/app/data-plane/Microsoft.App/SreAgent`` into its Swagger
+   with ``scripts/compile_data_plane_spec.py`` (Node.js and ``npm ci``).
+2. Verify the pinned aaz-dev version and that the Azure/aaz checkout contains
    the pinned commit.
-2. Add a detached ``git worktree`` of that commit under ``build/aaz-generation``
+3. Add a detached ``git worktree`` of that commit under ``build/aaz-generation``
    (gitignored, removed afterwards), so neither the caller's aaz working tree
    nor stale command models in it can leak into the output.
-3. Inside the aaz-dev interpreter, build an in-memory aaz-dev workspace from
+4. Inside the aaz-dev interpreter, build an in-memory aaz-dev workspace from
    ``specification/app`` (tag ``package-2026-01-01``) and shape the command
    tree with aaz-dev's own workspace API (see ``WORKSPACE_*`` tables below),
    then export the command models to the temporary aaz worktree.
-4. Build a second, disk-backed workspace from the provisional agent
-   data-plane Swagger under ``specification/app/data-plane`` and shape it the
-   same way (see ``DATA_PLANE_*`` tables below). Its client reads the agent's
-   endpoint from the ARM resource and asks for a token for the agent's API.
-5. Generate the CLI extension code from both sets of command models and copy
+5. Build a second, disk-backed workspace from the agent data-plane Swagger
+   compiled in step 1 and shape it the same way (see ``DATA_PLANE_*`` tables
+   below). Its client reads the agent's endpoint from the ARM resource and
+   asks for a token for the agent's API.
+6. Generate the CLI extension code from both sets of command models and copy
    its ``aaz`` package into ``src/sre/azext_sre/aaz`` with LF line endings.
-6. Regenerate ``docs/cli-reference.md``.
+7. Regenerate ``docs/cli-reference.md``.
 
 Usage::
 
+    npm ci
     python scripts/generate_sre_extension.py --aaz-dev <path-to-aaz-dev> --aaz-repo <path-to-Azure/aaz>
 """
 
@@ -102,10 +106,11 @@ WORKSPACE_ARG_OPTIONS = {
     (("sre", "agent", "stop"), "$Path.agentName"): ["n", "name", "agent-name"],
 }
 
-# Agent data-plane API. There is no published contract yet, so the Swagger
-# under specification/app/data-plane is provisional (see its info.description).
-# The client fetches the agent's endpoint from the ARM resource and calls it
-# with a token for DATA_PLANE_SCOPE. Behavior the Swagger can't express, such
+# Agent data-plane API. There is no published contract yet, so the TypeSpec
+# under specification/app/data-plane/Microsoft.App/SreAgent describes it
+# provisionally; step 1 compiles it into the Swagger read here. The client
+# fetches the agent's endpoint from the ARM resource and calls it with a token
+# for DATA_PLANE_SCOPE. Behavior the description can't express, such
 # as --agent-url, waiting for the agent's reply and readable errors, is in
 # src/sre/azext_sre/data_plane.py.
 DATA_PLANE_VERSION = "2026-11-20-preview"
@@ -382,6 +387,11 @@ def sync_generated_tree(generated: Path, destination: Path) -> None:
         target.write_text(text, encoding="utf-8", newline="\n")
 
 
+def compile_data_plane_spec(root: Path) -> None:
+    """Rewrite the agent data-plane Swagger from its TypeSpec, so aaz-dev reads the current description."""
+    run([sys.executable, root / "scripts" / "compile_data_plane_spec.py"], cwd=root)
+
+
 def regenerate_cli_reference(root: Path) -> None:
     try:
         import azure.cli.core  # noqa: F401  pylint: disable=unused-import,import-outside-toplevel
@@ -396,6 +406,7 @@ def regenerate_cli_reference(root: Path) -> None:
 
 
 def generate(aaz_dev: str, aaz_repo: Path, root: Path) -> None:
+    compile_data_plane_spec(root)
     python = aaz_dev_python(aaz_dev)
     verify_generation_inputs(python, aaz_repo)
     # Scratch space lives under the (gitignored) build/ directory of this repo.
