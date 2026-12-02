@@ -20,6 +20,10 @@ ROLES = {
 READ_ROLES = ("reader", "user", "author", "admin")
 WRITE_ROLES = ("user", "admin")
 ADMIN_ROLES = ("admin",)
+MEMORY_READ_ROLES = ("reader", "user", "admin")
+SCHEDULED_TASK_ROLES = ("user", "admin")
+CONNECTOR_READ_ROLES = ("user", "author", "admin")
+CONNECTOR_WRITE_ROLES = ("author", "admin")
 
 
 def role_names(roles, prefix=""):
@@ -32,3 +36,7 @@ def role_names(roles, prefix=""):
 READ_ROLE_HELP = f"Needs a running agent and any SRE Agent role on it: {role_names(READ_ROLES)}."
 WRITE_ROLE_HELP = f"Needs a running agent and the SRE Agent {role_names(WRITE_ROLES)} role on it."
 ADMIN_ROLE_HELP = f"Needs a running agent and the SRE Agent {role_names(ADMIN_ROLES)} role on it."
+MEMORY_READ_ROLE_HELP = f"Needs a running agent and the SRE Agent {role_names(MEMORY_READ_ROLES)} role on it."
+SCHEDULED_TASK_ROLE_HELP = f"Needs a running agent and the SRE Agent {role_names(SCHEDULED_TASK_ROLES)} role on it."
+CONNECTOR_READ_ROLE_HELP = f"Needs a running agent and the SRE Agent {role_names(CONNECTOR_READ_ROLES)} role on it."
+CONNECTOR_WRITE_ROLE_HELP = f"Needs a running agent and the SRE Agent {role_names(CONNECTOR_WRITE_ROLES)} role on it."
