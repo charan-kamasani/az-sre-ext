@@ -3882,7 +3882,7 @@ def _private_value_file(value):
 
 @register_command_group("sre knowledge")
 class _KnowledgeGroup(AAZCommandGroup):
-    """Add files or web pages the agent can read and reason over.
+    """Add files or web pages the agent can read and reason over, and search the agent's memory.
 
     Use 'sre knowledge create --type file' or '--type webpage' to add one.
     Repository knowledge sources use 'sre repo connect' instead.

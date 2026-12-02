@@ -22,3 +22,6 @@ THREAD_FILTER_FIELDS = "source, title, id, incidentId, incidentStatus, threadOri
 # It's also the read timeout of the request that approves a command with the caller's permissions, which the service
 # answers only once the command has run.
 APPROVAL_TIMEOUT_SECONDS = 600
+
+# How long 'thread cancel' checks the thread for the agent to stop, in seconds; its help gives the same time.
+CANCEL_SECONDS = 60

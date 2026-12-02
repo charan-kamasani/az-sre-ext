@@ -21,6 +21,7 @@ class Send(AAZCommand):
     The agent takes one message at a time. While it's still working on the thread, run 'az sre thread wait' first.
     When the agent is waiting for your answer to its question, the message answers it.
     When the agent is waiting for an approval, the message cancels the pending approvals and the commands waiting on them, so the command asks first. --yes skips the question.
+    --subagent sends only this message to that subagent; later messages go to the main agent unless they name it too. If the agent has no subagent by that name, the command fails before it sends the message.
     Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
     :example: Ask a follow-up question and wait for the reply
@@ -28,6 +29,9 @@ class Send(AAZCommand):
 
     :example: Send a message that starts with a single quote: 'yes', go ahead
         az sre thread send -g myrg --agent-name myagent --thread-id <thread-id> --message "''/yes'/, go ahead'"
+
+    :example: Ask a subagent to take the next step
+        az sre thread send -g myrg --agent-name myagent --thread-id <thread-id> --message "Triage the new alert too." --subagent triage
     """
 
     _aaz_info = {
@@ -72,6 +76,13 @@ class Send(AAZCommand):
             options=["-t", "--thread-id"],
             help="The thread's ID, a GUID.",
             required=True,
+        )
+        _args_schema.subagent = AAZStrArg(
+            options=["--subagent"],
+            help="Send this message to this subagent instead of the main agent.",
+            fmt=AAZStrArgFormat(
+                min_length=1,
+            ),
         )
         _args_schema.message = AAZStrArg(
             options=["--message"],
@@ -155,6 +166,7 @@ class Send(AAZCommand):
                 typ=AAZObjectType,
                 typ_kwargs={"flags": {"required": True, "client_flatten": True}}
             )
+            _builder.set_prop("agent", AAZStrType, ".subagent")
             _builder.set_prop("text", AAZStrType, ".message", typ_kwargs={"flags": {"required": True}})
 
             return self.serialize_content(_content_value)

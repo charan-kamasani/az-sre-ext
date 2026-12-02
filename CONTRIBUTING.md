@@ -112,7 +112,10 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    map the route and method to its name in `DATA_PLANE_COMMANDS`, then add its
    help to `DATA_PLANE_COMMAND_HELP`, ending with `_READ_ROLE_HELP`,
    `_WRITE_ROLE_HELP` or `_ADMIN_ROLE_HELP`, which `src/sre/azext_sre/roles.py`
-   builds from the roles in `READ_ROLES`, `WRITE_ROLES` or `ADMIN_ROLES`. Add its examples to `DATA_PLANE_EXAMPLES`, option
+   builds from the roles in `READ_ROLES`, `WRITE_ROLES` or `ADMIN_ROLES`. A
+   command that needs another tuple of roles gets a sentence built the same
+   way in `roles.py`, as `MEMORY_READ_ROLE_HELP` is. Add its examples to
+   `DATA_PLANE_EXAMPLES`, option
    names and groups to `DATA_PLANE_ARGS`, and body objects to flatten to
    `DATA_PLANE_FLATTEN_ARGS`. An option's help comes from its description in
    `main.tsp`; help in `DATA_PLANE_ARGS` replaces it, so add it there only
@@ -126,12 +129,16 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    az shows only an option's short help, so anything longer about an option
    goes in the command's help.
    A new group also needs `DATA_PLANE_GROUP_HELP` and
-   `DATA_PLANE_PREVIEW_GROUPS`. A route that's only called by another command
-   goes in `DATA_PLANE_UNREGISTERED_COMMANDS`.
+   `DATA_PLANE_PREVIEW_GROUPS`. A group that `custom.py` also registers, such
+   as `knowledge`, needs `DATA_PLANE_GROUP_HELP` too, saying what `custom.py`
+   says: its group class wins when the extension loads. A route that's only
+   called by another command goes in `DATA_PLANE_UNREGISTERED_COMMANDS`, and a
+   command that should ask before it runs gets the question in
+   `DATA_PLANE_CONFIRMATIONS`.
 3. **Generate.** Run the generator as described above. The diff should touch
-   only the Swagger, the new command's files, its group's `__init__.py` and
-   `docs/cli-reference.md`, and a second run should show no diff. Never edit
-   `aaz/latest` by hand.
+   only the Swagger, the new command's files, its group's `__init__.py` (and
+   `__cmd_group.py` for a new group) and `docs/cli-reference.md`, and a second
+   run should show no diff. Never edit `aaz/latest` by hand.
 4. **Customize.** In `data_plane.py`, subclass the generated command with
    `_AgentDataPlaneCommand` before it in the bases; only mixins such as
    `_WaitsForReply`, whose methods call `super()`, go before
