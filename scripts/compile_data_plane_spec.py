@@ -12,7 +12,8 @@ The Swagger never comes from it, but both runs below also compile it, emitting
 nothing, and fail if it doesn't compile, so a change to ``main.tsp`` can't
 leave it broken. The compiler and emitter versions are pinned in
 ``package.json`` and ``package-lock.json``: install them once with ``npm ci``
-in the repository root. Never edit the Swagger by hand.
+in the repository root, with a Node.js version every locked package supports
+(``engines`` in ``package.json``). Never edit the Swagger by hand.
 
 Usage::
 
@@ -22,6 +23,7 @@ Usage::
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -41,17 +43,35 @@ PINNED_PACKAGES = (
     "@typespec/compiler", "@typespec/http", "@typespec/openapi",
     "@azure-tools/typespec-client-generator-core", EMITTER,
 )
+# The Node.js versions every package in package-lock.json supports, as package.json's engines field says
+# (^22.18.0 || >=24.11.0). On an older one the compiler fails with a JavaScript syntax error.
+NODE_VERSIONS = "Node.js 22.18 or a later 22 release, or 24.11 or later"
 
 
 def repository_root() -> Path:
     return Path(__file__).resolve().parents[1]
 
 
+def node_supported(version: str) -> bool:
+    """Whether a `node --version` output, such as v24.11.0, names a version in NODE_VERSIONS."""
+    match = re.fullmatch(r"v(\d+)\.(\d+)\.\d+", version.strip())
+    if not match:
+        return False
+    major, minor = int(match.group(1)), int(match.group(2))
+    return (major == 22 and minor >= 18) or (major, minor) >= (24, 11)
+
+
 def tsp_command(root: Path) -> list:
     """Check that the pinned toolchain is installed, and return the compile command without an entrypoint."""
     node = shutil.which("node")
     if not node:
-        raise SystemExit("Compiling the data-plane TypeSpec needs Node.js 22 or later on PATH.")
+        raise SystemExit(f"Compiling the data-plane TypeSpec needs {NODE_VERSIONS} on PATH.")
+    version = subprocess.run([node, "--version"], capture_output=True, text=True, check=False).stdout.strip()
+    if not node_supported(version):
+        raise SystemExit(
+            f"Compiling the data-plane TypeSpec needs {NODE_VERSIONS}, which every package in package-lock.json "
+            f"supports, but {node} is {version or 'an unknown version'}."
+        )
     pins = json.loads((root / "package.json").read_text(encoding="utf-8"))["devDependencies"]
     for name in PINNED_PACKAGES:
         manifest = root / "node_modules" / name / "package.json"
@@ -69,7 +89,8 @@ def compile_spec(tsp: list, entrypoint: Path, output_dir=None) -> None:
     if output_dir is not None:
         command += ["--option", f"{EMITTER}.emitter-output-dir={output_dir}"]
     print("+ " + " ".join(command), flush=True)
-    subprocess.run(command, check=True)
+    if subprocess.run(command).returncode != 0:
+        raise SystemExit(f"{entrypoint.name} doesn't compile; see the errors above.")
 
 
 def compile_client_customizations(tsp: list, entrypoint: Path) -> None:

@@ -2,12 +2,14 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
 
 from scripts.compile_data_plane_spec import (
-    CLIENT_ENTRYPOINT, OUTPUT_ROOT, compile_client_customizations, repository_root, stale_files, tsp_command,
+    CLIENT_ENTRYPOINT, OUTPUT_ROOT, SWAGGER_ENTRYPOINT, compile_client_customizations, compile_spec,
+    repository_root, stale_files, tsp_command,
 )
 
 
@@ -37,7 +39,6 @@ class StaleFilesTests(unittest.TestCase):
     def test_line_endings_alone_are_not_stale(self):
         self.write(self.emitted, "preview/v1/threads.json", '{\n  "a": 1\n}\n')
         self.write(self.committed, "preview/v1/threads.json", '{\r\n  "a": 1\r\n}\r\n')
-        (self.committed / "SreAgent").mkdir()
 
         self.assertEqual(stale_files(self.emitted, self.committed), [])
 
@@ -54,21 +55,42 @@ class StaleFilesTests(unittest.TestCase):
 
 
 class TspCommandTests(unittest.TestCase):
-    def test_missing_pinned_package_points_to_npm_ci(self):
-        with tempfile.TemporaryDirectory() as scratch:
-            root = Path(scratch)
-            (root / "package.json").write_text(
-                json.dumps({"devDependencies": {
-                    "@typespec/compiler": "1.0.0", "@typespec/http": "1.0.0", "@typespec/openapi": "1.0.0",
-                    "@azure-tools/typespec-client-generator-core": "0.1.0", "@azure-tools/typespec-autorest": "0.1.0",
-                }}),
-                encoding="utf-8",
-            )
-            with mock.patch("shutil.which", return_value="node"):
-                with self.assertRaises(SystemExit) as raised:
-                    tsp_command(root)
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        (self.root / "package.json").write_text(
+            json.dumps({"devDependencies": {
+                "@typespec/compiler": "1.0.0", "@typespec/http": "1.0.0", "@typespec/openapi": "1.0.0",
+                "@azure-tools/typespec-client-generator-core": "0.1.0", "@azure-tools/typespec-autorest": "0.1.0",
+            }}),
+            encoding="utf-8",
+        )
 
-        self.assertIn("npm ci", str(raised.exception))
+    def tsp_command_error(self, node_version="v24.11.0"):
+        """The message tsp_command fails with when `node --version` prints node_version."""
+        ran = subprocess.CompletedProcess(["node", "--version"], 0, stdout=f"{node_version}\n")
+        with mock.patch("shutil.which", return_value="node"), mock.patch("subprocess.run", return_value=ran):
+            with self.assertRaises(SystemExit) as raised:
+                tsp_command(self.root)
+        return str(raised.exception)
+
+    def test_missing_or_other_pinned_package_points_to_npm_ci(self):
+        self.assertIn("@typespec/compiler 1.0.0 isn't installed (found none). Run 'npm ci'", self.tsp_command_error())
+
+        manifest = self.root / "node_modules" / "@typespec" / "compiler" / "package.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(json.dumps({"version": "1.1.0"}), encoding="utf-8")
+        self.assertIn("@typespec/compiler 1.0.0 isn't installed (found 1.1.0). Run 'npm ci'", self.tsp_command_error())
+
+    def test_node_versions_a_locked_package_doesnt_support_are_refused(self):
+        # package.json's engines field: ^22.18.0 || >=24.11.0.
+        for version, refused in (("v20.19.5", True), ("v22.17.1", True), ("v22.18.0", False), ("v23.11.0", True),
+                                 ("v24.10.0", True), ("v24.11.0", False), ("v26.13.0", False), ("", True)):
+            with self.subTest(version=version):
+                error = self.tsp_command_error(version)
+                self.assertEqual("needs Node.js 22.18" in error, refused, error)
+                self.assertEqual("Run 'npm ci'" in error, not refused, error)
 
 
 @unittest.skipIf(TSP is None, "needs Node.js and the pinned TypeSpec compiler ('npm ci')")
@@ -111,6 +133,15 @@ class ClientCustomizationTests(unittest.TestCase):
                     compile_client_customizations(TSP, self.client)
 
                 self.assertIn("client.tsp", str(raised.exception))
+
+    def test_an_error_in_main_tsp_stops_the_run_with_a_message(self):
+        main = self.copy / SWAGGER_ENTRYPOINT.relative_to(OUTPUT_ROOT)
+        main.write_text(main.read_text(encoding="utf-8") + "\nmodel Broken { field: NoSuchType; }\n", encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as output, self.assertRaises(SystemExit) as raised:
+            compile_spec(TSP, main, output)
+
+        self.assertEqual(str(raised.exception), "main.tsp doesn't compile; see the errors above.")
 
 
 if __name__ == "__main__":

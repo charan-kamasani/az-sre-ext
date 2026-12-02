@@ -196,6 +196,8 @@ jobs:
           # The TypeSpec compiler and emitter are pinned in package.json and package-lock.json.
           npm ci --ignore-scripts --no-audit --no-fund
           python scripts/compile_data_plane_spec.py --check
+          # build-and-test has no TypeSpec compiler, so the tests that run it skip there.
+          python -m unittest discover -s scripts/tests -p test_compile_data_plane_spec.py -v
 
       - name: Regenerate and reject source drift
         run: |
