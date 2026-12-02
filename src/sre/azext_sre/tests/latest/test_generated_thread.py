@@ -12,7 +12,7 @@ import types
 import unittest
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlparse
 
 from azure.cli.core import get_default_cli
@@ -29,6 +29,8 @@ ARM_SCOPE = "https://management.core.windows.net//.default"
 DATA_PLANE_SCOPE = "https://azuresre.dev/.default"
 ENDPOINT = "https://myagent.hash.eastus2.azuresre.ai"
 THREAD = "11111111-2222-3333-4444-555555555555"
+# The message ID the service returns for a sent message.
+EMPTY_ID = "00000000-0000-0000-0000-000000000000"
 THREADS = "/api/v1/threads"
 MESSAGES = f"/api/v1/threads/{THREAD}/messages"
 TARGET = ("-g", "myrg", "--agent-name", "myagent")
@@ -73,14 +75,28 @@ class ThreadCommandTests(unittest.TestCase):
             return_value=(_Credential(), SUBSCRIPTION, "tenant"),
         ))
         stack.enter_context(patch("requests.adapters.HTTPAdapter.send", side_effect=self._send))
-        self.sleep = stack.enter_context(patch("azext_sre.data_plane.time.sleep"))
+        # Replace only the time module the commands use, so their waits are counted and azure-core's clock is left
+        # alone, and skip azure-core's retry waits, which go through the transport.
+        self.sleep = Mock()
+        stack.enter_context(patch.object(
+            data_plane, "time", types.SimpleNamespace(sleep=self.sleep, monotonic=time.monotonic)))
+        stack.enter_context(patch("azure.core.pipeline.transport.HttpTransport.sleep"))
         self.requests = []
         self.endpoint = ENDPOINT
-        # (method, path) -> responses, each (status, body[, content type]); the last one repeats.
+        # What the ARM lookup of the agent answers: (status, body).
+        self.arm = None
+        # (method, path) -> responses, each (status, body[, content type[, headers]]) or an exception to raise;
+        # the last one repeats.
         self.routes = {}
 
     def _route(self, method, path, *responses):
         self.routes[(method, path)] = list(responses)
+
+    def _use_a_fake_clock(self):
+        """Make the commands' waits move a clock that their time.monotonic reads, instead of waiting."""
+        clock = [0.0]
+        self.sleep.side_effect = lambda seconds: clock.__setitem__(0, clock[0] + seconds)
+        data_plane.time.monotonic = lambda: clock[0]
 
     def _send(self, request, **kwargs):
         del kwargs
@@ -92,15 +108,16 @@ class ThreadCommandTests(unittest.TestCase):
             self.assertEqual(request.headers["Authorization"], "Bearer arm-token")
             self.assertEqual(
                 url.path, f"/subscriptions/{SUBSCRIPTION}/resourceGroups/myrg/providers/Microsoft.App/agents/myagent")
-            status, body = 200, {"location": "eastus2", "properties": {"agentEndpoint": self.endpoint}}
-        elif url.hostname == "attacker.example":
-            status, body = 200, {}
+            status, body = self.arm or (200, {"location": "eastus2", "properties": {"agentEndpoint": self.endpoint}})
         else:
             self.assertEqual(f"https://{url.hostname}", ENDPOINT)
             self.assertEqual(request.headers["Authorization"], "Bearer data-plane-token")
             self.assertNotIn("api-version", url.query)
             responses = self.routes[(request.method, url.path)]
-            status, body, *rest = responses.pop(0) if len(responses) > 1 else responses[0]
+            response = responses.pop(0) if len(responses) > 1 else responses[0]
+            if isinstance(response, BaseException):
+                raise response
+            status, body, *rest = response
             content_type = rest[0] if rest and rest[0] else content_type
             headers = rest[1] if len(rest) > 1 else headers
         response = Response()
@@ -175,14 +192,16 @@ class ThreadCommandTests(unittest.TestCase):
         self.assertEqual(self.requests, [])
 
     def test_agent_url_skips_the_arm_lookup(self):
+        # -g is ignored with --agent-url, so a configured default group doesn't get in the way.
         self._route("GET", f"{THREADS}/{THREAD}", (200, {"id": THREAD}))
-        self.assertEqual(self._invoke("show", "-t", THREAD, target=("--agent-url", f"{ENDPOINT}/ignored")),
+        self.assertEqual(self._invoke("show", "-t", THREAD, target=("--agent-url", f"{ENDPOINT}/ignored", "-g", "rg")),
                          {"id": THREAD})
         self.assertEqual(self._arm_lookups(), 0)
 
     def test_target_options_are_checked_before_sending(self):
         for target, expected in (
-                (("--agent-url", ENDPOINT, "--agent-name", "myagent"), "can't be combined"),
+                (("--agent-url", ENDPOINT, "--agent-name", "myagent"),
+                 "can't be combined with --agent-name. Provide --resource-group and --agent-name, or --agent-url"),
                 (("--agent-url", "http://myagent.hash.eastus2.azuresre.ai"), "must be an https agent endpoint"),
                 (("--agent-name", "myagent"), "Provide --resource-group and --agent-name, or --agent-url")):
             with self.subTest(target=target):
@@ -191,6 +210,21 @@ class ThreadCommandTests(unittest.TestCase):
                 self.assertNotEqual(code, 0)
                 self.assertIn(expected, errors)
                 self.assertEqual(self.requests, [])
+
+    def test_agent_without_an_endpoint_yet_is_explained(self):
+        self.arm = (200, {"location": "eastus2", "properties": {"provisioningState": "Creating"}})
+        code, _, errors = self._run("show", "-t", THREAD)
+        self.assertEqual(code, 1)
+        self.assertIn("Agent 'myagent' has no 'agentEndpoint' yet", errors)
+        self.assertEqual(self._calls(), [])
+
+    def test_arm_lookup_errors_keep_azure_clis_message(self):
+        self.arm = (404, {"error": {"code": "ResourceNotFound", "message": "Agent myagent was not found."}})
+        code, _, errors = self._run("show", "-t", THREAD)
+        self.assertEqual(code, 3)
+        self.assertIn("Agent myagent was not found.", errors)
+        self.assertNotIn("wasn't found on the agent", errors)
+        self.assertEqual(self._calls(), [])
 
     def test_untrusted_agent_endpoint_gets_no_token(self):
         for endpoint in ("https://attacker.example", "http://myagent.hash.eastus2.azuresre.ai",
@@ -204,7 +238,7 @@ class ThreadCommandTests(unittest.TestCase):
                 self.assertEqual(len(self.requests), 1, "only the ARM lookup may be sent")
 
     def test_redirects_are_not_followed(self):
-        # azure-core's token policy would add the token to the redirected request.
+        # azure-core keeps the token from a redirect to another host, but some versions send it again on a retry.
         self._route("GET", f"{THREADS}/{THREAD}", (302, None, None, {"Location": "https://attacker.example/x"}))
         code, _, errors = self._run("show", "-t", THREAD)
         self.assertNotEqual(code, 0)
@@ -223,14 +257,29 @@ class ThreadCommandTests(unittest.TestCase):
         self.assertEqual([call[:2] for call in self._calls()], [
             ("GET", THREADS), ("POST", THREADS), ("GET", f"{THREADS}/{THREAD}"), ("GET", f"{THREADS}/{THREAD}")])
 
+    def test_a_post_is_retried_when_the_service_asks(self):
+        self._route("POST", THREADS, (503, {"error": "Busy"}, None, {"Retry-After": "1"}), (201, {"id": THREAD}))
+        self.assertEqual(self._invoke("create", "--message", "Why?", "--no-wait"), {"id": THREAD})
+        self.assertEqual([call[:2] for call in self._calls()], [("POST", THREADS), ("POST", THREADS)])
+
+    def test_a_web_page_instead_of_data_is_explained(self):
+        # The agent's API answers a GET on a route it doesn't have with its web app's page and a 200.
+        self._route("GET", f"{THREADS}/{THREAD}", (200, b"<!doctype html>", "text/html"))
+        code, _, errors = self._run("show", "-t", THREAD)
+        self.assertEqual(code, 1)
+        self.assertIn(f"The agent doesn't support 'GET {THREADS}/{THREAD}' (it returned a web page", errors)
+
     def test_free_text_falls_back_to_the_usual_parsing_without_the_private_aaz_class(self):
         # Taking free text as typed relies on a private AAZ class. If a later Azure CLI moves or renames it, the
         # extension must still load, and the options must still take ordinary text.
         self.addCleanup(importlib.reload, data_plane)
         without_the_class = types.ModuleType("azure.cli.core.aaz._arg_action")
         with patch.dict(sys.modules, {"azure.cli.core.aaz._arg_action": without_the_class}), \
-                self.assertNoLogs(data_plane.logger.name, "INFO"):
+                self.assertLogs(data_plane.logger.name, "DEBUG") as logs:
             importlib.reload(data_plane)
+        # Only --debug shows it.
+        self.assertEqual([record.levelno for record in logs.records], [logging.DEBUG])
+        self.assertIn("Options that take free text use AAZ's usual parsing", logs.output[0])
         self._route("POST", THREADS, (201, {"id": THREAD}))
         self._route("POST", MESSAGES, (201, {"id": THREAD}))
         self._route("GET", MESSAGES, (200, {"value": [], "state": "Idle"}))
@@ -334,17 +383,44 @@ class ThreadCommandTests(unittest.TestCase):
 
     def test_wait_gives_up_when_the_agent_doesnt_start(self):
         self._route("GET", MESSAGES, (200, {"value": [_message("User", "Why?")], "state": "Idle"}))
-        clock = [0.0]
-        self.sleep.side_effect = lambda seconds: clock.__setitem__(0, clock[0] + seconds)
-        with patch("azext_sre.data_plane.time.monotonic", lambda: clock[0]):
-            code, _, errors = self._run("wait", "-t", THREAD, "--interval", "25")
+        self._use_a_fake_clock()
+        code, _, errors = self._run("wait", "-t", THREAD, "--interval", "25")
         self.assertNotEqual(code, 0)
         self.assertIn(f"didn't start on the last message in thread '{THREAD}' within 60 seconds", errors)
         self.assertEqual([call.args for call in self.sleep.call_args_list], [(25,), (25,), (10,)])
 
+    def test_create_and_send_say_how_to_keep_waiting_when_the_wait_fails(self):
+        # The message is already sent, so running the command again would send it twice.
+        self._route("POST", THREADS, (201, {"id": THREAD}))
+        self._route("POST", MESSAGES, (201, {"id": EMPTY_ID}))
+        self._route("GET", MESSAGES, (503, {"error": "Service unavailable"}))
+        for arguments, done in ((("create", "--message", "Why?"), f"Started thread '{THREAD}'"),
+                                (("send", "-t", THREAD, "--message", "And?", "--yes"),
+                                 f"Sent the message to thread '{THREAD}'")):
+            with self.subTest(command=arguments[0]):
+                self.requests.clear()
+                code, _, errors = self._run(*arguments)
+                self.assertEqual(code, 1)
+                self.assertIn(f"{done}, but waiting for the agent's reply failed: The agent's API isn't answering (503",
+                              errors)
+                self.assertIn(f"Run 'az sre thread wait --thread-id {THREAD}' with the same agent options", errors)
+                self.assertEqual([call[0] for call in self._calls()].count("POST"), 1)
+
+        self._route("GET", MESSAGES, KeyboardInterrupt())
+        code, _, errors = self._run("create", "--message", "Why?")
+        self.assertEqual(code, 1)
+        self.assertIn(f"Started thread '{THREAD}'. Run 'az sre thread wait --thread-id {THREAD}'", errors)
+
     def test_create_no_wait_returns_the_new_thread(self):
         self._route("POST", THREADS, (201, {"id": THREAD, "title": "Why"}))
         self.assertEqual(self._invoke("create", "--message", "Why?", "--no-wait"), {"id": THREAD, "title": "Why"})
+        self.assertEqual([call[:2] for call in self._calls()], [("POST", THREADS)])
+
+    def test_create_fails_without_the_new_threads_id(self):
+        self._route("POST", THREADS, (201, {"title": "Why"}))
+        code, _, errors = self._run("create", "--message", "Why?")
+        self.assertEqual(code, 1)
+        self.assertIn("The agent didn't return the new thread's ID.", errors)
         self.assertEqual([call[:2] for call in self._calls()], [("POST", THREADS)])
 
     def test_create_checks_the_subagent_before_starting_the_thread(self):
@@ -355,11 +431,30 @@ class ThreadCommandTests(unittest.TestCase):
         self.assertEqual([call[:2] for call in self._calls()], [("GET", "/api/v2/extendedAgent/agents/triage")])
 
         self.requests.clear()
+        code, _, errors = self._run("create", "--message", "Why?", "--subagent", "", "--no-wait")
+        self.assertNotEqual(code, 0)
+        self.assertIn("--subagent", errors)
+        self.assertEqual(self.requests, [])
+
         self._route("GET", "/api/v2/extendedAgent/agents/triage", (200, {"name": "triage"}))
         self._route("POST", THREADS, (201, {"id": THREAD}))
         self._invoke("create", "--message", "Why?", "--subagent", "triage", "--no-wait")
         self.assertEqual(json.loads(self.requests[-1].body), {"startMessage": {"text": "Why?", "agent": "triage"}})
         self.assertEqual(self._arm_lookups(), 1)
+
+    def test_hints_suit_how_the_agent_was_named(self):
+        # With --agent-url, the agent's ARM resource may be out of reach, so the hints point to its owner instead.
+        self._route("GET", f"{THREADS}/{THREAD}", (404, None))
+        self._route("GET", "/api/v2/extendedAgent/agents/triage", (404, NOT_FOUND))
+        for target, stopped, no_subagent in (
+                (TARGET, "start it with 'az sre agent start'", "List its subagents with 'az sre subagent list'"),
+                (("--agent-url", ENDPOINT), "ask the agent's owner to start it", "Check the name with the agent's owner")):
+            with self.subTest(target=target[0]):
+                _, _, errors = self._run("show", "-t", THREAD, target=target)
+                self.assertIn(stopped, errors)
+                # The subagent check runs as a second command, with the endpoint the first one found.
+                _, _, errors = self._run("create", "--message", "Why?", "--subagent", "triage", target=target)
+                self.assertIn(no_subagent, errors)
 
     def test_send_to_a_busy_thread_says_to_wait(self):
         self._route("GET", MESSAGES, (200, {"value": [], "state": "Processing"}))
@@ -436,14 +531,25 @@ class ThreadCommandTests(unittest.TestCase):
         self.assertEqual([m["text"] for m in self._invoke("list-messages", "-t", THREAD)], ["Why?", "Hi"])
         self.assertEqual([m["text"] for m in self._invoke("list-messages", "-t", THREAD, "--top", "1")], ["Why?"])
 
+    def test_list_messages_pages_past_the_reply_being_written(self):
+        # If the service counts the reply being written toward top, a full page holds one stored message fewer.
+        writing = _message("SREAgent", "Becau", isComplete=False)
+        stored = [_message("SREAgent", str(i)) for i in range(102)]
+        self._route("GET", MESSAGES, (200, {"value": [writing, *stored[:99]], "state": "Processing"}),
+                    (200, {"value": [writing, *stored[99:]], "state": "Processing"}))
+        self.assertEqual(self._invoke("list-messages", "-t", THREAD), stored)
+        self.assertEqual([call[2]["skip"] for call in self._calls()], [["0"], ["99"]])
+
     def test_wait_points_to_pending_approvals(self):
         pending = _message("SREAgent", "", azCliExecution={"status": "Pending", "command": "az group update -n rg"})
-        self._route("GET", MESSAGES, (200, {"value": [_message("User", "Tag it"), pending],
+        authorizing = _message("SREAgent", "", kubectlExecution={
+            "status": "PendingAuthorization", "command": "kubectl rollout restart deployment/web"})
+        self._route("GET", MESSAGES, (200, {"value": [_message("User", "Tag it"), pending, authorizing],
                                             "state": "PendingApproval"}))
         code, output, errors = self._run("wait", "-t", THREAD)
         self.assertEqual(code, 0, errors)
         self.assertEqual(json.loads(output)["state"], "PendingApproval")
-        self.assertIn("before it runs: az group update -n rg", errors)
+        self.assertIn("before it runs: az group update -n rg; kubectl rollout restart deployment/web", errors)
         self.assertIn("az sre thread list --needs-attention", errors)
 
     def test_wait_says_how_to_answer_a_question(self):
@@ -457,17 +563,16 @@ class ThreadCommandTests(unittest.TestCase):
         self.assertIn("Red or blue? (Red, Blue)", errors)
         self.assertIn(f"az sre thread send --thread-id {THREAD} --message <answer>", errors)
 
-    def test_wait_fails_when_the_run_fails_or_time_runs_out(self):
+    def test_wait_fails_when_the_service_reports_failed_or_time_runs_out(self):
+        # The API reference lists Failed among the states, though no run has been seen to end in it.
         self._route("GET", MESSAGES, (200, {"value": [_message("SREAgent", "Out of tokens.")], "state": "Failed"}))
         code, _, errors = self._run("wait", "-t", THREAD)
         self.assertNotEqual(code, 0)
         self.assertIn("failed. It said: Out of tokens.", errors)
 
         self._route("GET", MESSAGES, (200, {"value": [], "state": "Processing"}))
-        clock = [0.0]
-        self.sleep.side_effect = lambda seconds: clock.__setitem__(0, clock[0] + seconds)
-        with patch("azext_sre.data_plane.time.monotonic", lambda: clock[0]):
-            code, _, errors = self._run("wait", "-t", THREAD, "--timeout", "10", "--interval", "4")
+        self._use_a_fake_clock()
+        code, _, errors = self._run("wait", "-t", THREAD, "--timeout", "10", "--interval", "4")
         self.assertNotEqual(code, 0)
         self.assertIn("still working on thread", errors)
         self.assertEqual([call.args for call in self.sleep.call_args_list], [(4,), (4,), (2,)])
@@ -483,6 +588,7 @@ class ThreadCommandTests(unittest.TestCase):
                 (500, "Failed to getIncident", "application/json", "Failed to getIncident"),
                 (500, b"<!doctype html>", "text/html", "couldn't run the filter"),
                 (503, b"<html>Service Unavailable</html>", "text/html", "isn't answering (503"),
+                (401, None, None, "didn't accept your sign-in (401)"),
                 (403, None, None, "SRE Agent Reader, SRE Agent Standard User, SRE Agent Author or SRE Agent "
                                   "Administrator"),
                 (404, None, None, "while the agent is stopped or still starting")):
@@ -492,12 +598,23 @@ class ThreadCommandTests(unittest.TestCase):
                 self.assertNotEqual(code, 0)
                 self.assertIn(expected, errors)
 
+        # --title-contains alone adds a clause the agent can run, so the web page isn't blamed on a filter.
+        self._route("GET", THREADS, (500, b"<!doctype html>", "text/html"))
+        code, _, errors = self._run("list", "--title-contains", "checkout")
+        self.assertNotEqual(code, 0)
+        self.assertIn("answered with its web page instead of an error", errors)
+        self.assertNotIn("couldn't run the filter", errors)
+
     def test_write_commands_name_the_roles_that_can_write(self):
         self._route("POST", THREADS, (403, None))
-        code, _, errors = self._run("create", "--message", "Why?")
-        self.assertNotEqual(code, 0)
-        self.assertIn("SRE Agent Standard User or SRE Agent Administrator", errors)
-        self.assertIn("--role user", errors)
+        self._route("POST", MESSAGES, (403, None))
+        for arguments in (("create", "--message", "Why?"), ("send", "-t", THREAD, "--message", "And?", "--yes")):
+            with self.subTest(command=arguments[0]):
+                code, _, errors = self._run(*arguments)
+                self.assertNotEqual(code, 0)
+                self.assertIn("SRE Agent Standard User or SRE Agent Administrator", errors)
+                self.assertIn("--role user", errors)
+                self.assertNotIn("still working", errors)
 
     def test_missing_thread_exits_with_not_found(self):
         self._route("GET", f"{THREADS}/{THREAD}", (404, NOT_FOUND, "application/problem+json"))

@@ -2063,7 +2063,7 @@ Prints the thread's ID, the agent's state and its reply. With --no-wait it print
 | `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
 | `--subagent` | String | No |  |  | Send the first message to this subagent instead of the main agent. |
 | `--message` | String | Yes |  |  | The first message. |
-| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name; 'az sre endpoint show' prints it. |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
 | `--no-wait` | Flag | No |  |  | Return as soon as the service accepts the message, without waiting for the agent's reply. |
 
 **Examples**
@@ -2101,7 +2101,7 @@ List threads, most recently active first.
 | `--filter` | String | No |  |  | OData filter for anything the other options don't cover, such as "source eq 'Incident'". |
 | `--skip` | Integer | No |  |  | Number of threads to skip, for paging. |
 | `--top` | Integer | No | 25 |  | Maximum number of threads to list. |
-| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name; 'az sre endpoint show' prints it. |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
 | `--title-contains` | String | No |  |  | Only threads whose title contains this text, ignoring case. |
 | `--needs-attention` | Boolean | No |  | `false`, `true` | List what's waiting on you across the agent instead of threads, such as agent commands that need approval. Ignores the other options. |
 
@@ -2140,7 +2140,7 @@ A reply the agent is still writing is left out until it's complete. Needs a runn
 | `-t`, `--thread-id` | String | Yes |  |  | The thread's ID, a GUID. |
 | `--skip` | Integer | No |  |  | Number of messages to skip, for paging. |
 | `--top` | Integer | No |  |  | Maximum number of messages to list. Without it, every message is listed. |
-| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name; 'az sre endpoint show' prints it. |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
 
 **Examples**
 
@@ -2171,7 +2171,7 @@ The agent takes one message at a time. While it's still working on the thread, r
 | `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
 | `-t`, `--thread-id` | String | Yes |  |  | The thread's ID, a GUID. |
 | `--message` | String | Yes |  |  | The message to send. |
-| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name; 'az sre endpoint show' prints it. |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
 | `--no-wait` | Flag | No |  |  | Return as soon as the service accepts the message, without waiting for the agent's reply. |
 | `--yes`, `-y` | Boolean | No |  | `false`, `true` | Send without asking first when the agent is waiting for an approval, which the message cancels. |
 
@@ -2198,7 +2198,7 @@ Needs a running agent and any SRE Agent role on it: Reader, Standard User, Autho
 | `--agent-name` | String | No |  |  | Name of the SRE Agent. |
 | `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
 | `-t`, `--thread-id` | String | Yes |  |  | The thread's ID, a GUID. |
-| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name; 'az sre endpoint show' prints it. |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
 
 **Examples**
 
@@ -2212,7 +2212,7 @@ Needs a running agent and any SRE Agent role on it: Reader, Standard User, Autho
 
 Wait until the agent stops working on a thread.
 
-Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the command says so. A run that fails or is cancelled shows up in the reply, as the agent's message saying so. Reaching --timeout makes the command fail, and so does an agent that hasn't started on the last message after 60 seconds. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the command says so. The command fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message after 60 seconds. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
 **Syntax**
 
@@ -2223,7 +2223,7 @@ Checks the thread every --interval seconds until the agent has answered the last
 | `--agent-name` | String | No |  |  | Name of the SRE Agent. |
 | `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
 | `-t`, `--thread-id` | String | Yes |  |  | The thread's ID, a GUID. |
-| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name; 'az sre endpoint show' prints it. |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
 | `--timeout` | Integer | No | 3600 |  | Seconds to wait before giving up. |
 | `--interval` | Integer | No | 1 |  | Seconds between checks. |
 

@@ -210,16 +210,21 @@ _AGENT_API_GATEWAY_ERRORS = (502, 503, 504)
 _AGENT_API_RETRY_DELAYS = (5, 10, 20)
 
 
+def _missing_agent_endpoint_error(agent_name):
+    """The error for an agent whose ARM resource has no data-plane endpoint yet."""
+    return CLIError(
+        f"Agent '{agent_name}' has no 'agentEndpoint' yet. It may still be "
+        "provisioning. Check 'provisioningState' in 'az sre agent show'."
+    )
+
+
 def _resolve_agent_endpoint(cli_ctx, agent_name, resource_group):
     """Resolve the agent's data-plane URL through ARM."""
     agent_resource_id = _resolve_agent_resource_id(cli_ctx, agent_name, resource_group)
     agent = _arm_request(cli_ctx, "GET", agent_resource_id, API_VERSION)
     endpoint = (agent.get("properties") or {}).get("agentEndpoint") if isinstance(agent, dict) else None
     if not endpoint:
-        raise CLIError(
-            f"Agent '{agent_name}' has no 'agentEndpoint' yet. It may still be "
-            "provisioning. Check 'provisioningState' in 'az sre agent show'."
-        )
+        raise _missing_agent_endpoint_error(agent_name)
     return endpoint
 
 
@@ -250,7 +255,7 @@ def _validate_agent_url(agent_url):
     requests/urllib3 could read as different hosts. Only scheme, host and port
     are kept in the returned origin.
     """
-    error = CLIError(
+    error = InvalidArgumentValueError(
         "--agent-url must be an https agent endpoint on *.azuresre.ai, "
         "for example https://<agent>.<hash>.eastus2.azuresre.ai"
     )
@@ -4388,10 +4393,7 @@ class GetConnection(AAZCommand):
         properties = agent.get("properties") or {}
         endpoint = properties.get("agentEndpoint")
         if not endpoint:
-            raise CLIError(
-                f"Agent '{name}' has no 'agentEndpoint' yet. It may still be "
-                "provisioning. Check 'provisioningState' in 'az sre agent show'."
-            )
+            raise _missing_agent_endpoint_error(name)
 
         connections = {}
         if os.path.exists(_CONNECTIONS_FILE):
