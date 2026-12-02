@@ -1,0 +1,284 @@
+"""Data-plane `sre approval` commands, run through the real Azure CLI with a fake network."""
+
+import json
+import unittest
+from unittest.mock import patch
+
+import requests
+from knack.prompting import NoTTYException
+
+from azext_sre import data_plane
+
+from . import test_generated_thread
+from .test_generated_thread import CALLER, MESSAGES, THREAD, THREADS, AgentApiTestCase, _message
+
+OTHER_THREAD = "22222222-3333-4444-5555-666666666666"
+QUIET_THREAD = "44444444-5555-6666-7777-888888888888"
+COMMAND = "0aaafbae-044e-139b-d0fd-298e78a19e7e"
+SECOND_COMMAND = "128bfc4b-fc41-7997-33e3-a04cf390c699"
+ARM = "https://management.core.windows.net/.default"
+NEEDS_ATTENTION = f"{THREADS}/needsAttention"
+OBO_SCOPE = "/api/v1/agentIdentity/oboScope"
+APPROVE = ("approve", "-t", THREAD, "--approval-id", COMMAND)
+
+
+def _execution(execution_id, status, command, **fields):
+    """An agent command as a message holds it, with the fields a live run's had."""
+    return {"id": execution_id, "command": command, "description": "Updating Azure resource", "status": status,
+            "output": None, "error": None, "createdTimestamp": "2026-11-30T16:54:39.0797665Z",
+            "startedTimestamp": None, "completedTimestamp": None, "executedBy": None, "requiredScopes": None,
+            "callerContext": {"managementAuthority": {"userPrincipalName": "someone@example.com"}}, **fields}
+
+
+def _listed(thread_id, kind, execution):
+    """The item 'approval list' prints for an agent command."""
+    names = ("id", "status", "command", "description", "requiredScopes", "createdTimestamp")
+    return {"threadId": thread_id, **{name: execution[name] for name in names}, "executionType": kind}
+
+
+def _messages_of(thread_id):
+    return f"{THREADS}/{thread_id}/messages"
+
+
+def _command_route(verb, kind="azCliExecution"):
+    return f"/api/v1/{kind}/{THREAD}/{COMMAND}/{verb}"
+
+
+class ApprovalCommandTests(AgentApiTestCase):
+
+    def _waiting(self, execution, kind="azCliExecution"):
+        """The thread's messages, ending with the agent's command."""
+        self._route("GET", MESSAGES, (200, {"value": [_message("User", "Tag it"), _message("SREAgent", "", **{
+            kind: execution})], "state": "PendingApproval"}))
+
+    def _post(self):
+        return next(request for request in self.requests if request.method == "POST")
+
+    def test_list_reads_each_thread_that_waits_for_an_approval(self):
+        pending = _execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1")
+        authorizing = _execution(SECOND_COMMAND, "PendingAuthorization", "kubectl rollout restart deployment/web",
+                                 requiredScopes=ARM)
+        cancelled = _execution("55555555-6666-7777-8888-999999999999", "Cancelled", "az group delete -n rg")
+        self._route("GET", NEEDS_ATTENTION, (200, {"value": [
+            {"threadId": THREAD, "pendingOn": "Approval, CliExecution", "executionId": COMMAND,
+             "executionType": "azCliExecution"},
+            {"threadId": OTHER_THREAD, "pendingOn": "Question"},
+            {"threadId": QUIET_THREAD, "pendingOn": "Approval"}]}))
+        self._route("GET", _messages_of(THREAD), (200, {"value": [], "state": "PendingApproval"}), (200, {"value": [
+            _message("SREAgent", "", azCliExecution=cancelled), _message("User", "Tag it"),
+            _message("SREAgent", "", azCliExecution=pending), _message("SREAgent", "", kubectlExecution=authorizing)],
+            "state": "PendingApproval"}))
+        self._route("GET", _messages_of(QUIET_THREAD), (200, {"value": [], "state": "PendingApproval"}),
+                    (200, {"value": [_message("User", "Open port 22")], "state": "PendingApproval"}))
+        code, output, errors = self._run("list", group="approval")
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(json.loads(output), [_listed(THREAD, "azCliExecution", pending),
+                                              _listed(THREAD, "kubectlExecution", authorizing)])
+        self.assertIn(f"Thread '{QUIET_THREAD}' is waiting for an approval that isn't an agent command. Approve or "
+                      "reject it in the SRE Agent portal.", errors)
+        # The thread waiting for an answer to the agent's question isn't read.
+        self.assertEqual([call[1] for call in self._calls()], [
+            NEEDS_ATTENTION, _messages_of(THREAD), _messages_of(THREAD), _messages_of(QUIET_THREAD),
+            _messages_of(QUIET_THREAD)])
+
+    def test_list_of_one_thread_doesnt_warn_while_an_approved_command_runs(self):
+        running = _execution(COMMAND, "Running", "az group update -n rg --set tags.a=1")
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "PendingApproval"}),
+                    (200, {"value": [_message("SREAgent", "", azCliExecution=running)], "state": "PendingApproval"}))
+        code, output, errors = self._run("list", "--thread-id", THREAD, group="approval")
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(json.loads(output), [])
+        self.assertNotIn("isn't an agent command", errors)
+        self.assertEqual([call[1] for call in self._calls()], [MESSAGES, MESSAGES])
+
+    def test_approve_asks_first_then_waits_while_the_agents_identity_runs_the_command(self):
+        command = "az group update -n rg --set tags.a=1"
+        self._waiting(_execution(COMMAND, "Pending", command))
+        self._route("POST", _command_route("action"), (200, {"status": "Running"}))
+        done = {"id": COMMAND, "status": "Completed", "command": command, "output": "{}", "error": None}
+        self._route("GET", _command_route("status"), (200, {"id": COMMAND, "status": "Running"}), (200, done))
+
+        with patch("knack.prompting.prompt_y_n", return_value=False) as prompt:
+            code, _, errors = self._run(*APPROVE, group="approval")
+        self.assertNotEqual(code, 0)
+        self.assertIn("Operation cancelled", errors)
+        self.assertIn(f"The agent is waiting for approval to run this command in thread '{THREAD}': {command}. "
+                      "Approving runs it with the agent's own identity. Approve it?", prompt.call_args.args[0])
+        with patch("knack.prompting.prompt_y_n", side_effect=NoTTYException):
+            code, _, errors = self._run(*APPROVE, group="approval")
+        self.assertNotEqual(code, 0)
+        self.assertIn("Use --yes", errors)
+        self.assertNotIn("POST", [call[0] for call in self._calls()])
+
+        self.requests.clear()
+        with patch("knack.prompting.prompt_y_n", return_value=True):
+            self.assertEqual(self._invoke(*APPROVE, group="approval"), done)
+        self.assertEqual([call[:2] for call in self._calls()], [
+            ("GET", MESSAGES), ("POST", _command_route("action")), ("GET", _command_route("status")),
+            ("GET", _command_route("status"))])
+        self.assertEqual(json.loads(self._post().body), {"action": "run", "user": CALLER})
+        self.assertNotIn("x-sreagent-obo-scope", self._post().headers)
+        self.sleep.assert_called_once_with(1)
+        self.assertEqual(self._arm_lookups(), 1)
+
+        self.requests.clear()
+        with patch("knack.prompting.prompt_y_n") as prompt:
+            self._invoke(*APPROVE, "--yes", group="approval")
+        prompt.assert_not_called()
+
+    def test_approve_runs_a_command_waiting_for_authorization_with_your_permissions(self):
+        command = "az group update -n rg --set tags.a=2"
+        self._waiting(_execution(COMMAND, "PendingAuthorization", command, requiredScopes=ARM))
+        # Approving with your permissions answers once the command has run, still saying Running.
+        self._route("POST", _command_route("action"), (200, {"status": "Running", "completedTimestamp": "now"}))
+        self._route("GET", _command_route("status"), (200, {"id": COMMAND, "status": "Completed"}))
+        for obo_scope, scope in ((None, ARM), ("api://agent/.default", "api://agent/.default")):
+            with self.subTest(obo_scope=obo_scope):
+                self.requests.clear()
+                self.timeouts.clear()
+                self._route("GET", OBO_SCOPE, (200, {"scope": obo_scope}))
+                with patch("knack.prompting.prompt_y_n", return_value=True) as prompt:
+                    self.assertEqual(self._invoke(*APPROVE, group="approval"), {"id": COMMAND, "status": "Completed"})
+                self.assertIn(f"The agent's own identity can't run this command in thread '{THREAD}': {command}. "
+                              f"Approving runs it once with your own Azure permissions, for {scope}. Approve it?",
+                              prompt.call_args.args[0])
+                post = self.requests.index(self._post())
+                self.assertEqual(self.requests[post].headers["x-sreagent-obo-scope"], scope)
+                self.assertEqual(self.timeouts[post][1], 600)
+                self.assertEqual(json.loads(self.requests[post].body), {"action": "run", "user": CALLER})
+
+    def test_approve_with_your_permissions_needs_their_scope_and_the_administrator_role(self):
+        self._waiting(_execution(COMMAND, "PendingAuthorization", "az group update -n rg --set tags.a=2"))
+        self._route("GET", OBO_SCOPE, (200, {"scope": None}))
+        code, _, errors = self._run(*APPROVE, "--yes", group="approval")
+        self.assertNotEqual(code, 0)
+        self.assertIn(f"The agent didn't name the permission that agent command '{COMMAND}' needs, so the CLI can't "
+                      "approve it with yours. Approve it in the SRE Agent portal.", errors)
+
+        # Only an Administrator can read the scope, and the error names that role, not the roles that read threads.
+        self._route("GET", OBO_SCOPE, (403, None))
+        code, _, errors = self._run(*APPROVE, "--yes", group="approval")
+        self.assertNotEqual(code, 0)
+        self.assertIn("This command needs the SRE Agent Administrator role on the agent.", errors)
+        self.assertNotIn("POST", [call[0] for call in self._calls()])
+
+    def test_approve_says_how_to_go_on_when_the_command_waits_again(self):
+        self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
+        self._route("POST", _command_route("action"), (200, {"status": "Running"}))
+        self._route("GET", _command_route("status"),
+                    (200, {"id": COMMAND, "status": "PendingAuthorization", "requiredScopes": ARM}))
+        code, output, errors = self._run(*APPROVE, "--yes", group="approval")
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(json.loads(output)["status"], "PendingAuthorization")
+        self.assertIn(f"because the agent's identity lacks a permission it needs: {ARM}. Approving it again runs it "
+                      f"with your own permissions: 'az sre approval approve --thread-id {THREAD} --approval-id "
+                      f"{COMMAND}'", errors)
+
+    def test_reject_cancels_without_asking(self):
+        self._waiting(_execution(COMMAND, "PendingAuthorization", "kubectl delete pod web-1", requiredScopes=ARM),
+                      kind="kubectlExecution")
+        self._route("POST", _command_route("action", "kubectlExecution"), (200, {"status": "Cancelled"}))
+        self._route("GET", _command_route("status", "kubectlExecution"), (200, {"id": COMMAND, "status": "Cancelled"}))
+        with patch("knack.prompting.prompt_y_n") as prompt:
+            self.assertEqual(self._invoke("reject", "-t", THREAD, "--approval-id", COMMAND, group="approval"),
+                             {"id": COMMAND, "status": "Cancelled"})
+        prompt.assert_not_called()
+        self.assertEqual(json.loads(self._post().body), {"action": "cancel", "user": CALLER})
+        self.assertEqual([call[:2] for call in self._calls()], [
+            ("GET", MESSAGES), ("POST", _command_route("action", "kubectlExecution")),
+            ("GET", _command_route("status", "kubectlExecution"))])
+
+    def test_decisions_need_a_command_that_waits_for_one(self):
+        self._waiting(_execution(COMMAND, "Completed", "az group update -n rg --set tags.a=1"))
+        code, _, errors = self._run("reject", "-t", THREAD, "--approval-id", COMMAND, group="approval")
+        self.assertNotEqual(code, 0)
+        self.assertIn(f"Agent command '{COMMAND}' in thread '{THREAD}' isn't waiting for approval: its status is "
+                      "Completed.", errors)
+        code, _, errors = self._run("approve", "-t", THREAD, "--approval-id", SECOND_COMMAND, "--yes", group="approval")
+        self.assertEqual(code, 3)
+        self.assertIn(f"Thread '{THREAD}' has no agent command '{SECOND_COMMAND}'.", errors)
+        self.assertNotIn("POST", [call[0] for call in self._calls()])
+
+    def test_a_403_names_the_role_or_roles_that_can_run_the_command(self):
+        self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
+        self._route("POST", _command_route("action"), (403, None))
+        code, _, errors = self._run("reject", "-t", THREAD, "--approval-id", COMMAND, group="approval")
+        self.assertNotEqual(code, 0)
+        self.assertIn("This command needs the SRE Agent Administrator role on the agent. Someone who can assign roles "
+                      "on the agent can grant it, for example with 'az sre access grant -g <group> --agent-name "
+                      "<agent> --assignee <you> --role admin'.", errors)
+        # Two or more roles keep the wording they had.
+        self._route("GET", NEEDS_ATTENTION, (403, None))
+        code, _, errors = self._run("list", group="approval")
+        self.assertNotEqual(code, 0)
+        self.assertIn("This command needs one of these roles on the agent: SRE Agent Reader, SRE Agent Standard User, "
+                      "SRE Agent Author or SRE Agent Administrator. Someone who can assign roles on the agent can grant "
+                      "one, for example with 'az sre access grant -g <group> --agent-name <agent> --assignee <you> "
+                      "--role reader'.", errors)
+
+    def test_a_decision_names_your_object_id(self):
+        self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
+        with patch.object(test_generated_thread, "DATA_PLANE_TOKEN", "e30.e30.sig"):
+            code, _, errors = self._run("reject", "-t", THREAD, "--approval-id", COMMAND, group="approval")
+        self.assertNotEqual(code, 0)
+        self.assertIn("Couldn't read your object ID from your Azure sign-in", errors)
+        self.assertNotIn("POST", [call[0] for call in self._calls()])
+
+    def test_approve_says_the_decision_may_have_taken_effect_when_the_agent_doesnt_answer(self):
+        self._waiting(_execution(COMMAND, "PendingAuthorization", "az group update -n rg", requiredScopes=ARM))
+        self._route("GET", OBO_SCOPE, (200, {"scope": None}))
+        self._route("POST", _command_route("action"), requests.exceptions.ReadTimeout("Read timed out."))
+        code, _, errors = self._run(*APPROVE, "--yes", group="approval")
+        self.assertEqual(code, 1)
+        self.assertIn(f"The agent didn't answer the decision on agent command '{COMMAND}'", errors)
+        self.assertIn(f"It may have taken effect: 'az sre thread list-messages --thread-id {THREAD}'", errors)
+        self.assertEqual([call[0] for call in self._calls()].count("POST"), 1)
+
+    def test_approve_says_it_approved_when_checking_on_the_command_fails(self):
+        self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
+        self._route("POST", _command_route("action"), (200, {"status": "Running"}))
+        self._route("GET", _command_route("status"), (503, {"error": "Service unavailable"}))
+        code, _, errors = self._run(*APPROVE, "--yes", group="approval")
+        self.assertEqual(code, 1)
+        self.assertIn(f"Approved agent command '{COMMAND}' in thread '{THREAD}', but checking on the command failed: "
+                      "The agent's API isn't answering (503", errors)
+        self.assertIn(f"'az sre thread list-messages --thread-id {THREAD}' with the same agent options shows the "
+                      "command's status.", errors)
+
+        self._route("GET", _command_route("status"), (200, {"id": COMMAND, "status": "Running"}))
+        self._use_a_fake_clock()
+        with patch.object(data_plane, "APPROVAL_TIMEOUT_SECONDS", 3):
+            code, _, errors = self._run(*APPROVE, "--yes", group="approval")
+        self.assertEqual(code, 1)
+        self.assertIn("but checking on the command failed: The command was still running after 3 seconds.", errors)
+        self.assertEqual([call.args for call in self.sleep.call_args_list], [(1,), (1,), (1,)])
+
+    def test_interrupting_approve_says_the_decision_was_sent(self):
+        self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
+        for interrupted, said in ((("POST", _command_route("action")), "The decision on agent command"),
+                                  (("GET", _command_route("status")), "Approved agent command")):
+            with self.subTest(interrupted=interrupted[0]):
+                self._route("POST", _command_route("action"), (200, {"status": "Running"}))
+                self._route(*interrupted, KeyboardInterrupt())
+                code, _, errors = self._run(*APPROVE, "--yes", group="approval")
+                self.assertNotEqual(code, 0)
+                self.assertIn(said, errors)
+                self.assertIn(f"'az sre thread list-messages --thread-id {THREAD}' with the same agent options shows the "
+                              "command's status.", errors)
+
+    def test_a_failed_check_on_the_command_keeps_azure_clis_advice_for_the_error(self):
+        # The error that says the command was approved keeps its type, so Azure CLI still explains it: here, a proxy
+        # that intercepts TLS.
+        self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
+        self._route("POST", _command_route("action"), (200, {"status": "Running"}))
+        self._route("GET", _command_route("status"), requests.exceptions.SSLError("certificate verify failed"))
+        code, _, errors = self._run(*APPROVE, "--yes", group="approval")
+        self.assertEqual(code, 1)
+        self.assertIn(f"Approved agent command '{COMMAND}' in thread '{THREAD}', but checking on the command failed: "
+                      "certificate verify failed", errors)
+        self.assertIn("Certificate verification failed. This typically happens when using Azure CLI behind a proxy",
+                      self.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

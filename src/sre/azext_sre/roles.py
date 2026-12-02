@@ -18,6 +18,7 @@ ROLES = {
 # that works. A 403 suggests granting the first one.
 READ_ROLES = ("reader", "user", "author", "admin")
 WRITE_ROLES = ("user", "admin")
+ADMIN_ROLES = ("admin",)
 
 
 def role_names(roles, prefix=""):
@@ -29,3 +30,4 @@ def role_names(roles, prefix=""):
 # The end of a data-plane command's help: what it needs to run.
 READ_ROLE_HELP = f"Needs a running agent and any SRE Agent role on it: {role_names(READ_ROLES)}."
 WRITE_ROLE_HELP = f"Needs a running agent and the SRE Agent {role_names(WRITE_ROLES)} role on it."
+ADMIN_ROLE_HELP = f"Needs a running agent and the SRE Agent {role_names(ADMIN_ROLES)} role on it."

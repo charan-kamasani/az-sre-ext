@@ -11,8 +11,14 @@ roles.py."""
 # copies keep their help after this repository changes, so it links to that permanent page, not to docs/text-values.md.
 TEXT_VALUES_NOTE = "To pass a value that starts with ' or is exactly null or ??, see https://aka.ms/cli-shorthand."
 
-# The default of 'thread list --orderby'. Without orderby, the service lists the oldest threads first.
+# The default of 'thread list --orderby', and the order 'incident list' and 'show' send. Without orderby, the service
+# lists the oldest threads first.
 DEFAULT_THREAD_ORDER = "modifiedTimestamp desc"
 
 # Fields 'thread list --filter' can filter on, as its help and the error for a filter the agent couldn't run name them.
 THREAD_FILTER_FIELDS = "source, title, id, incidentId, incidentStatus, threadOrigin, agentMode, favorite and modelTier"
+
+# How long 'approval approve' waits for the approved agent command to run, in seconds; its help gives it in minutes.
+# It's also the read timeout of the request that approves a command with the caller's permissions, which the service
+# answers only once the command has run.
+APPROVAL_TIMEOUT_SECONDS = 600

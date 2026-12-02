@@ -3,7 +3,7 @@
   "info": {
     "title": "SRE Agent data plane (provisional)",
     "version": "2026-11-20-preview",
-    "description": "The SRE Agent's own API. Lists have no nextLink or total. Invalid OData (an unknown or unsupported filter field,\na syntax error, or a negative or non-numeric top or skip) returns 500 with the agent web app's HTML page instead\nof a 400. Error bodies come in five shapes: RFC 9457 problem details, {\"error\": \"...\"}, {\"error\": {\"code\",\n\"message\"}}, {\"message\": \"...\"} and a bare JSON string. Threads, messages, attention items and subagents are\nopen-ended objects, so fields the service adds are kept.",
+    "description": "The SRE Agent's own API. Lists have no nextLink or total. Invalid OData (an unknown or unsupported filter field,\na syntax error, or a negative or non-numeric top or skip) returns 500 with the agent web app's HTML page instead\nof a 400. Error bodies come in five shapes: RFC 9457 problem details, {\"error\": \"...\"}, {\"error\": {\"code\",\n\"message\"}}, {\"message\": \"...\"} and a bare JSON string. Responses are open-ended objects, so fields the service\nadds are kept.",
     "x-typespec-generated": [
       {
         "emitter": "@azure-tools/typespec-autorest"
@@ -53,6 +53,151 @@
   },
   "tags": [],
   "paths": {
+    "/api/v1/{executionType}/{threadId}/{executionId}/action": {
+      "post": {
+        "operationId": "Executions_Act",
+        "description": "Approve (run) or reject (cancel) an agent command waiting for approval. Approving a Pending command runs it with the agent's own identity, in the background. If that identity can't run it, its status becomes PendingAuthorization; approving it again with the x-sreagent-obo-scope header runs it with the caller's permissions, and returns when the command has finished. A missing command returns 404 with {\"error\": \"...\"}.",
+        "parameters": [
+          {
+            "name": "executionType",
+            "in": "path",
+            "description": "Which message field holds the command.",
+            "required": true,
+            "type": "string",
+            "enum": [
+              "azCliExecution",
+              "kubectlExecution",
+              "psqlExecution"
+            ],
+            "x-ms-enum": {
+              "name": "ExecutionType",
+              "modelAsString": false
+            }
+          },
+          {
+            "name": "threadId",
+            "in": "path",
+            "description": "The thread's ID, a GUID.",
+            "required": true,
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "name": "executionId",
+            "in": "path",
+            "description": "The command's ID, a GUID.",
+            "required": true,
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "name": "x-sreagent-obo-scope",
+            "in": "header",
+            "description": "For a command waiting for authorization: the scope of the caller's permissions to run it with.",
+            "required": false,
+            "type": "string",
+            "x-ms-client-name": "oboScope"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ExecutionActionRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The command's status.",
+            "schema": {
+              "$ref": "#/definitions/ExecutionActionResult"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{executionType}/{threadId}/{executionId}/status": {
+      "get": {
+        "operationId": "Executions_GetStatus",
+        "description": "Get an agent command's status.",
+        "parameters": [
+          {
+            "name": "executionType",
+            "in": "path",
+            "description": "Which message field holds the command.",
+            "required": true,
+            "type": "string",
+            "enum": [
+              "azCliExecution",
+              "kubectlExecution",
+              "psqlExecution"
+            ],
+            "x-ms-enum": {
+              "name": "ExecutionType",
+              "modelAsString": false
+            }
+          },
+          {
+            "name": "threadId",
+            "in": "path",
+            "description": "The thread's ID, a GUID.",
+            "required": true,
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "name": "executionId",
+            "in": "path",
+            "description": "The command's ID, a GUID.",
+            "required": true,
+            "type": "string",
+            "format": "uuid"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The command.",
+            "schema": {
+              "$ref": "#/definitions/Execution"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agentIdentity/oboScope": {
+      "get": {
+        "operationId": "AgentIdentity_GetOboScope",
+        "description": "Get the scope to send in x-sreagent-obo-scope when approving a command waiting for authorization.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The scope.",
+            "schema": {
+              "$ref": "#/definitions/OboScope"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
     "/api/v1/threads": {
       "get": {
         "operationId": "Threads_List",
@@ -259,6 +404,36 @@
         }
       }
     },
+    "/api/v1/threads/byAlertId/{alertId}": {
+      "get": {
+        "operationId": "Threads_GetByAlertId",
+        "description": "Get the thread for an Azure Monitor alert. An ID the agent doesn't know returns 404 with problem details.",
+        "parameters": [
+          {
+            "name": "alertId",
+            "in": "path",
+            "description": "The alert's ID, a GUID.",
+            "required": true,
+            "type": "string",
+            "format": "uuid"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The thread.",
+            "schema": {
+              "$ref": "#/definitions/Thread"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
     "/api/v1/threads/needsAttention": {
       "get": {
         "operationId": "Threads_ListNeedsAttention",
@@ -280,6 +455,35 @@
         },
         "x-ms-pageable": {
           "nextLinkName": null
+        }
+      }
+    },
+    "/api/v1/threads/threadsCountByStatus": {
+      "get": {
+        "operationId": "Threads_CountByStatus",
+        "description": "Count incident threads by incident status and by investigation status. Other threads aren't counted.",
+        "parameters": [
+          {
+            "name": "filter",
+            "in": "query",
+            "description": "OData filter on the threads to count, as in the thread list.",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The counts.",
+            "schema": {
+              "$ref": "#/definitions/IncidentCounts"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
         }
       }
     },
@@ -390,6 +594,105 @@
         }
       }
     },
+    "Execution": {
+      "type": "object",
+      "description": "An agent command, as a message's azCliExecution, kubectlExecution or psqlExecution field holds it.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "description": "Seen: Pending, Running, PendingAuthorization, Completed and Cancelled."
+        },
+        "command": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "requiredScopes": {
+          "type": "string",
+          "description": "What the command needs when its status is PendingAuthorization, such as https://management.core.windows.net/.default."
+        }
+      },
+      "additionalProperties": {}
+    },
+    "ExecutionActionRequest": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "run approves the command, cancel rejects it.",
+          "enum": [
+            "run",
+            "cancel"
+          ],
+          "x-ms-enum": {
+            "modelAsString": false
+          }
+        },
+        "user": {
+          "type": "string",
+          "description": "The caller's object ID.",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "action",
+        "user"
+      ]
+    },
+    "ExecutionActionResult": {
+      "type": "object",
+      "description": "The command's status after the action, with who decided and when.",
+      "properties": {
+        "status": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": {}
+    },
+    "ExecutionType": {
+      "type": "string",
+      "description": "The kinds of agent command that wait for approval in review mode.",
+      "enum": [
+        "azCliExecution",
+        "kubectlExecution",
+        "psqlExecution"
+      ],
+      "x-ms-enum": {
+        "name": "ExecutionType",
+        "modelAsString": false
+      }
+    },
+    "IncidentCounts": {
+      "type": "object",
+      "description": "Incident threads counted by incident status and by investigation status.",
+      "properties": {
+        "incidentStatusCounts": {
+          "type": "array",
+          "description": "One entry per incident status. An incident without a status counts under \"\".",
+          "items": {
+            "$ref": "#/definitions/StatusCount"
+          }
+        },
+        "investigationStatusCounts": {
+          "type": "array",
+          "description": "One entry per investigation status.",
+          "items": {
+            "$ref": "#/definitions/StatusCount"
+          }
+        }
+      },
+      "additionalProperties": {}
+    },
     "Message": {
       "type": "object",
       "description": "A message in a thread. Besides text, a message has one field per kind of content, such as approval, azCliExecution, kubectlExecution, psqlExecution, mcpToolExecution, hookExecution and userQuestion (a question the agent asked, with its options and status).",
@@ -431,6 +734,17 @@
         }
       }
     },
+    "OboScope": {
+      "type": "object",
+      "description": "The scope to approve a command waiting for authorization with.",
+      "properties": {
+        "scope": {
+          "type": "string",
+          "description": "null means the command's requiredScopes."
+        }
+      },
+      "additionalProperties": {}
+    },
     "SendMessageRequest": {
       "type": "object",
       "properties": {
@@ -461,6 +775,19 @@
       "required": [
         "text"
       ]
+    },
+    "StatusCount": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer",
+          "format": "int32"
+        }
+      },
+      "additionalProperties": {}
     },
     "Subagent": {
       "type": "object",
