@@ -210,9 +210,11 @@ REST:
   live), so unless `--no-wait` is given, the CLI then waits like `thread wait`, which doesn't count
   on that timing.
 - Output: `{"threadId", "state", "reply"}`, where `reply` is the text of the agent's messages since
-  the last user message. With `--no-wait`, the thread the service returned. If the wait fails or
-  is interrupted after the thread was created, the CLI says so and prints the `thread wait`
-  command that keeps waiting, since running `create` again would start a second thread.
+  the last user message, without the agent's reasoning summaries, which the service marks with
+  `messageType` `Reasoning` and `list-messages` returns. With `--no-wait`, the thread the service
+  returned. If the wait fails or is interrupted after the thread was created, the CLI says so and
+  prints the `thread wait` command that keeps waiting, since running `create` again would start a
+  second thread.
 
 ### az sre thread send (built)
 
@@ -263,7 +265,8 @@ REST:
 - While the agent is writing a reply, the service also puts that reply, with `isComplete` false,
   first on every page, ahead of older messages. The CLI leaves it out until it's complete.
 - Message fields: `id`, `timeStamp`, `author` (`role` is `User` or `SREAgent`, `userId`,
-  `displayName`), `text`, `isComplete`, and one field per kind of content. These include
+  `displayName`), `text`, `isComplete`, `messageType` (`Reasoning` on the agent's reasoning
+  summaries, otherwise null), and one field per kind of content. These include
   `approval`, `azCliExecution`, `kubectlExecution`, `psqlExecution`, `mcpToolExecution`,
   `hookExecution` and `userQuestion` (the question, its `options` and its `status`).
 - The CLI asks for 100 messages at a time and stops at `--top`, or at a page shorter than it asked
@@ -720,7 +723,7 @@ What the generator expresses and what `azext_sre/data_plane.py` adds:
 | The agent endpoint from ARM and the `https://azuresre.dev` token | A clear error for an agent without an endpoint yet. No redirects: azure-core keeps the token from a request redirected to another host, but some versions send it again when that request is retried. No retries of a 500 (bad OData) or of a POST, which could start the agent twice, unless the service asks with `Retry-After` |
 | Requests: paths, escaped IDs, query parameters, the fixed sort order, and JSON bodies with `--message` and `--subagent` | Readable errors for the five error shapes and the HTML pages, roles on a 403, and the stopped-agent 404 |
 | Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, and no empty message or subagent name | `--message`, `--filter` and `--title-contains` taken as typed, and `--title-contains` and `--needs-attention` on `thread list` |
-| Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, the question `send` asks before it cancels pending approvals, and `thread wait` with its approval and question hints, which `create` and `send` run, saying how to keep waiting if it fails |
+| Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, the question `send` asks before it cancels pending approvals, and `thread wait` with its approval and question hints and a reply without the agent's reasoning summaries, which `create` and `send` run, saying how to keep waiting if it fails |
 
 The generator only accepts error responses shaped like `{"error": {"code", "message"}}`, so the
 other shapes can't be declared. It also has no hook for the endpoint or for options that change

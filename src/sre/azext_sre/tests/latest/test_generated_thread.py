@@ -41,6 +41,26 @@ def _message(role, text, **fields):
     return {"id": "m", "author": {"role": role}, "text": text, **fields}
 
 
+# A message's content fields, as the agent's API returned them in a live run: each is null unless the message
+# carries that content.
+_LIVE_CONTENT_FIELDS = (
+    "approval", "armQuery", "attachments", "azCliExecution", "browserConnectionRequest", "dGrepExecution", "delivery",
+    "fileWriteResult", "genevaActionExecution", "grepSearchResult", "hookExecution", "incidentDiscussionId",
+    "kubectlExecution", "liveReportCard", "mcpToolExecution", "memorySearchResult", "messageType", "psqlExecution",
+    "pythonExecutionResult", "readFileResult", "similarIncidentSearchExecution", "submittedAt",
+    "taskToolExecutionGroup", "terminalResult", "todoInfo", "toolSearchToolResult", "userQuestion",
+    "webSearchToolResult")
+
+
+def _live_message(number, role, text, **fields):
+    """A complete message with every field a live run's messages had."""
+    user_id = "agent-default" if role == "SREAgent" else "0000000000000000"
+    return {**dict.fromkeys(_LIVE_CONTENT_FIELDS), "author": {"displayName": role, "role": role, "userId": user_id},
+            "id": f"00000000-0000-0000-0000-00000000000{number}", "isComplete": True, "isDailyReport": False,
+            "isImageContent": False, "posted": {"teams": False}, "text": text,
+            "timeStamp": f"2026-12-02T20:46:0{number}.0000000Z", **fields}
+
+
 class _Credential:
     def get_token(self, *scopes, **kwargs):
         del kwargs
@@ -502,6 +522,20 @@ class ThreadCommandTests(unittest.TestCase):
         self.assertEqual(self._invoke("send", "-t", THREAD, "--message", "And?"),
                          {"threadId": THREAD, "state": "Idle", "reply": "That's all."})
         self.assertEqual(json.loads(next(r for r in self.requests if r.method == "POST").body), {"text": "And?"})
+
+    def test_reply_leaves_out_the_agents_reasoning(self):
+        # A live run's thread after the message 'yes': the agent's reasoning summary, then its answer.
+        messages = [
+            _live_message(1, "User", "'yes'"),
+            _live_message(2, "SREAgent", "**Clarifying user response**\n\nThe user simply responded with \"yes,\" "
+                          "which is a bit ambiguous.", messageType="Reasoning"),
+            _live_message(3, "SREAgent", "What would you like me to do?"),
+        ]
+        self._route("POST", MESSAGES, (201, {"id": EMPTY_ID, "text": "'yes'"}))
+        self._route("GET", MESSAGES, (200, {"value": messages, "state": "Idle"}))
+        self.assertEqual(self._invoke("send", "-t", THREAD, "--message", "'yes'"),
+                         {"threadId": THREAD, "state": "Idle", "reply": "What would you like me to do?"})
+        self.assertEqual(self._invoke("list-messages", "-t", THREAD), messages)
 
     def test_list_messages_pages_until_a_short_page(self):
         page = [_message("SREAgent", str(i)) for i in range(100)]

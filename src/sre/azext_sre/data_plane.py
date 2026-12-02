@@ -486,17 +486,25 @@ def _is_user(message):
     return str((message.get("author") or {}).get("role") or "").lower() == "user"
 
 
+def _is_reasoning(message):
+    """Whether the message is one of the agent's reasoning summaries, which the service marks with messageType
+    Reasoning."""
+    return str(message.get("messageType") or "").lower() == "reasoning"
+
+
 def _reply(messages):
     """The text of the agent's messages since the last user message, and those messages.
 
     The service answers a sent message with an empty ID, so the reply starts after the last message a user
-    wrote."""
+    wrote. The text leaves out the agent's reasoning summaries, but the messages returned keep them, so the
+    checks for pending commands and questions read every message the agent wrote."""
     start = 0
     for index, message in enumerate(messages):
         if _is_user(message):
             start = index + 1
     replies = messages[start:]
-    text = "\n\n".join(m["text"].strip() for m in replies if isinstance(m.get("text"), str) and m["text"].strip())
+    texts = (m.get("text") for m in replies if not _is_reasoning(m))
+    text = "\n\n".join(t.strip() for t in texts if isinstance(t, str) and t.strip())
     return text, replies
 
 

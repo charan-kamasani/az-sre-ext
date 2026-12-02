@@ -50,6 +50,13 @@ hard part, creating a useful agent is.
 
 ## Implementation progress
 
+- Reasoning left out of the reply (2026-12-02): `thread create`, `send` and
+  `wait` leave the agent's reasoning summaries, which the service marks with
+  `messageType` `Reasoning`, out of `reply`; a live run had shown them at its
+  start. `thread list-messages` still returns them, and the checks for
+  pending approvals and questions still read them. Checked offline against a
+  fake agent API returning the message shape that live run captured; no new
+  live run.
 - Review fixes (2026-12-02): when `thread create` or `send` can't wait for
   the reply, because the wait fails or is interrupted, the error says the
   thread was started or the message sent, with the thread's ID and the
