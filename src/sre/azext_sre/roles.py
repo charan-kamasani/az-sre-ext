@@ -19,6 +19,10 @@ ROLES = {
 READ_ROLES = ("reader", "user", "author", "admin")
 WRITE_ROLES = ("user", "admin")
 ADMIN_ROLES = ("admin",)
+MEMORY_READ_ROLES = ("reader", "user", "admin")
+SCHEDULED_TASK_ROLES = ("user", "admin")
+CONNECTOR_READ_ROLES = ("user", "author", "admin")
+CONNECTOR_WRITE_ROLES = ("author", "admin")
 
 
 def role_names(roles, prefix=""):

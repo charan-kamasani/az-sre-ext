@@ -72,11 +72,12 @@ What the description says:
 - The server is `{agentEndpoint}`, the agent's endpoint, and the token scope
   is `https://azuresre.dev/.default`. The generated commands read the
   endpoint from the agent's ARM resource.
-- Lists have no `nextLink`. They're `@list` operations with `@pageItems`,
-  `@pageSize` and `@offset`, and they also carry
-  `@extension("x-ms-pageable", #{ nextLinkName: null })`: the emitter writes
-  `x-ms-pageable` only for lists with a next link, and without it the command
-  wouldn't print a plain array.
+- Lists wrapped in `{"value": [...]}` have no `nextLink`. They're `@list`
+  operations with `@pageItems`, `@pageSize` and `@offset`, and they also
+  carry `@extension("x-ms-pageable", #{ nextLinkName: null })`: the emitter
+  writes `x-ms-pageable` only for lists with a next link, and without it the
+  command wouldn't print a plain array. The scheduled-task routes return bare
+  arrays, which are plain array responses.
 - `orderby` on the thread list is optional, as the service takes it; without
   it threads come oldest first, so the generator gives `--orderby` a default
   of `modifiedTimestamp desc`. The message list declares no `orderby`:

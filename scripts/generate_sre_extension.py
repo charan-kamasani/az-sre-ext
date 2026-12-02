@@ -127,6 +127,9 @@ DATA_PLANE_COMMANDS = {
     ("/api/v1/threads", "post"): ("sre", "thread", "create"),
     ("/api/v1/threads/needsattention", "get"): ("sre", "thread", "list-needs-attention"),
     ("/api/v1/threads/{}", "get"): ("sre", "thread", "show"),
+    ("/api/v1/threads/{}", "delete"): ("sre", "thread", "delete"),
+    ("/api/v1/threads/{}/cancel", "post"): ("sre", "thread", "cancel"),
+    ("/api/v1/threads/{}/title", "post"): ("sre", "thread", "rename"),
     ("/api/v1/threads/{}/messages", "get"): ("sre", "thread", "list-messages"),
     ("/api/v1/threads/{}/messages", "post"): ("sre", "thread", "send"),
     ("/api/v1/threads/threadscountbystatus", "get"): ("sre", "incident", "count"),
@@ -135,22 +138,44 @@ DATA_PLANE_COMMANDS = {
     ("/api/v1/{}/{}/{}/action", "post"): ("sre", "approval", "approve"),
     ("/api/v1/agentidentity/oboscope", "get"): ("sre", "approval", "show-obo-scope"),
     ("/api/v2/extendedagent/agents/{}", "get"): ("sre", "thread", "show-subagent"),
+    ("/api/v1/agentmemory/documents", "get"): ("sre", "knowledge", "search"),
+    ("/api/v1/agentmemory/status", "get"): ("sre", "knowledge", "show-status"),
+    ("/api/v1/agentmemory/indexer-status", "get"): ("sre", "knowledge", "show-indexer-status"),
+    ("/api/v1/scheduledtasks", "get"): ("sre", "automation", "scheduled-task", "list-ids"),
+    ("/api/v1/scheduledtasks/{}/execute", "post"): ("sre", "automation", "scheduled-task", "run"),
+    ("/api/v1/scheduledtasks/{}/executions", "get"): ("sre", "automation", "scheduled-task", "list-runs"),
+    ("/api/v2/extendedagent/connectors/{}", "get"): ("sre", "connector", "show-definition"),
+    ("/api/v2/extendedagent/connectors/{}/testconnection", "post"): ("sre", "connector", "test"),
+    ("/api/v2/extendedagent/connectors/{}/status", "get"): ("sre", "connector", "show-status"),
 }
 # Commands generated without @register_command: data_plane.py calls them for
-# 'thread list --needs-attention', to check 'thread create --subagent', for
-# 'incident show', and for 'approval approve' and 'reject'.
+# 'thread list --needs-attention', to check 'thread create --subagent' and
+# 'send --subagent', for 'incident show', for 'approval approve' and 'reject',
+# for 'knowledge show-status', to find a scheduled task's ID by its name, and
+# to read the connector 'connector test' sends.
 DATA_PLANE_UNREGISTERED_COMMANDS = (
     ("sre", "thread", "list-needs-attention"),
     ("sre", "thread", "show-subagent"),
     ("sre", "incident", "show-by-alert-id"),
     ("sre", "approval", "show-command"),
     ("sre", "approval", "show-obo-scope"),
+    ("sre", "knowledge", "show-indexer-status"),
+    ("sre", "automation", "scheduled-task", "list-ids"),
+    ("sre", "connector", "show-definition"),
 )
 DATA_PLANE_PREVIEW_GROUPS = (
     ("sre", "thread"),
     ("sre", "incident"),
     ("sre", "approval"),
 )
+# The question a command asks before it runs, which --yes skips. aaz-dev gives
+# every delete command a generic one.
+DATA_PLANE_CONFIRMATIONS = {
+    ("sre", "thread", "delete"): (
+        "Deleting a thread also deletes the scheduled tasks that run in it. Are you sure you want to perform this "
+        "operation?"
+    ),
+}
 # Object arguments flattened into individual options:
 # {command: {object arg var: {sub arg var: options}}}.
 DATA_PLANE_FLATTEN_ARGS = {
@@ -166,6 +191,7 @@ DATA_PLANE_FLATTEN_ARGS = {
 # name. Help given here replaces the description in main.tsp, so give it only
 # where the command needs other words.
 _THREAD_ID_ARG = {"options": ["t", "thread-id"]}
+_CONNECTOR_NAME_ARG = {"options": ["n", "name"]}
 # AAZ reads a string option's value as shorthand syntax. data_plane.py's SHORTHAND_NOTE says the same for
 # --title-contains, which isn't generated.
 _SHORTHAND_NOTE = ("A value that starts with a single quote, or is exactly null or ??, is read as shorthand syntax; to "
@@ -174,6 +200,9 @@ DATA_PLANE_ARGS = {
     (("sre", "thread", "show"), "$Path.threadId"): _THREAD_ID_ARG,
     (("sre", "thread", "list-messages"), "$Path.threadId"): _THREAD_ID_ARG,
     (("sre", "thread", "send"), "$Path.threadId"): _THREAD_ID_ARG,
+    (("sre", "thread", "cancel"), "$Path.threadId"): _THREAD_ID_ARG,
+    (("sre", "thread", "rename"), "$Path.threadId"): _THREAD_ID_ARG,
+    (("sre", "thread", "delete"), "$Path.threadId"): _THREAD_ID_ARG,
     (("sre", "thread", "create"), "$body.startMessage.text"): {
         "group": "",
         "help": {"short": f"The first message. {_SHORTHAND_NOTE}"},
@@ -186,6 +215,15 @@ DATA_PLANE_ARGS = {
         "options": ["message"],
         "group": "",
         "help": {"short": f"The message to send. {_SHORTHAND_NOTE}"},
+    },
+    (("sre", "thread", "send"), "$body.agent"): {
+        "options": ["subagent"],
+        "group": "",
+        "help": {"short": "Send this message to this subagent instead of the main agent."},
+    },
+    (("sre", "thread", "rename"), "$body.title"): {
+        "group": "",
+        "help": {"short": f"The new title, up to 500 characters. {_SHORTHAND_NOTE}"},
     },
     (("sre", "thread", "list"), "$Query.top"): {
         "help": {
@@ -214,6 +252,13 @@ DATA_PLANE_ARGS = {
         "options": ["approval-id"],
         "help": {"short": "The command's ID: its id in 'az sre approval list'."},
     },
+    # Azure CLI's global --query takes the name the service gives this parameter.
+    (("sre", "knowledge", "search"), "$Query.query"): {
+        "options": ["text"],
+        "help": {"short": f"What to search for. {_SHORTHAND_NOTE}"},
+    },
+    (("sre", "connector", "test"), "$Path.connectorName"): _CONNECTOR_NAME_ARG,
+    (("sre", "connector", "show-status"), "$Path.connectorName"): _CONNECTOR_NAME_ARG,
 }
 
 
@@ -240,14 +285,25 @@ _AGENT_URL_HELP = (
     "For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and "
     "--agent-name."
 )
+
+
+def _role_help(roles) -> str:
+    """The help line for a command that needs one of these roles from roles.py."""
+    return f"Needs a running agent and the SRE Agent {_ROLES.role_names(roles)} role on it."
+
+
+_MEMORY_READ_ROLE_HELP = _role_help(_ROLES.MEMORY_READ_ROLES)
+_SCHEDULED_TASK_ROLE_HELP = _role_help(_ROLES.SCHEDULED_TASK_ROLES)
+_CONNECTOR_READ_ROLE_HELP = _role_help(_ROLES.CONNECTOR_READ_ROLES)
+_CONNECTOR_WRITE_ROLE_HELP = _role_help(_ROLES.CONNECTOR_WRITE_ROLES)
 DATA_PLANE_GROUP_HELP = {
     ("sre", "thread"): {
         "short": "Chat with an SRE Agent in conversation threads.",
         # One line: aaz-dev adds a stray backslash between the lines of a group's help.
         "lines": [
             "These commands call the agent's own API, so the agent must be running and you need an SRE Agent "
-            f"role on it. Reading threads takes any SRE Agent role; starting or continuing one takes {_WRITE_ROLES}. "
-            + _AGENT_URL_HELP,
+            f"role on it. Reading threads takes any SRE Agent role and deleting one takes {_ADMIN_ROLES}; the other "
+            f"commands take {_WRITE_ROLES}. " + _AGENT_URL_HELP,
         ],
     },
     ("sre", "incident"): {
@@ -266,6 +322,26 @@ DATA_PLANE_GROUP_HELP = {
             "need an SRE Agent role on it. Listing takes any SRE Agent role; approving or rejecting takes "
             f"{_ADMIN_ROLES}. " + _AGENT_URL_HELP,
         ],
+    },
+    # Groups that custom.py also registers, with its own group classes. Those win when the extension loads, so
+    # this help must say what theirs says.
+    ("sre", "connector"): WORKSPACE_GROUP_HELP[("sre", "connector")],
+    ("sre", "knowledge"): {
+        "short": "Add files or web pages the agent can read and reason over, and search the agent's memory.",
+        "lines": [
+            "Use 'sre knowledge create --type file' or '--type webpage' to add one. Repository knowledge sources use "
+            "'sre repo connect' instead.",
+        ],
+    },
+    ("sre", "automation"): {
+        "short": "Manage agent automations.",
+        "lines": [
+            "Covers scheduled tasks and HTTP triggers. Response plans live under 'az sre response-plan' instead.",
+        ],
+    },
+    ("sre", "automation", "scheduled-task"): {
+        "short": "Manage scheduled tasks that run the agent on a cron timer.",
+        "lines": ["Runs the agent against a prompt, optionally bounded to a time window or a maximum run count."],
     },
 }
 DATA_PLANE_COMMAND_HELP = {
@@ -289,8 +365,9 @@ DATA_PLANE_COMMAND_HELP = {
         "lines": [
             "Prints the thread's ID, the agent's state and its reply. With --no-wait it prints the new thread "
             "as soon as it exists; run 'az sre thread wait' to wait for the reply later.",
-            "--subagent sends only the first message to that subagent; later messages go to the main agent. The "
-            "CLI checks that the subagent exists first, because the service would ignore an unknown name.",
+            "--subagent sends only the first message to that subagent; later messages go to the main agent unless "
+            "'az sre thread send --subagent' names it again. The CLI checks that the subagent exists first, because "
+            "the service would ignore an unknown name.",
             _WRITE_ROLE_HELP,
         ],
     },
@@ -302,8 +379,93 @@ DATA_PLANE_COMMAND_HELP = {
             "When the agent is waiting for your answer to its question, the message answers it.",
             "When the agent is waiting for an approval, the message cancels the pending approvals and the commands "
             "waiting on them, so the command asks first. --yes skips the question.",
+            "--subagent sends only this message to that subagent; later messages go to the main agent unless they "
+            "name it too. The CLI checks that the subagent exists first, because the service would ignore an "
+            "unknown name.",
             _WRITE_ROLE_HELP,
         ],
+    },
+    ("sre", "thread", "cancel"): {
+        "short": "Stop the agent's current run on a thread.",
+        "lines": [
+            "The agent drops the reply it was writing. The command then checks the thread until the agent has "
+            "stopped, and prints the thread's ID and its state. It fails if the agent is still working after 60 "
+            "seconds. Cancelling a thread the agent isn't working on changes nothing.",
+            _WRITE_ROLE_HELP,
+        ],
+    },
+    ("sre", "thread", "rename"): {
+        "short": "Change a thread's title.",
+        "lines": [_WRITE_ROLE_HELP],
+    },
+    ("sre", "thread", "delete"): {
+        "short": "Delete a thread.",
+        "lines": [
+            "Also deletes the scheduled tasks that run in the thread.",
+            _ADMIN_ROLE_HELP,
+        ],
+    },
+    ("sre", "knowledge", "search"): {
+        "short": "Search the agent's memory.",
+        "lines": [
+            "Searches the documents in the agent's memory, which include the files added with 'az sre knowledge "
+            "create', and prints the matches, most relevant first. A match that's a stored JSON document, as a small "
+            "text file's is, prints as that document; other matches print as text.",
+            _MEMORY_READ_ROLE_HELP,
+        ],
+    },
+    ("sre", "knowledge", "show-status"): {
+        "short": "Show whether the agent's memory and its index are ready.",
+        "lines": [
+            "Prints the memory's settings, with the indexer's status under indexer. indexer.lastExecution is the "
+            "last indexing run; indexer.status is the indexer's health, which reads Running even when no indexing "
+            "is in progress.",
+            _MEMORY_READ_ROLE_HELP,
+        ],
+    },
+    ("sre", "knowledge", "show-indexer-status"): {
+        "short": "Show the status of the agent's memory indexer. Called by 'sre knowledge show-status'.",
+    },
+    ("sre", "automation", "scheduled-task", "run"): {
+        "short": "Run a scheduled task now.",
+        "lines": [
+            "Runs the task even when it's paused, and prints the run without waiting for it. Its threadId is the "
+            "thread the agent works in, which 'az sre thread wait' can wait on. success says whether the run "
+            "started; 'az sre automation scheduled-task list-runs' shows how it went.",
+            _SCHEDULED_TASK_ROLE_HELP,
+        ],
+    },
+    ("sre", "automation", "scheduled-task", "list-runs"): {
+        "short": "List a scheduled task's runs, newest first.",
+        "lines": [
+            "Each run's threadId is the thread the agent worked in; 'az sre thread list-messages' shows what it did.",
+            _SCHEDULED_TASK_ROLE_HELP,
+        ],
+    },
+    ("sre", "automation", "scheduled-task", "list-ids"): {
+        "short": "List the agent's scheduled tasks with their IDs. Called by 'sre automation scheduled-task run' and "
+                 "'list-runs'.",
+    },
+    ("sre", "connector", "test"): {
+        "short": "Test the agent's connection to a connector.",
+        "lines": [
+            "The agent connects with the connector's saved settings and lists the tools the connector offers. It "
+            "tests only some types of connector, such as MCP and Kusto connectors, and refuses the others. If the "
+            "test fails, so does the command, with the error lines of the agent's connection log; --debug shows the "
+            "whole log.",
+            _CONNECTOR_WRITE_ROLE_HELP,
+        ],
+    },
+    ("sre", "connector", "show-status"): {
+        "short": "Show the agent's connection to a connector.",
+        "lines": [
+            "Prints whether the connection is healthy, its status, such as Connecting, and the agent's message about "
+            "it. Knowledge sources have no status.",
+            _CONNECTOR_READ_ROLE_HELP,
+        ],
+    },
+    ("sre", "connector", "show-definition"): {
+        "short": "Show a connector's definition through the agent's API. Called by 'sre connector test'.",
     },
     ("sre", "thread", "list-messages"): {
         "short": "List a thread's messages, oldest first.",
@@ -316,7 +478,8 @@ DATA_PLANE_COMMAND_HELP = {
         "short": "List the items waiting on you across the agent. Called by 'sre thread list --needs-attention'.",
     },
     ("sre", "thread", "show-subagent"): {
-        "short": "Show a subagent through the agent's API. Called by 'sre thread create --subagent'.",
+        "short": "Show a subagent through the agent's API. Called by 'sre thread create --subagent' and "
+                 "'send --subagent'.",
     },
     ("sre", "incident", "count"): {
         "short": "Count incidents by incident status and by investigation status.",
@@ -413,7 +576,95 @@ DATA_PLANE_EXAMPLES = {
                 "--message \"''/yes'/, go ahead'\"",
             ],
         },
+        {
+            "name": "Ask a subagent to take the next step",
+            "commands": [
+                "sre thread send -g myrg --agent-name myagent --thread-id <thread-id> "
+                "--message \"Triage the new alert too.\" --subagent triage",
+            ],
+        },
     ],
+    ("sre", "thread", "cancel"): [
+        {
+            "name": "Stop the agent's current run on a thread",
+            "commands": ["sre thread cancel -g myrg --agent-name myagent --thread-id <thread-id>"],
+        },
+    ],
+    ("sre", "thread", "rename"): [
+        {
+            "name": "Rename a thread",
+            "commands": [
+                "sre thread rename -g myrg --agent-name myagent --thread-id <thread-id> "
+                "--title \"Checkout latency after the Dec 2 deployment\"",
+            ],
+        },
+    ],
+    ("sre", "thread", "delete"): [
+        {
+            "name": "Delete a thread",
+            "commands": ["sre thread delete -g myrg --agent-name myagent --thread-id <thread-id>"],
+        },
+    ],
+    ("sre", "knowledge", "search"): [
+        {
+            "name": "Search the agent's memory",
+            "commands": ["sre knowledge search -g myrg --agent-name myagent --text \"restart the checkout service\""],
+        },
+        {
+            "name": "Print the titles of the three best matches",
+            "commands": [
+                "sre knowledge search -g myrg --agent-name myagent --text \"checkout runbook\" --top 3 "
+                "--query \"[].Title\" -o tsv",
+            ],
+        },
+    ],
+    ("sre", "knowledge", "show-status"): [
+        {
+            "name": "Show whether the agent's memory is ready",
+            "commands": ["sre knowledge show-status -g myrg --agent-name myagent"],
+        },
+        {
+            "name": "Print the status of the last indexing run",
+            "commands": [
+                "sre knowledge show-status -g myrg --agent-name myagent --query indexer.lastExecution.status -o tsv",
+            ],
+        },
+    ],
+    ("sre", "knowledge", "show-indexer-status"): [],
+    ("sre", "automation", "scheduled-task", "run"): [
+        {
+            "name": "Run a scheduled task now",
+            "commands": ["sre automation scheduled-task run -g myrg --agent-name myagent --name daily-digest"],
+        },
+        {
+            "name": "Run a scheduled task, then wait for the agent's reply in the thread it prints",
+            "commands": [
+                "sre automation scheduled-task run -g myrg --agent-name myagent --name daily-digest "
+                "--query threadId -o tsv",
+                "sre thread wait -g myrg --agent-name myagent --thread-id <thread-id>",
+            ],
+        },
+    ],
+    ("sre", "automation", "scheduled-task", "list-runs"): [
+        {
+            "name": "List a scheduled task's runs",
+            "commands": ["sre automation scheduled-task list-runs -g myrg --agent-name myagent --name daily-digest"],
+        },
+    ],
+    ("sre", "automation", "scheduled-task", "list-ids"): [],
+    ("sre", "connector", "test"): [
+        {
+            "name": "Test the agent's connection to an MCP connector",
+            "commands": ["sre connector test -g myrg --agent-name myagent --name my-mcp"],
+        },
+    ],
+    ("sre", "connector", "show-status"): [
+        {
+            "name": "Show the agent's connection to a connector",
+            "commands": ["sre connector show-status -g myrg --agent-name myagent --name my-mcp"],
+        },
+    ],
+    ("sre", "connector", "show-definition"): [],
     ("sre", "thread", "list-messages"): [
         {
             "name": "List a thread's messages",
@@ -800,6 +1051,9 @@ def _generate_data_plane_command_models(workspace_path: str) -> list:
         if arg is None:
             raise SystemExit(f"Argument {arg_var} not found in {' '.join(names)}")
         cfg_editor.update_arg_by_var(*names, arg_var=arg_var, **changes)
+    for names, confirmation in DATA_PLANE_CONFIRMATIONS.items():
+        cfg_editor = ws.load_cfg_editor_by_command(ws.find_command_tree_leaf(*names))
+        cfg_editor.update_command_confirmation(*names, confirmation=confirmation)
 
     # The data-plane workspace also writes the shared 'sre' group; keep its help.
     ws.update_command_tree_node_help("sre", help=WORKSPACE_GROUP_HELP[("sre",)])
@@ -807,6 +1061,9 @@ def _generate_data_plane_command_models(workspace_path: str) -> list:
         ws.update_command_tree_node_help(*names, help=help_data)
     for names in DATA_PLANE_PREVIEW_GROUPS:
         ws.update_command_tree_node_stage(*names, stage=AAZStageEnum.Preview)
+    # Every data-plane command is in preview, also in the groups it shares with the ARM commands.
+    for leaf in ws.iter_command_tree_leaves():
+        ws.update_command_tree_leaf_stage(*leaf.names, stage=AAZStageEnum.Preview)
     unexpected = [
         node.names for node in ws.iter_command_tree_nodes()
         if node is not ws.ws.command_tree and node.names[0] != "sre"
