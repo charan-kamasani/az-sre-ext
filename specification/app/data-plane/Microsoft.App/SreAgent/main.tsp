@@ -4,17 +4,20 @@ import "@typespec/openapi";
 using Http;
 using OpenAPI;
 
+// PROVISIONAL: the service publishes no contract for this API yet. Routes and bodies come from the public API
+// reference (https://sre.azure.com/docs/reference/api-reference) and the Azure MCP Server (microsoft/mcp,
+// tools/Azure.Mcp.Tools.SreAgent). Paging, ordering, fields, status codes and error bodies were checked against a
+// running agent on 2026-11-30.
+// aaz-dev accepts only the {"error": {"code", "message"}} error shape, so every operation declares that one.
+// The @info version is a local snapshot label, not a wire api-version. It names the Swagger's version folder, and
+// DATA_PLANE_VERSION in scripts/generate_sre_extension.py must match it.
+
 /**
- * PROVISIONAL. No published contract exists. Routes and bodies come from the public API reference
- * (https://learn.microsoft.com/azure/sre-agent/api-reference) and the Azure MCP Server (microsoft/mcp,
- * tools/Azure.Mcp.Tools.SreAgent). Paging, ordering, fields, status codes and error bodies were checked
- * against a running agent on 2026-11-30. Lists have no nextLink or total. Invalid OData (an unknown or
- * unsupported filter field, a syntax error, or a negative or non-numeric top or skip) returns 500 with
- * the agent web app's HTML page instead of a 400. Error bodies come in five shapes: RFC 9457 problem
- * details, {"error": "..."}, {"error": {"code", "message"}}, {"message": "..."} and a bare JSON string.
- * aaz-dev accepts only the {"error": {"code", "message"}} shape, so the default responses declare that
- * one. Threads, messages, attention items and subagents are open-ended objects so that fields the
- * service adds are kept. The version is a local snapshot label, not a wire api-version.
+ * The SRE Agent's own API. Lists have no nextLink or total. Invalid OData (an unknown or unsupported filter field,
+ * a syntax error, or a negative or non-numeric top or skip) returns 500 with the agent web app's HTML page instead
+ * of a 400. Error bodies come in five shapes: RFC 9457 problem details, {"error": "..."}, {"error": {"code",
+ * "message"}}, {"message": "..."} and a bare JSON string. Threads, messages, attention items and subagents are
+ * open-ended objects, so fields the service adds are kept.
  */
 @service(#{ title: "SRE Agent data plane (provisional)" })
 @info(#{ version: "2026-11-20-preview" })
@@ -35,7 +38,7 @@ using OpenAPI;
 ]>)
 namespace SreAgent;
 
-/** The one error shape the generator accepts. See the service description for the others. */
+// The one error shape aaz-dev accepts. The service description lists the shapes the service really returns.
 @error
 model ErrorResponse {
   error?: ErrorDetail;
@@ -56,6 +59,7 @@ model StartMessage {
   text: string;
 
   /** Name of the subagent that answers this message. Later messages without it go to the main agent. The service ignores an unknown name and uses the main agent. */
+  @minLength(1)
   agent?: string;
 }
 
@@ -131,7 +135,7 @@ model MessageList {
   @pageItems
   value?: Message[];
 
-  /** Whether the agent is working on the thread. Seen: Processing, Idle, PendingApproval and Waiting (the agent asked a question). The API reference also lists Completed and Failed, but a run that fails or is cancelled ends Idle, with the agent's message saying so as the reply. */
+  /** Whether the agent is working on the thread. Seen: Processing, Idle, PendingApproval and Waiting (the agent asked a question). The API reference also lists Completed and Failed, which haven't been seen; a cancelled run ends Idle. */
   state?: string;
 }
 
@@ -168,7 +172,7 @@ interface Threads {
   ): ThreadList | ErrorResponse;
 
   /**
-   * Start a thread. The agent starts on the first message at once, and the thread's messages report its state. The Location header holds an internal address; use the body's id.
+   * Start a thread. The agent then starts on the first message, and the thread's messages report its state. The Location header holds an internal address; use the body's id.
    * @returns The new thread.
    * @errors An error. See the service description for the shapes the service really returns.
    */
@@ -197,7 +201,7 @@ interface Threads {
   @route("/{threadId}")
   @get
   get(
-    /** The thread's ID. */
+    /** The thread's ID, a GUID. */
     @path @format("uuid") threadId: string,
   ): Thread | ErrorResponse;
 }
@@ -213,7 +217,7 @@ interface ThreadMessages {
   @extension("x-ms-pageable", #{ nextLinkName: null })
   @get
   list(
-    /** The thread's ID. */
+    /** The thread's ID, a GUID. */
     @path @format("uuid") threadId: string,
 
     /** Sort order, oldest first. */
@@ -233,7 +237,7 @@ interface ThreadMessages {
    */
   @post
   send(
-    /** The thread's ID. */
+    /** The thread's ID, a GUID. */
     @path @format("uuid") threadId: string,
 
     @body body: SendMessageRequest,

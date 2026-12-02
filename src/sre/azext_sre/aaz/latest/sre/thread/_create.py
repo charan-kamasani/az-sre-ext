@@ -73,6 +73,9 @@ class Create(AAZCommand):
         _args_schema.subagent = AAZStrArg(
             options=["--subagent"],
             help="Send the first message to this subagent instead of the main agent.",
+            fmt=AAZStrArgFormat(
+                min_length=1,
+            ),
         )
         _args_schema.message = AAZStrArg(
             options=["--message"],

@@ -3,7 +3,7 @@
   "info": {
     "title": "SRE Agent data plane (provisional)",
     "version": "2026-11-20-preview",
-    "description": "PROVISIONAL. No published contract exists. Routes and bodies come from the public API reference\n(https://learn.microsoft.com/azure/sre-agent/api-reference) and the Azure MCP Server (microsoft/mcp,\ntools/Azure.Mcp.Tools.SreAgent). Paging, ordering, fields, status codes and error bodies were checked\nagainst a running agent on 2026-11-30. Lists have no nextLink or total. Invalid OData (an unknown or\nunsupported filter field, a syntax error, or a negative or non-numeric top or skip) returns 500 with\nthe agent web app's HTML page instead of a 400. Error bodies come in five shapes: RFC 9457 problem\ndetails, {\"error\": \"...\"}, {\"error\": {\"code\", \"message\"}}, {\"message\": \"...\"} and a bare JSON string.\naaz-dev accepts only the {\"error\": {\"code\", \"message\"}} shape, so the default responses declare that\none. Threads, messages, attention items and subagents are open-ended objects so that fields the\nservice adds are kept. The version is a local snapshot label, not a wire api-version.",
+    "description": "The SRE Agent's own API. Lists have no nextLink or total. Invalid OData (an unknown or unsupported filter field,\na syntax error, or a negative or non-numeric top or skip) returns 500 with the agent web app's HTML page instead\nof a 400. Error bodies come in five shapes: RFC 9457 problem details, {\"error\": \"...\"}, {\"error\": {\"code\",\n\"message\"}}, {\"message\": \"...\"} and a bare JSON string. Threads, messages, attention items and subagents are\nopen-ended objects, so fields the service adds are kept.",
     "x-typespec-generated": [
       {
         "emitter": "@azure-tools/typespec-autorest"
@@ -120,7 +120,7 @@
       },
       "post": {
         "operationId": "Threads_Create",
-        "description": "Start a thread. The agent starts on the first message at once, and the thread's messages report its state. The Location header holds an internal address; use the body's id.",
+        "description": "Start a thread. The agent then starts on the first message, and the thread's messages report its state. The Location header holds an internal address; use the body's id.",
         "parameters": [
           {
             "name": "body",
@@ -155,7 +155,7 @@
           {
             "name": "threadId",
             "in": "path",
-            "description": "The thread's ID.",
+            "description": "The thread's ID, a GUID.",
             "required": true,
             "type": "string",
             "format": "uuid"
@@ -185,7 +185,7 @@
           {
             "name": "threadId",
             "in": "path",
-            "description": "The thread's ID.",
+            "description": "The thread's ID, a GUID.",
             "required": true,
             "type": "string",
             "format": "uuid"
@@ -249,7 +249,7 @@
           {
             "name": "threadId",
             "in": "path",
-            "description": "The thread's ID.",
+            "description": "The thread's ID, a GUID.",
             "required": true,
             "type": "string",
             "format": "uuid"
@@ -404,7 +404,6 @@
     },
     "ErrorResponse": {
       "type": "object",
-      "description": "The one error shape the generator accepts. See the service description for the others.",
       "properties": {
         "error": {
           "$ref": "#/definitions/ErrorDetail"
@@ -448,7 +447,7 @@
         },
         "state": {
           "type": "string",
-          "description": "Whether the agent is working on the thread. Seen: Processing, Idle, PendingApproval and Waiting (the agent asked a question). The API reference also lists Completed and Failed, but a run that fails or is cancelled ends Idle, with the agent's message saying so as the reply."
+          "description": "Whether the agent is working on the thread. Seen: Processing, Idle, PendingApproval and Waiting (the agent asked a question). The API reference also lists Completed and Failed, which haven't been seen; a cancelled run ends Idle."
         }
       }
     },
@@ -475,7 +474,8 @@
         },
         "agent": {
           "type": "string",
-          "description": "Name of the subagent that answers this message. Later messages without it go to the main agent. The service ignores an unknown name and uses the main agent."
+          "description": "Name of the subagent that answers this message. Later messages without it go to the main agent. The service ignores an unknown name and uses the main agent.",
+          "minLength": 1
         }
       },
       "required": [

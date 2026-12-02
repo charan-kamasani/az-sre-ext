@@ -35,6 +35,7 @@ Usage::
 """
 
 import argparse
+import ast
 import contextlib
 import json
 import os
@@ -112,7 +113,9 @@ WORKSPACE_ARG_OPTIONS = {
 # fetches the agent's endpoint from the ARM resource and calls it with a token
 # for DATA_PLANE_SCOPE. Behavior the description can't express, such
 # as --agent-url, waiting for the agent's reply and readable errors, is in
-# src/sre/azext_sre/data_plane.py.
+# src/sre/azext_sre/data_plane.py. DATA_PLANE_VERSION must match the @info
+# version in main.tsp, which names the Swagger's version folder; the generator
+# fails if they differ.
 DATA_PLANE_VERSION = "2026-11-20-preview"
 DATA_PLANE_SCOPE = "https://azuresre.dev/.default"
 DATA_PLANE_ARM_RESOURCE = "/subscriptions/{}/resourcegroups/{}/providers/microsoft.app/agents/{}"
@@ -149,16 +152,15 @@ DATA_PLANE_FLATTEN_ARGS = {
     },
 }
 # Argument options and help, keyed by command and argument variable. An empty
-# group puts the argument with the others instead of under its body object's name.
-_THREAD_ID_ARG = {"options": ["t", "thread-id"], "help": {"short": "The thread's ID, a GUID."}}
+# group puts the argument with the others instead of under its body object's
+# name. Help given here replaces the description in main.tsp, so give it only
+# where the command needs other words.
+_THREAD_ID_ARG = {"options": ["t", "thread-id"]}
 DATA_PLANE_ARGS = {
     (("sre", "thread", "show"), "$Path.threadId"): _THREAD_ID_ARG,
     (("sre", "thread", "list-messages"), "$Path.threadId"): _THREAD_ID_ARG,
     (("sre", "thread", "send"), "$Path.threadId"): _THREAD_ID_ARG,
-    (("sre", "thread", "create"), "$body.startMessage.text"): {
-        "group": "",
-        "help": {"short": "The first message."},
-    },
+    (("sre", "thread", "create"), "$body.startMessage.text"): {"group": ""},
     (("sre", "thread", "create"), "$body.startMessage.agent"): {
         "group": "",
         "help": {"short": "Send the first message to this subagent instead of the main agent."},
@@ -169,7 +171,6 @@ DATA_PLANE_ARGS = {
         "help": {"short": "The message to send."},
     },
     (("sre", "thread", "list"), "$Query.top"): {"help": {"short": "Maximum number of threads to list."}},
-    (("sre", "thread", "list"), "$Query.skip"): {"help": {"short": "Number of threads to skip, for paging."}},
     (("sre", "thread", "list"), "$Query.filter"): {
         "help": {
             "short": "OData filter for anything the other options don't cover, such as \"source eq 'Incident'\".",
@@ -178,21 +179,36 @@ DATA_PLANE_ARGS = {
     (("sre", "thread", "list-messages"), "$Query.top"): {
         "help": {"short": "Maximum number of messages to list. Without it, every message is listed."},
     },
-    (("sre", "thread", "list-messages"), "$Query.skip"): {
-        "help": {"short": "Number of messages to skip, for paging."},
-    },
 }
-_READ_ROLE_HELP = "Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator."
-_WRITE_ROLE_HELP = "Needs a running agent and the SRE Agent Standard User or Administrator role on it."
+
+
+def _data_plane_roles(name: str) -> str:
+    """Name the roles in READ_ROLES or WRITE_ROLES in data_plane.py, as "A, B or C".
+
+    data_plane.py names the same roles in a 403, so the help and the errors can't disagree. It's read as text
+    because importing it needs Azure CLI.
+    """
+    path = Path(__file__).resolve().parents[1] / "src" / EXTENSION_NAME / f"azext_{EXTENSION_NAME}" / "data_plane.py"
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(getattr(target, "id", None) == name for target in node.targets):
+            roles = [role for role, _ in ast.literal_eval(node.value)]
+            return roles[0] if len(roles) == 1 else f"{', '.join(roles[:-1])} or {roles[-1]}"
+    raise SystemExit(f"{name} not found in {path}")
+
+
+_READ_ROLES = _data_plane_roles("READ_ROLES")
+_WRITE_ROLES = _data_plane_roles("WRITE_ROLES")
+_READ_ROLE_HELP = f"Needs a running agent and any SRE Agent role on it: {_READ_ROLES}."
+_WRITE_ROLE_HELP = f"Needs a running agent and the SRE Agent {_WRITE_ROLES} role on it."
 DATA_PLANE_GROUP_HELP = {
     ("sre", "thread"): {
         "short": "Chat with an SRE Agent in conversation threads.",
         # One line: aaz-dev adds a stray backslash between the lines of a group's help.
         "lines": [
             "These commands call the agent's own API, so the agent must be running and you need an SRE Agent "
-            "role on it. Reading threads takes any SRE Agent role; starting or continuing one takes Standard User "
-            "or Administrator. For an agent outside your subscription, pass its endpoint with --agent-url instead "
-            "of --resource-group and --agent-name.",
+            f"role on it. Reading threads takes any SRE Agent role; starting or continuing one takes {_WRITE_ROLES}. "
+            "For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group "
+            "and --agent-name.",
         ],
     },
 }
@@ -493,7 +509,7 @@ def _tag_resource_map():
     return swagger_specs, selected
 
 
-def _generate_command_models() -> dict:
+def _generate_command_models() -> list:
     """Mirror `aaz-dev command-model generate-from-swagger`, shaping the command tree before export."""
     # pylint: disable=import-error,import-outside-toplevel
     from command.controller.specs_manager import AAZSpecsManager
@@ -617,10 +633,19 @@ def _generate_data_plane_command_models(workspace_path: str) -> list:
     plane = PlaneEnum.Data(RESOURCE_PROVIDER)
     swagger_specs = SwaggerSpecsManager()
     rp = swagger_specs.get_module_manager(plane, SWAGGER_MODULE).get_openapi_resource_provider(RESOURCE_PROVIDER)
-    resource_ids = sorted(rp.get_resource_map())
+    resource_map = rp.get_resource_map()
+    resource_ids = sorted(resource_map)
     expected = sorted({resource_id for resource_id, _ in DATA_PLANE_COMMANDS})
     if resource_ids != expected:
         raise SystemExit(f"Unexpected data-plane resources: {resource_ids}, expected {expected}")
+    for resource_id in resource_ids:
+        versions = list(resource_map[resource_id])
+        if versions != [DATA_PLANE_VERSION]:
+            raise SystemExit(
+                f"Unexpected data-plane API versions for {resource_id}: {[str(v) for v in versions]}. "
+                f"DATA_PLANE_VERSION ({DATA_PLANE_VERSION}) must match the @info version in main.tsp, and the "
+                "Swagger folder of any other version must be deleted."
+            )
 
     ws = WorkspaceManager.new(
         name=f"{EXTENSION_NAME}-data-plane",
