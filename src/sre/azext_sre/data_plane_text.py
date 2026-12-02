@@ -34,3 +34,6 @@ APPROVAL_TIMEOUT_SECONDS = 600
 #   agent's answer doesn't settle it.
 # The help of 'thread wait', 'thread send' and 'approval approve' gives it.
 NOT_STARTED_SECONDS = 60
+
+# How long 'thread cancel' checks the thread for the agent to stop, in seconds; its help gives the same time.
+CANCEL_SECONDS = 60

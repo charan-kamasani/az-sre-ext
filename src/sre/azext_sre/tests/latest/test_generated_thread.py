@@ -1099,6 +1099,74 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertEqual(code, 3)
         self.assertIn(f"Thread '{THREAD}' wasn't found", errors)
 
+    def test_cancel_checks_that_the_agent_stopped(self):
+        # The service accepts a cancel before the run stops.
+        self._route("POST", f"{THREADS}/{THREAD}/cancel", (202, "Cancellation in progress"))
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "Processing"}), (200, {"value": [], "state": "Idle"}))
+        self.assertEqual(self._invoke("cancel", "-t", THREAD), {"threadId": THREAD, "state": "Idle"})
+        self.assertEqual([call[:2] for call in self._calls()],
+                         [("POST", f"{THREADS}/{THREAD}/cancel"), ("GET", MESSAGES), ("GET", MESSAGES)])
+        self.assertEqual(self._arm_lookups(), 1)
+
+        # It also accepts one that doesn't stop the run.
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "Processing"}))
+        self._use_a_fake_clock()
+        self.sleep.reset_mock()
+        code, _, errors = self._run("cancel", "-t", THREAD)
+        self.assertEqual(code, 1)
+        self.assertIn(f"still working on thread '{THREAD}' 60 seconds after the service accepted the cancel", errors)
+        self.assertEqual(sum(call.args[0] for call in self.sleep.call_args_list), 60)
+
+    def test_rename_sends_the_title_and_fails_for_a_missing_thread(self):
+        self._route("POST", f"{THREADS}/{THREAD}/title", (200, {"id": THREAD, "title": "Checkout latency"}))
+        self.assertEqual(self._invoke("rename", "-t", THREAD, "--title", "Checkout latency"),
+                         {"id": THREAD, "title": "Checkout latency"})
+        self.assertEqual(json.loads(self.requests[-1].body), {"title": "Checkout latency"})
+
+        # The service answers a rename of a thread that doesn't exist with 204, and changes nothing.
+        self._route("POST", f"{THREADS}/{THREAD}/title", (204, None))
+        code, _, errors = self._run("rename", "-t", THREAD, "--title", "New")
+        self.assertEqual(code, 3)
+        self.assertIn(f"Thread '{THREAD}' wasn't found", errors)
+
+    def test_delete_deletes_the_thread(self):
+        self._route("DELETE", f"{THREADS}/{THREAD}", (204, None))
+        self.assertIsNone(self._invoke("delete", "-t", THREAD, "--yes"))
+        self.assertEqual([call[:2] for call in self._calls()], [("DELETE", f"{THREADS}/{THREAD}")])
+
+    def test_send_checks_the_subagent_before_anything_else(self):
+        self._route("GET", "/api/v2/extendedAgent/agents/triage", (404, NOT_FOUND))
+        code, _, errors = self._run("send", "-t", THREAD, "--message", "And?", "--subagent", "triage")
+        self.assertNotEqual(code, 0)
+        self.assertIn("Subagent 'triage' doesn't exist", errors)
+        self.assertEqual([call[:2] for call in self._calls()], [("GET", "/api/v2/extendedAgent/agents/triage")])
+
+        self.requests.clear()
+        self._route("GET", "/api/v2/extendedAgent/agents/triage", (200, {"name": "triage"}))
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "Idle"}))
+        self._route("POST", MESSAGES, (201, {"id": EMPTY_ID}))
+        self._invoke("send", "-t", THREAD, "--message", "And?", "--subagent", "triage", "--no-wait")
+        self.assertEqual(json.loads(self.requests[-1].body), {"text": "And?", "agent": "triage"})
+        self.assertEqual(self._arm_lookups(), 1)
+
+    def test_cancel_rename_and_delete_name_the_roles_that_can_run_them(self):
+        for arguments, refused, roles, grant in (
+                (("cancel", "-t", THREAD), ("POST", f"{THREADS}/{THREAD}/cancel"), ("Standard User", "Administrator"),
+                 "user"),
+                (("rename", "-t", THREAD, "--title", "New"), ("POST", f"{THREADS}/{THREAD}/title"),
+                 ("Standard User", "Administrator"), "user"),
+                (("delete", "-t", THREAD, "--yes"), ("DELETE", f"{THREADS}/{THREAD}"), ("Administrator",), "admin")):
+            with self.subTest(command=arguments[0]):
+                self._route(*refused, (403, None))
+                code, _, errors = self._run(*arguments)
+                self.assertNotEqual(code, 0)
+                for role in ("Reader", "Standard User", "Author", "Administrator"):
+                    if role in roles:
+                        self.assertIn(f"SRE Agent {role}", errors)
+                    else:
+                        self.assertNotIn(f"SRE Agent {role}", errors)
+                self.assertIn(f"--role {grant}", errors)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,8 +5,9 @@
 # Overrides for the agent data-plane CLI commands, generated from the
 # provisional TypeSpec under specification/app/data-plane (via its Swagger).
 # The generated CLI commands under aaz/latest/sre/thread, incident and
-# approval build every request; this module adds what the Swagger can't
-# express:
+# approval, and the data-plane CLI commands in the knowledge, automation
+# scheduled-task and connector groups, build every request; this module
+# adds what the Swagger can't express:
 #   - --agent-url instead of --resource-group and --agent-name, which skips
 #     the ARM lookup of the agent's endpoint, and an https *.azuresre.ai check
 #     on any endpoint before a token is sent to it;
@@ -17,9 +18,11 @@
 #     pages and an agent without an endpoint yet, including the roles a 403
 #     needs (also from agent_api.py);
 #   - 'thread list --title-contains', paging in 'thread list-messages', the
-#     subagent check in 'thread create', the question 'thread send' asks
-#     before it cancels pending approvals, and 'thread wait', which
-#     'thread create' and 'send' run unless --no-wait;
+#     subagent check in 'thread create' and 'send', the question
+#     'thread send' asks before it cancels pending approvals, 'thread wait',
+#     which 'thread create' and 'send' run unless --no-wait, the state check
+#     after 'thread cancel', and the 204 'thread rename' gets for a missing
+#     thread;
 #   - the warning that 'thread list' and 'incident list' give when there are
 #     more items than --top;
 #   - 'incident list', 'show' and 'count' on the thread routes, with
@@ -30,7 +33,11 @@
 #     needs; and what 'approve' and 'reject' both need: the agent command's
 #     execution type, from its thread's messages, the signed-in user's object
 #     ID, and a status check, which 'reject' skips when the agent's answer
-#     gives the status.
+#     gives the status;
+#   - 'knowledge search --top' and its JSON matches, the indexer in
+#     'knowledge show-status', the scheduled task's ID that 'run' and
+#     'list-runs' look up by --name, and the connector definition
+#     'connector test' sends and the failed test it reports.
 # Classes without @register_command keep the generated CLI command's name,
 # help, examples and preview flag, which scripts/generate_sre_extension.py
 # sets. commands.py registers the CLI commands defined here like those in
@@ -39,6 +46,7 @@
 
 # pylint: disable=protected-access,too-few-public-methods
 
+import json
 import re
 import time
 from urllib.parse import urlparse
@@ -59,21 +67,36 @@ from .aaz.latest._clients import AAZMicrosoftAppDataPlaneClient
 from .aaz.latest.sre.approval import Approve as _GeneratedApprovalApprove
 from .aaz.latest.sre.approval import ShowCommand as _GeneratedApprovalShowCommand
 from .aaz.latest.sre.approval import ShowOboScope as _GeneratedApprovalShowOboScope
+from .aaz.latest.sre.automation.scheduled_task import ListIds as _GeneratedScheduledTaskListIds
+from .aaz.latest.sre.automation.scheduled_task import ListRuns as _GeneratedScheduledTaskListRuns
+from .aaz.latest.sre.automation.scheduled_task import Run as _GeneratedScheduledTaskRun
+from .aaz.latest.sre.connector import ShowDefinition as _GeneratedConnectorShowDefinition
+from .aaz.latest.sre.connector import ShowStatus as _GeneratedConnectorShowStatus
+from .aaz.latest.sre.connector import Test as _GeneratedConnectorTest
 from .aaz.latest.sre.incident import Count as _GeneratedIncidentCount
 from .aaz.latest.sre.incident import ShowByAlertId as _GeneratedIncidentShowByAlertId
+from .aaz.latest.sre.knowledge import Search as _GeneratedKnowledgeSearch
+from .aaz.latest.sre.knowledge import ShowIndexerStatus as _GeneratedKnowledgeShowIndexerStatus
+from .aaz.latest.sre.knowledge import ShowStatus as _GeneratedKnowledgeShowStatus
+from .aaz.latest.sre.thread import Cancel as _GeneratedThreadCancel
 from .aaz.latest.sre.thread import Create as _GeneratedThreadCreate
+from .aaz.latest.sre.thread import Delete as _GeneratedThreadDelete
 from .aaz.latest.sre.thread import List as _GeneratedThreadList
 from .aaz.latest.sre.thread import ListMessages as _GeneratedThreadListMessages
 from .aaz.latest.sre.thread import ListNeedsAttention as _GeneratedThreadListNeedsAttention
+from .aaz.latest.sre.thread import Rename as _GeneratedThreadRename
 from .aaz.latest.sre.thread import Send as _GeneratedThreadSend
 from .aaz.latest.sre.thread import Show as _GeneratedThreadShow
 from .aaz.latest.sre.thread import ShowSubagent as _GeneratedThreadShowSubagent
 from .custom import (
-    _agent_endpoint_origin, _arg_value, _check_agent_target, _is_azuresre_https_url, _token_object_id,
-    _validate_agent_url)
+    _agent_endpoint_origin, _arg_value, _check_agent_target, _check_connector_name, _is_azuresre_https_url,
+    _token_object_id, _validate_agent_url)
 from .data_plane_text import (
-    APPROVAL_TIMEOUT_SECONDS, DEFAULT_THREAD_ORDER, NOT_STARTED_SECONDS, TEXT_VALUES_NOTE, THREAD_FILTER_FIELDS)
-from .roles import ADMIN_ROLE_HELP, ADMIN_ROLES, READ_ROLE_HELP, READ_ROLES, WRITE_ROLES
+    APPROVAL_TIMEOUT_SECONDS, CANCEL_SECONDS, DEFAULT_THREAD_ORDER, NOT_STARTED_SECONDS, TEXT_VALUES_NOTE,
+    THREAD_FILTER_FIELDS)
+from .roles import (
+    ADMIN_ROLE_HELP, ADMIN_ROLES, CONNECTOR_READ_ROLES, CONNECTOR_WRITE_ROLES, MEMORY_READ_ROLES, READ_ROLE_HELP,
+    READ_ROLES, SCHEDULED_TASK_ROLES, WRITE_ROLES)
 
 logger = get_logger(__name__)
 
@@ -87,6 +110,8 @@ WAIT_INTERVAL_SECONDS = 1
 MESSAGES_PAGE_SIZE = 100
 # The largest --top and --skip, since the API description declares them as 32-bit integers.
 MAX_PAGING_VALUE = 2147483647
+# The service returns its own number of search results, so the CLI keeps the first --top.
+SEARCH_TOP = 10
 # 'thread list --orderby': the fields seen to work.
 THREAD_ORDER_FIELDS = "modifiedTimestamp, createdTimestamp and title"
 # Message fields that hold an agent command waiting for approval.
@@ -723,7 +748,8 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
 
 
 class _WaitsForReply:
-    """For the CLI commands that send the agent a message: --no-wait, and otherwise 'thread wait' after the request.
+    """For the CLI commands that send the agent a message: the --subagent check, --no-wait, and otherwise 'thread wait'
+    after the request.
 
     Put it before _AgentDataPlaneCommand in the bases, so that its ROLES replaces _AgentDataPlaneCommand's. Its hooks
     call super(), so the hooks of the classes after it still run."""
@@ -745,6 +771,13 @@ class _WaitsForReply:
     def pre_operations(self):
         self._reply = None
         super().pre_operations()
+
+    def _check_subagent(self):
+        """The service ignores an unknown subagent, so check that --subagent exists before sending. The check reuses
+        the endpoint pre_operations found."""
+        subagent = _arg_value(self.ctx.args.subagent)
+        if subagent:
+            self._call(_ThreadShowSubagent, subagent_name=subagent)
 
     def _wait_for_reply(self, thread_id, done):
         """Unless --no-wait, wait like 'thread wait'. done says what the request did; if the wait fails, the error
@@ -772,7 +805,7 @@ class _WaitsForReply:
 
 
 class _ThreadShowSubagent(_AgentDataPlaneCommand, _GeneratedThreadShowSubagent):
-    """Not registered: 'thread create --subagent' runs it."""
+    """Not registered: 'thread create --subagent' and 'thread send --subagent' run it."""
 
     def _not_found(self, message):
         name = _arg_value(self.ctx.args.subagent_name)
@@ -787,7 +820,8 @@ class _ThreadState(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMe
     name the agent commands and tool calls its message would cancel. 'approval list' runs _ThreadStateAndMessages to
     list the agent commands. Like 'thread wait', both look for them in every message, not only since the last user
     message. An agent command with status Pending or PendingAuthorization waits for a decision wherever it is in the
-    thread, and 'approval approve' and 'reject' find one in any message."""
+    thread, and 'approval approve' and 'reject' find one in any message. 'thread cancel' runs it too, to see whether
+    the agent stopped."""
 
     AZ_NAME = None
     # Whether to read the messages whatever the thread's state.
@@ -815,10 +849,7 @@ class ThreadCreate(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadCreat
 
     def pre_operations(self):
         super().pre_operations()
-        subagent = _arg_value(self.ctx.args.subagent)
-        if subagent:
-            # The service ignores an unknown subagent. The check reuses the endpoint pre_operations found.
-            self._call(_ThreadShowSubagent, subagent_name=subagent)
+        self._check_subagent()
 
     def post_operations(self):
         super().post_operations()
@@ -852,6 +883,7 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
 
     def pre_operations(self):
         super().pre_operations()
+        self._check_subagent()
         if not _arg_value(self.ctx.args.yes):
             self._confirm(_arg_value(self.ctx.args.thread_id))
 
@@ -910,6 +942,51 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
         if status == 422:
             return _still_working(_arg_value(self.ctx.args.thread_id))
         return super()._general_error(status, message, page)
+
+
+class ThreadCancel(_AgentDataPlaneCommand, _GeneratedThreadCancel):
+
+    ROLES = WRITE_ROLES
+    _result = None
+
+    def post_operations(self):
+        super().post_operations()
+        self._result = self._wait_until_stopped(_arg_value(self.ctx.args.thread_id))
+
+    def _wait_until_stopped(self, thread_id):
+        """The service accepts a cancel without saying whether the run stopped, so check the thread until the agent
+        isn't working on it."""
+        start = time.monotonic()
+        while True:
+            state = self._call(_ThreadState, thread_id=thread_id)["state"]
+            if state != "Processing":
+                return {"threadId": thread_id, "state": state}
+            elapsed = time.monotonic() - start
+            if elapsed >= CANCEL_SECONDS:
+                raise CLIError(
+                    f"The agent was still working on thread '{thread_id}' {CANCEL_SECONDS} seconds after the service "
+                    f"accepted the cancel request. Run 'az sre thread cancel --thread-id {thread_id}' with the same "
+                    "agent options to try again.")
+            time.sleep(min(WAIT_INTERVAL_SECONDS, CANCEL_SECONDS - elapsed))
+
+    def _output(self, *args, **kwargs):
+        return self._result
+
+
+class ThreadRename(_AgentDataPlaneCommand, _GeneratedThreadRename):
+
+    ROLES = WRITE_ROLES
+
+    def post_operations(self):
+        super().post_operations()
+        # The service answers a rename of a thread that doesn't exist with 204 and no thread, and changes nothing.
+        if _optional_arg(self.ctx.vars, "instance") is None:
+            raise self._not_found(None)
+
+
+class ThreadDelete(_AgentDataPlaneCommand, _GeneratedThreadDelete):
+
+    ROLES = ADMIN_ROLES
 
 
 class _IncidentFilters:
@@ -1531,3 +1608,185 @@ class ApprovalReject(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedApprov
         if status != "Cancelled":
             raise CLIError(f"{done}, but the agent command's status is {status}, not Cancelled, so the rejection "
                            f"hasn't taken effect. {self._see_status()}")
+
+
+def _search_match(match):
+    """A search match as the JSON object it holds, as a small text file's does, or else as its text."""
+    try:
+        value = json.loads(match)
+    except (TypeError, ValueError):
+        return match
+    return value if isinstance(value, dict) else match
+
+
+class KnowledgeSearch(_AgentDataPlaneCommand, _GeneratedKnowledgeSearch):
+
+    ROLES = MEMORY_READ_ROLES
+
+    @classmethod
+    def _build_arguments_schema(cls, *args, **kwargs):
+        if cls._args_schema is not None:
+            return cls._args_schema
+        schema = super()._build_arguments_schema(*args, **kwargs)
+        schema.top = AAZIntArg(
+            options=["--top"],
+            help="Maximum number of matches to print.",
+            default=SEARCH_TOP,
+            fmt=AAZIntArgFormat(minimum=1),
+        )
+        return schema
+
+    def _output(self, *args, **kwargs):
+        matches = (super()._output(*args, **kwargs) or {}).get("results") or []
+        return [_search_match(match) for match in matches[:_arg_value(self.ctx.args.top)]]
+
+
+class _KnowledgeShowIndexerStatus(_AgentDataPlaneCommand, _GeneratedKnowledgeShowIndexerStatus):
+    """Not registered: 'knowledge show-status' runs it."""
+
+
+class KnowledgeShowStatus(_AgentDataPlaneCommand, _GeneratedKnowledgeShowStatus):
+
+    ROLES = MEMORY_READ_ROLES
+    _indexer = None
+
+    def post_operations(self):
+        super().post_operations()
+        self._indexer = self._call(_KnowledgeShowIndexerStatus)
+
+    def _output(self, *args, **kwargs):
+        return {**(super()._output(*args, **kwargs) or {}), "indexer": self._indexer}
+
+
+class _ScheduledTaskListIds(_AgentDataPlaneCommand, _GeneratedScheduledTaskListIds):
+    """Not registered: the commands that take a scheduled task's --name run it to find the task's ID."""
+
+
+class _ScheduledTaskByName:
+    """For the CLI commands that take a scheduled task's --name, as the other scheduled-task CLI commands do. The
+    agent's API takes the task's ID instead, so this finds it.
+
+    Put it before _AgentDataPlaneCommand in the bases, so that its ROLES replaces _AgentDataPlaneCommand's. Its
+    _build_arguments_schema calls super(), and its pre_operations calls super() first, so that the agent's endpoint
+    is found and checked before it looks up the task."""
+
+    ROLES = SCHEDULED_TASK_ROLES
+
+    @classmethod
+    def _build_arguments_schema(cls, *args, **kwargs):
+        if cls._args_schema is not None:
+            return cls._args_schema
+        schema = super()._build_arguments_schema(*args, **kwargs)
+        schema.task_id._registered = False
+        schema.task_id._required = False
+        schema.name = AAZStrArg(options=["--name", "-n"], help="The task's name.", required=True)
+        return schema
+
+    def pre_operations(self):
+        super().pre_operations()
+        name = _arg_value(self.ctx.args.name)
+        tasks = [task for task in self._call(_ScheduledTaskListIds) or [] if isinstance(task, dict)]
+        # Azure Resource Manager, which the other scheduled-task commands use, ignores the case of names.
+        matches = [task for task in tasks if str(task.get("name") or "").lower() == name.lower()]
+        if not matches:
+            raise ResourceNotFoundError(
+                f"Scheduled task '{name}' wasn't found on the agent. " + self._hint(
+                    "List its scheduled tasks with 'az sre automation scheduled-task list'.",
+                    "Check the name with the agent's owner."))
+        if len(matches) > 1:
+            raise CLIError(
+                f"The agent has {len(matches)} scheduled tasks named '{name}', so the CLI can't tell which one you "
+                "mean.")
+        self.ctx.args.task_id = matches[0].get("id")
+
+
+class ScheduledTaskRun(_ScheduledTaskByName, _AgentDataPlaneCommand, _GeneratedScheduledTaskRun):
+
+    def _output(self, *args, **kwargs):
+        # The service wraps the run: {"message": "Task execution initiated successfully", "execution": {...}}.
+        result = super()._output(*args, **kwargs) or {}
+        return result.get("execution", result)
+
+
+class ScheduledTaskListRuns(_ScheduledTaskByName, _AgentDataPlaneCommand, _GeneratedScheduledTaskListRuns):
+    pass
+
+
+# A line the connection test's log has at level ERROR or CRITICAL: "<date> <time> <logger> ERROR <message>".
+_LOGGED_ERROR = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d[,.]\d+ \S+ (?:ERROR|CRITICAL) (.+)$")
+# The last line of a traceback in the log: "<module.ErrorType>: <message>".
+_RAISED_ERROR = re.compile(r"^[A-Za-z_][\w.]*(?:Error|Exception): .+$")
+
+
+def _connection_errors(log):
+    """The error lines of a connection test's log, each once, or else its last line. The log can run to dozens of
+    lines of progress messages and tracebacks."""
+    errors = []
+    lines = [line.lstrip(" |+").rstrip() for line in (log or "").splitlines()]
+    for line in lines:
+        logged = _LOGGED_ERROR.match(line)
+        if logged:
+            errors.append(logged.group(1))
+        elif _RAISED_ERROR.match(line):
+            errors.append(line)
+    if errors:
+        return "; ".join(dict.fromkeys(errors))
+    lines = [line for line in lines if line]
+    return lines[-1] if lines else "the agent gave no details"
+
+
+class _ConnectorShowDefinition(_AgentDataPlaneCommand, _GeneratedConnectorShowDefinition):
+    """Not registered: 'connector test' runs it."""
+
+    def _not_found(self, message):
+        return ResourceNotFoundError(
+            f"Connector '{_arg_value(self.ctx.args.connector_name)}' wasn't found on the agent.")
+
+
+class ConnectorTest(_AgentDataPlaneCommand, _GeneratedConnectorTest):
+
+    ROLES = CONNECTOR_WRITE_ROLES
+
+    class ConnectorsTestConnection(_GeneratedConnectorTest.ConnectorsTestConnection):
+        """aaz-dev gives a request body that's an open-ended object no option, and builds the generated one from the
+        command's own options, so this sends the connector's definition as the agent returned it."""
+
+        @property
+        def content(self):
+            return self.ctx.sre_connector_definition
+
+    def pre_operations(self):
+        name = _arg_value(self.ctx.args.name)
+        _check_connector_name(name)
+        super().pre_operations()
+        # The service tests the definition it's sent.
+        self.ctx.sre_connector_definition = self._call(_ConnectorShowDefinition, connector_name=name)
+
+    def post_operations(self):
+        super().post_operations()
+        result = self.ctx.vars.instance.to_serialized_data() or {}
+        if result.get("success") is False:
+            name = _arg_value(self.ctx.args.name)
+            # The log can hold text from the connector's own server.
+            log = result.get("errorMessage")
+            logger.debug("The agent's connection log for connector '%s':\n%s", name, _shown_lines(log or ""))
+            raise CLIError(
+                f"The agent couldn't connect to connector '{name}': {_shown(_connection_errors(log)).rstrip('.')}. "
+                "Run the command with --debug to see the agent's whole connection log.")
+
+    def _not_found(self, message):
+        return ResourceNotFoundError(f"Connector '{_arg_value(self.ctx.args.name)}' wasn't found on the agent.")
+
+
+class ConnectorShowStatus(_AgentDataPlaneCommand, _GeneratedConnectorShowStatus):
+
+    ROLES = CONNECTOR_READ_ROLES
+
+    def pre_operations(self):
+        _check_connector_name(_arg_value(self.ctx.args.name))
+        super().pre_operations()
+
+    def _not_found(self, message):
+        return ResourceNotFoundError(
+            f"Connector '{_arg_value(self.ctx.args.name)}' wasn't found on the agent. Knowledge sources have no "
+            "status.")
