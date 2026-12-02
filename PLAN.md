@@ -7,7 +7,8 @@ a terminal — has started: the data plane is part of `az sre` (see
 [docs/shape-design.md](docs/shape-design.md#decision-3-one-cli-az-sre-for-both-planes)),
 the 27 planned commands are in
 [docs/data-plane-commands.md](docs/data-plane-commands.md), and six preview
-`az sre thread` commands are generated and live-verified.
+`az sre thread` commands are built and live-verified: five generated, and
+`thread wait` written by hand.
 
 ## Scope: control plane vs. data plane
 
@@ -41,7 +42,7 @@ hard part, creating a useful agent is.
 
 | Feature | Status | Blocker | Next step |
 |---|---|---|---|
-| Threads & Incidents chat UI (Priority 1 — the actual job) | In progress: `az sre thread list`, `show`, `create`, `send`, `list-messages` and `wait` (preview) are generated from a provisional API description and live-verified | The service publishes no API description yet; incident routes need an agent with an incident platform | Build the rest of phase 1 (`incident`, `approval`) from [docs/data-plane-commands.md](docs/data-plane-commands.md). The access model per role is the built-in SRE Agent roles, measured per route there. |
+| Threads & Incidents chat UI (Priority 1 — the actual job) | In progress: `az sre thread list`, `show`, `create`, `send` and `list-messages` (preview) are generated from a provisional API description, `thread wait` is written by hand on the generated message list, and all six are live-verified | The service publishes no API description yet; incident routes need an agent with an incident platform | Build the rest of phase 1 (`incident`, `approval`) from [docs/data-plane-commands.md](docs/data-plane-commands.md). The access model per role is the built-in SRE Agent roles, measured per route there. |
 | Connector consent flow (first-time auth) | Investigated, closed as not CLI-fixable | The control plane has no public ARM action to initiate/complete OAuth consent (confirmed: no `getLoginLinks`-style operation exists anywhere in the SRE Agent control-plane source) | CLI now detects `consentStatus=PendingConsent` and surfaces a direct Azure Portal deep link via `connector show`/`list`/`create`/`update`. No further CLI work possible until the service adds a public consent-initiation action. |
 | Per-extension-type payload schema (field-level shapes for all 15 types) | 15 of 15 confirmed (`subagents` from live round trips on 2026-11-05); 13 of 15 live-verified end-to-end (PUT+GET round trip) against a real agent | None | None. |
 | Repo (code context for investigations) | Confirmed data-plane only, not something this CLI builds | N/A — architectural, not a gap | Confirmed via spec: `PUT /api/v2/repos/{repoName}` lives entirely on the agent's own data-plane endpoint. |
@@ -49,6 +50,26 @@ hard part, creating a useful agent is.
 
 ## Implementation progress
 
+- Review fixes (2026-12-02): when `thread create` or `send` can't wait for
+  the reply, because the wait fails or is interrupted, the error says the
+  thread was started or the message sent, with the thread's ID and the
+  `thread wait` command that keeps waiting, since running the command again
+  would send the message again. An agent without an endpoint yet gets the
+  ARM commands' error, a web page in place of data gets a clear error
+  instead of a traceback, `--subagent ""` is refused before anything is
+  sent, and the target checks raise one error type. Hints that need the
+  agent's ARM resource point `--agent-url` users to the agent's owner.
+  `thread list-messages` ends paging on a page's full length, in case the
+  service counts the reply being written toward `top`. `thread wait` still
+  fails when the service reports `Failed`, which the API reference lists,
+  and its help now says so. Details known only from outside the live checks
+  are marked to confirm live in the plan. The compile script refuses a
+  Node.js version a locked package doesn't support, CI runs its tests where
+  the TypeSpec compiler is installed, and the generator fails if
+  `DATA_PLANE_VERSION` doesn't match the `@info` version in `main.tsp`. The
+  commands' help takes its roles from `data_plane.py`, so the help and the
+  403s name the same ones. These were checked offline against a fake agent
+  API; no new live run.
 - Client-generator customizations (2026-12-01): `client.tsp`, next to
   `main.tsp` in `specification/app/data-plane/Microsoft.App/SreAgent`,
   imports it and renames the model `Thread` to `AgentThread` in generated
@@ -61,10 +82,10 @@ hard part, creating a useful agent is.
   nothing, and fails if it doesn't compile.
 - Data-plane description in TypeSpec (2026-12-01): the agent's API is now
   described in TypeSpec,
-  `specification/app/data-plane/Microsoft.App/SreAgent/main.tsp`, the input
-  both generators read: aaz-dev, which generates this extension, through the
-  Swagger it's compiled to, and the next-generation Azure CLI preview's
-  generator (Azure/azclips `ace compile`), which reads only TypeSpec.
+  `specification/app/data-plane/Microsoft.App/SreAgent/main.tsp`, which
+  both generators can use: aaz-dev, which generates this extension, reads
+  the Swagger compiled from it, and the next-generation Azure CLI preview's
+  generator (Azure/azclips `ace compile`) reads only TypeSpec.
   `scripts/compile_data_plane_spec.py` compiles it with the pinned
   `@azure-tools/typespec-autorest` emitter (exact versions in `package.json`
   and `package-lock.json`, installed with `npm ci`) into the Swagger the
@@ -83,14 +104,17 @@ hard part, creating a useful agent is.
   with their options, routes, roles and phases, are in
   [docs/data-plane-commands.md](docs/data-plane-commands.md); their routes,
   paging, error bodies and roles were checked against a test agent first.
-  The six phase-1 `thread` commands are generated by
+  Five of the six phase-1 `thread` commands are generated by
   `scripts/generate_sre_extension.py` from a provisional API description
   (`specification/app/data-plane`), in a second aaz-dev workspace whose
-  client reads the agent endpoint from ARM. The generator produces the names,
+  client reads the agent endpoint from ARM; `thread wait` is written by hand
+  on the generated message list. The generator produces the names,
   help, preview flag, requests, the fixed sort order, and client-side checks
   of GUIDs, paging values and empty messages. `azext_sre/data_plane.py` adds
-  `--agent-url`, the https `*.azuresre.ai` endpoint check, no redirects (the
-  token would follow them), no retries of a 500 or a POST (azure-core's
+  `--agent-url`, the https `*.azuresre.ai` endpoint check, no redirects
+  (azure-core keeps the token from a request redirected to another host,
+  but some versions send it again when that request is retried), no
+  retries of a 500 or a POST (azure-core's
   defaults retry both, so a bad filter took seconds longer and a failed
   create could be sent twice), readable errors for the API's five error
   shapes, its HTML 500 page and 403s, `--title-contains`,
@@ -116,12 +140,14 @@ hard part, creating a useful agent is.
   without `--yes` it asked, and sent nothing when refused or without a
   terminal; when confirmed, or with `--yes`, the pending command was
   cancelled and the agent answered the new message. It was deleted too.
-  A later review of all 27 commands refined the plan: nested filter fields
-  such as `incidentDetails/investigationStatus` work, one incident can have
-  several threads, deleting a thread also deletes scheduled tasks bound to
-  it, hook `disable` also turns off always-on hooks, and what no live check
-  has reached yet (incident platforms, tool approvals, newer connector
-  features) is marked to confirm live. A fourth disposable agent confirmed
+  A later review of all 27 commands refined the plan with points that are
+  still to confirm live: whether nested filter fields such as
+  `incidentDetails/investigationStatus` match, whether one incident can have
+  several threads, whether deleting a thread also deletes scheduled tasks
+  bound to it, and whether hook `disable` also turns off always-on hooks.
+  What no live check has reached yet (incident platforms, tool approvals,
+  newer connector features) is marked to confirm live too. A fourth
+  disposable agent confirmed
   the filter points: nested fields are accepted, `--title-contains` ignored
   case and matched a `'`, and an `or` in `--filter` stayed inside its
   parentheses. It was deleted too.

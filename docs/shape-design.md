@@ -8,7 +8,7 @@ what we picked. Written in response to Paul's shape-review feedback (points
 alternatives/tradeoffs rather than just the final answer.
 
 See [docs/cli-reference.md](cli-reference.md) for the generated, exhaustive
-listing of the resulting shape (23 groups, 69 commands).
+listing of the resulting shape (25 groups, 90 commands).
 
 ## Decision 1: Is `agent` a useful top-level group for everything?
 
@@ -233,8 +233,9 @@ commands are new groups and commands in this extension: `thread`,
 `incident` and `approval`, plus additions to `knowledge`,
 `automation scheduled-task`, `connector` and `response-plan` (see
 [data-plane-commands.md](data-plane-commands.md)). They're marked preview,
-ship from the `feature/dataplane` branch, and say in their help that they
-need an SRE Agent role and a running agent.
+are developed on the `feature/dataplane` branch and ship once merged to
+master, and say in their help that they need an SRE Agent role and a running
+agent.
 
 ### Alternative A: a separate, natively compiled CLI
 
@@ -259,8 +260,9 @@ preview on their own (`register_command_group` takes `is_preview`).
 
 **Pros:**
 - Azure CLI already ships data-plane groups next to control-plane ones
-  (`az keyvault secret`, `az storage blob`, `az appconfig kv`), and
-  chat-like commands (`az communication chat`, `az webpubsub client`).
+  (`az keyvault secret`, `az storage blob`, `az appconfig kv`), and Azure CLI
+  extensions add chat-like commands (`az communication chat`,
+  `az webpubsub client`).
 - `az sre` already calls the agent's API (response-plan instructions,
   `automation http-trigger invoke`, `--agent-url` on `response-plan show`
   and `list`).
@@ -288,7 +290,8 @@ also the only input of the next-generation Azure CLI preview's generator
 ([Azure/azclips](https://github.com/Azure/azclips)), so the same description
 can serve both CLIs.
 `azext_sre/data_plane.py` adds what the description can't express, such as
-`--agent-url`, waiting for the agent's reply and readable errors (see
+`--agent-url`, the `thread wait` command, waiting for the agent's reply and
+readable errors (see
 [data-plane-commands.md](data-plane-commands.md#how-the-commands-are-built)).
 Neither plane uses a generated SDK: the AAZ commands call the APIs
 directly, so there's no SDK version to lag behind the service and no SDK

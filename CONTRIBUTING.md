@@ -1,8 +1,8 @@
 # Contributing
 
-This repository is a personal/private project tracking `az sre`, a CLI
-extension for the `Microsoft.App/agents` (SRE Agent) control plane and, in
-preview, for using a running agent through its own API.
+This repository holds `az sre`, a CLI extension for the `Microsoft.App/agents`
+(SRE Agent) control plane and, in preview, for using a running agent through
+its own API.
 
 1. Create focused changes that follow the generated-AAZ-plus-hand-written-
    overlay model (see [docs/source-code.md](docs/source-code.md)): generated
@@ -43,9 +43,10 @@ names in the aaz-dev workspace before generating, and then regenerates
 `docs/cli-reference.md`. Run it from the repository root with a virtual
 environment that has `aaz-dev==4.7.1` (plus `azure-cli-core` for the
 reference docs), a clone of [Azure/aaz](https://github.com/Azure/aaz) that
-contains the pinned commit (its working tree is not modified), and Node.js 22
-or later with the TypeSpec compiler installed by `npm ci` (versions pinned in
-`package.json` and `package-lock.json`):
+contains the pinned commit (its working tree is not modified), and Node.js
+22.18 or a later 22 release, or 24.11 or later, with the TypeSpec compiler
+installed by `npm ci` (versions pinned in `package.json` and
+`package-lock.json`, whose packages need those Node.js versions):
 
 ```bash
 npm ci
@@ -91,31 +92,46 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    - The operation returns `| ErrorResponse`: aaz-dev accepts only that
      `{"error": {"code", "message"}}` shape, and `data_plane.py` handles the
      ones the service really returns.
+   - Notes for maintainers, such as where a fact comes from or why a tool
+     needs a workaround, are `//` comments. `/** */` doc comments end up in
+     the Swagger and the generated help.
+   - The `@info` version names the Swagger's folder. If it changes,
+     `DATA_PLANE_VERSION` in the generator must change with it, and the old
+     folder must be deleted; the generator fails otherwise.
    - Renames that only generated client code needs, such as a model whose
      name clashes with a .NET type in C#, go in
      [`client.tsp`](specification/app/data-plane/Microsoft.App/SreAgent/client.tsp),
-     unscoped: the next-generation Azure CLI preview's generator ignores
-     `"csharp"`-scoped ones. The compile script also compiles `client.tsp`, and
-     fails if a change to `main.tsp` breaks it.
+     unscoped: the next-generation Azure CLI preview's generator
+     [ignores `"csharp"`-scoped ones](https://github.com/Azure/azclips/blob/4f94e6167d7b8c935649c145860ec6e6efe0ddc8/toolkit/DocDumpster/Emitter-IR-check.md#L53-L55).
+     The compile script also compiles `client.tsp`, and fails if a change to
+     `main.tsp` breaks it.
 2. **Name and describe the command** in
    [`scripts/generate_sre_extension.py`](scripts/generate_sre_extension.py):
    map the route and method to its name in `DATA_PLANE_COMMANDS`, then add its
-   help (including the roles it needs) to `DATA_PLANE_COMMAND_HELP`, its
-   examples to `DATA_PLANE_EXAMPLES`, option names, help and groups to
-   `DATA_PLANE_ARGS`, and body objects to flatten to `DATA_PLANE_FLATTEN_ARGS`.
+   help to `DATA_PLANE_COMMAND_HELP`, ending with `_READ_ROLE_HELP` or
+   `_WRITE_ROLE_HELP`, which name the roles in `READ_ROLES` or `WRITE_ROLES`
+   in `data_plane.py`. Add its examples to `DATA_PLANE_EXAMPLES`, option
+   names and groups to `DATA_PLANE_ARGS`, and body objects to flatten to
+   `DATA_PLANE_FLATTEN_ARGS`. An option's help comes from its description in
+   `main.tsp`; help in `DATA_PLANE_ARGS` replaces it, so add it there only
+   where the command needs other words.
    az shows only an option's short help, so anything longer about an option
    goes in the command's help.
    A new group also needs `DATA_PLANE_GROUP_HELP` and
    `DATA_PLANE_PREVIEW_GROUPS`. A route that's only called by another command
    goes in `DATA_PLANE_UNREGISTERED_COMMANDS`.
 3. **Generate.** Run the generator as described above. The diff should touch
-   only the Swagger and the new command's files, and a second run should show
-   no diff. Never edit `aaz/latest` by hand.
+   only the Swagger, the new command's files, its group's `__init__.py` and
+   `docs/cli-reference.md`, and a second run should show no diff. Never edit
+   `aaz/latest` by hand.
 4. **Customize.** In `data_plane.py`, subclass the generated command with
-   `_AgentDataPlaneCommand` first in the bases. That adds `--agent-url` and
+   `_AgentDataPlaneCommand` before it in the bases; only mixins such as
+   `_WaitsForReply`, whose methods call `super()`, go before
+   `_AgentDataPlaneCommand`. That adds `--agent-url` and
    readable errors. Without `@register_command`, the subclass keeps the
    generated name, help, examples and preview flag, and `commands.py`
-   registers it. Set `ROLES` to the roles that passed in a live check, and add
+   registers it. Set `ROLES` to `READ_ROLES`, `WRITE_ROLES` or a new tuple of
+   the roles that passed in a live check, and add
    only what the generator can't express: extra options in
    `_build_arguments_schema`, command-specific errors in `_explain`, and
    follow-up calls with `_call`, which reuses the endpoint already found.

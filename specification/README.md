@@ -30,12 +30,12 @@ Swagger 2.0 file `scripts/generate_sre_extension.py` reads. Never edit that
 file by hand: the generator compiles the TypeSpec before it runs, and CI fails
 when the committed Swagger doesn't match the TypeSpec.
 
-Why TypeSpec: both generators read it. The classic Azure CLI's generator,
-aaz-dev, which generates this extension, reads Swagger compiled from TypeSpec
-(its web editor also reads TypeSpec directly). The next-generation Azure CLI
-preview's generator ([Azure/azclips](https://github.com/Azure/azclips),
-`ace compile`) reads only TypeSpec. One description serves both, as the ARM
-API's TypeSpec does upstream.
+Why TypeSpec: one description serves both generators. The classic Azure CLI's
+generator, aaz-dev, which generates this extension, reads the Swagger compiled
+from it (its web editor also reads TypeSpec directly). The next-generation
+Azure CLI preview's generator ([Azure/azclips](https://github.com/Azure/azclips),
+`ace compile`) reads only TypeSpec. The ARM API's TypeSpec serves both the same
+way upstream.
 
 [`client.tsp`](app/data-plane/Microsoft.App/SreAgent/client.tsp), next to
 `main.tsp`, imports it and holds customizations that only client generators
@@ -43,16 +43,30 @@ read, so point a client generator at `client.tsp`. The Swagger is never
 compiled from it. It renames the model `Thread` to `AgentThread` in generated
 client code only, because `Thread` clashes with `System.Threading.Thread` in
 C#; the names on the wire don't change. The rename is deliberately unscoped:
-the next-generation Azure CLI preview's generator ignores renames scoped to
-`"csharp"`. `scripts/compile_data_plane_spec.py` also compiles `client.tsp`,
-emitting nothing, and fails if it doesn't compile, so a change to `main.tsp`
-can't leave it broken.
+the next-generation Azure CLI preview's generator
+[ignores renames scoped to `"csharp"`](https://github.com/Azure/azclips/blob/4f94e6167d7b8c935649c145860ec6e6efe0ddc8/toolkit/DocDumpster/Emitter-IR-check.md#L53-L55).
+`scripts/compile_data_plane_spec.py` also compiles `client.tsp`, emitting
+nothing, and fails if it doesn't compile, so a change to `main.tsp` can't
+leave it broken.
+
+A trial with Azure/azclips at commit `24195dab570d906d48bf68aebb869d9251d3a047`
+built its toolkit with `toolkit/build.ps1`, then ran
+`node toolkit/packages/cli/dist/src/cli.js compile <folder>` with
+`ACE_ALLOW_STANDALONE_SPEC=1`, where the folder holds an `aceconfig.yaml`
+whose `tsp-location` is a copy of `app/data-plane/Microsoft.App/SreAgent` and
+whose entrypoint is `client.tsp` with `api-version: 2026-11-20-preview`. It
+generated a model per schema and a processor per operation, and `dotnet build`
+of the generated project, in the clone's `src/Extensions` folder, succeeded.
+Its requests still add `api-version=unknown` and leave out the fixed sort
+orders, so the generated commands aren't usable yet.
 
 What the description says:
 
 - Routes and bodies come from the
-  [API reference](https://learn.microsoft.com/azure/sre-agent/api-reference)
-  and the [Azure MCP Server](https://github.com/microsoft/mcp)'s SRE Agent
+  [API reference](https://sre.azure.com/docs/reference/api-reference) (an
+  older copy is on
+  [Learn](https://learn.microsoft.com/azure/sre-agent/api-reference)) and the
+  [Azure MCP Server](https://github.com/microsoft/mcp)'s SRE Agent
   tools (`tools/Azure.Mcp.Tools.SreAgent`). Paging, ordering, fields, status
   codes and error bodies were checked against a running agent.
 - The server is `{agentEndpoint}`, the agent's endpoint, and the token scope
@@ -75,10 +89,17 @@ What the description says:
   `src/sre/azext_sre/data_plane.py` handles those.
 - The `@info` version, `2026-11-20-preview`, names the Swagger's version
   folder. It's a local snapshot label, not a wire `api-version`.
+  `DATA_PLANE_VERSION` in `scripts/generate_sre_extension.py` must match it,
+  and the generator fails if it doesn't, or if a folder of another version is
+  left behind.
+- Notes for maintainers, such as where a fact comes from, are `//` comments,
+  so they stay out of the Swagger and the generated help.
 
 The TypeSpec compiler and emitter are pinned to exact versions in the
 repository root's `package.json`, and `package-lock.json` holds the SHA-512
-of every package. Install them with `npm ci` (Node.js 22 or later). The
+of every package. Install them with `npm ci`, with Node.js 22.18 or a later
+22 release, or 24.11 or later: the versions every locked package supports,
+which `engines` in `package.json` records and the compile script checks. The
 lockfile records no registry URLs (`.npmrc` sets
 `omit-lockfile-registry-resolved`), so `npm ci` installs from the registry npm
 is configured to use, `registry.npmjs.org` by default, and checks every
