@@ -353,7 +353,9 @@ def repository_root() -> Path:
 
 def run(command, **kwargs) -> None:
     print("+ " + " ".join(str(part) for part in command), flush=True)
-    subprocess.run([str(part) for part in command], check=True, **kwargs)
+    if subprocess.run([str(part) for part in command], check=False, **kwargs).returncode != 0:
+        # The command has printed why; a traceback here would bury that.
+        raise SystemExit("Stopped: the command above failed.")
 
 
 def aaz_dev_python(aaz_dev: str) -> Path:
