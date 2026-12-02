@@ -142,11 +142,13 @@ def refuse_web_page(content_type, method, path):
 
 
 def forbidden_message(roles, needs="This command"):
-    """What a 403 tells the user: the roles that would have worked, and how to grant the first one."""
-    return (f"The agent refused the request (403). {needs} needs one of these roles on the agent: "
-            f"{role_names(roles, 'SRE Agent ')}. Someone who can assign roles on the agent can grant one, for example "
-            f"with 'az sre access grant -g <group> --agent-name <agent> --assignee <you> --role {roles[0]}'. A new "
-            "role can take a few minutes to apply.")
+    """What a 403 tells the user: the role or roles that would have worked, and how to grant the first one."""
+    names = role_names(roles, "SRE Agent ")
+    one = len(roles) == 1
+    what = f"the {names} role on the agent" if one else f"one of these roles on the agent: {names}"
+    return (f"The agent refused the request (403). {needs} needs {what}. Someone who can assign roles on the agent can "
+            f"grant {'it' if one else 'one'}, for example with 'az sre access grant -g <group> --agent-name <agent> "
+            f"--assignee <you> --role {roles[0]}'. A new role can take a few minutes to apply.")
 
 
 def page_message(agent_url_given):
