@@ -18,7 +18,7 @@ from azure.cli.core.aaz import *
 class Search(AAZCommand):
     """Search the agent's memory.
 
-    Searches the documents in the agent's memory, which include the files added with 'az sre knowledge create', and prints the matches, most relevant first. A match that's a stored JSON document, as a small text file's is, prints as that document; other matches print as text.
+    Searches the documents in the agent's memory, which include the files added with 'az sre knowledge create', and prints the matches, most relevant first. Each match is a piece of a document of up to about 4,000 characters. A small text file's match is the file's whole stored JSON document, which prints as that document; other matches, such as the pieces of a longer file, print as text.
     Needs a running agent and the SRE Agent Reader, Standard User or Administrator role on it.
 
     :example: Search the agent's memory
