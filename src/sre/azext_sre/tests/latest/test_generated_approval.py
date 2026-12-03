@@ -143,6 +143,8 @@ class ApprovalCommandTests(AgentApiTestCase):
             self._run(*APPROVE, group="approval")
         self.assertIn(f"in thread '{THREAD}': {shown}. {note} Approving runs it once with your own Azure permissions, "
                       f"for {ARM}\\r\\x1b[2K. Approve it?", prompt.call_args.args[0])
+        _, _, errors = self._run(*APPROVE, "--yes", group="approval")
+        self.assertIn(f"would run with your own Azure permissions, for {ARM}\\r\\x1b[2K, because", errors)
         self.assertNotIn("POST", [call[0] for call in self._calls()])
 
     def test_approve_warns_with_hidden_characters_in_the_agents_text_escaped(self):
@@ -194,6 +196,40 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertIn("This command needs the SRE Agent Administrator role on the agent.", errors)
         self.assertNotIn("POST", [call[0] for call in self._calls()])
 
+    def test_only_yes_with_use_my_permissions_approves_with_your_permissions_without_asking(self):
+        self._waiting(_execution(COMMAND, "PendingAuthorization", "az group update -n rg --set tags.a=2",
+                                 requiredScopes=ARM))
+        self._route("GET", OBO_SCOPE, (200, {"scope": None}))
+        self._route("POST", _command_route("action"), (200, {"status": "Running"}))
+        self._route("GET", _command_route("status"), (200, {"id": COMMAND, "status": "Completed"}))
+        why = (f"Agent command '{COMMAND}' in thread '{THREAD}' would run with your own Azure permissions, for {ARM}, "
+               "because the agent's own identity can't run it.")
+        with patch("knack.prompting.prompt_y_n") as prompt:
+            code, _, errors = self._run(*APPROVE, "--yes", group="approval")
+        self.assertNotEqual(code, 0)
+        self.assertIn(f"{why} --yes alone doesn't approve that: add --use-my-permissions, or leave out --yes to be "
+                      "asked first.", errors)
+        prompt.assert_not_called()
+        # Without --yes, the flag alone doesn't skip the question.
+        with patch("knack.prompting.prompt_y_n", return_value=False) as prompt:
+            code, _, errors = self._run(*APPROVE, "--use-my-permissions", group="approval")
+        self.assertNotEqual(code, 0)
+        self.assertIn("Operation cancelled", errors)
+        self.assertIn(f"Approving runs it once with your own Azure permissions, for {ARM}. Approve it?",
+                      prompt.call_args.args[0])
+        with patch("knack.prompting.prompt_y_n", side_effect=NoTTYException):
+            code, _, errors = self._run(*APPROVE, group="approval")
+        self.assertNotEqual(code, 0)
+        self.assertIn(f"Unable to prompt for confirmation as no tty available. {why} To approve it without the "
+                      "question, use --yes with --use-my-permissions.", errors)
+        self.assertNotIn("POST", [call[0] for call in self._calls()])
+
+        with patch("knack.prompting.prompt_y_n") as prompt:
+            self.assertEqual(self._invoke(*APPROVE, "--yes", "--use-my-permissions", group="approval"),
+                             {"id": COMMAND, "status": "Completed"})
+        prompt.assert_not_called()
+        self.assertEqual(self._post().headers["x-sreagent-obo-scope"], ARM)
+
     def test_approve_says_how_to_go_on_when_the_command_waits_again(self):
         self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
         self._route("POST", _command_route("action"), (200, {"status": "Running"}))
@@ -205,6 +241,26 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertIn(f"because the agent's identity lacks a permission it needs: {ARM}. Approving it again runs it "
                       f"with your own permissions: 'az sre approval approve --thread-id {THREAD} --approval-id "
                       f"{COMMAND}'", errors)
+
+    def test_approve_fails_when_the_command_ends_without_completing(self):
+        self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
+        self._route("POST", _command_route("action"), (200, {"status": "Running"}))
+        # A status the CLI doesn't know means the command didn't complete either.
+        for status, error, ended in (
+                ("Failed", "ERROR: (AuthorizationFailed) The client can't write tags.\n",
+                 "Failed: ERROR: (AuthorizationFailed) The client can't write tags."),
+                ("Cancelled", None, "Cancelled."),
+                ("Unheard-of", "Gave up", "Unheard-of: Gave up.")):
+            with self.subTest(status=status):
+                self._route("GET", _command_route("status"), (200, {"id": COMMAND, "status": "Running"}),
+                            (200, {"id": COMMAND, "status": status, "error": error}))
+                code, output, errors = self._run(*APPROVE, "--yes", group="approval")
+                self.assertEqual(code, 1, errors)
+                self.assertEqual(output, "")
+                self.assertIn(f"Approved agent command '{COMMAND}' in thread '{THREAD}', but the command ended with "
+                              f"status {ended} 'az sre thread list-messages --thread-id {THREAD}' with the same agent "
+                              "options shows the command's status.", errors)
+                self.assertNotIn("checking on the command failed", errors)
 
     def test_reject_cancels_without_asking(self):
         self._waiting(_execution(COMMAND, "PendingAuthorization", "kubectl delete pod web-1", requiredScopes=ARM),
@@ -260,7 +316,7 @@ class ApprovalCommandTests(AgentApiTestCase):
         self._waiting(_execution(COMMAND, "PendingAuthorization", "az group update -n rg", requiredScopes=ARM))
         self._route("GET", OBO_SCOPE, (200, {"scope": None}))
         self._route("POST", _command_route("action"), requests.exceptions.ReadTimeout("Read timed out."))
-        code, _, errors = self._run(*APPROVE, "--yes", group="approval")
+        code, _, errors = self._run(*APPROVE, "--yes", "--use-my-permissions", group="approval")
         self.assertEqual(code, 1)
         self.assertIn(f"The agent didn't answer the decision on agent command '{COMMAND}'", errors)
         self.assertIn(f"It may have taken effect: 'az sre thread list-messages --thread-id {THREAD}'", errors)

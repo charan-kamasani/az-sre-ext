@@ -19,12 +19,16 @@ class Approve(AAZCommand):
     """Approve an agent command and wait until it has run.
 
     In review mode, the agent waits for approval before it runs a command. A command waiting with status Pending runs with the agent's own identity. If that identity lacks a permission the command needs, the command waits again, with status PendingAuthorization; approving it then runs it once with your own Azure permissions, which the agent doesn't keep.
-    It shows the agent command and asks before approving it; --yes skips the question. Then it waits up to 10 minutes for the agent command to run, and prints that command's status and output. The agent then goes on with the thread.
+    It shows the agent command and asks before approving it. --yes skips the question, except for a command waiting with status PendingAuthorization, which also needs --use-my-permissions.
+    Then it waits up to 10 minutes for the agent command to run, and prints that command's status and output. The agent then goes on with the thread. It exits with an error if the agent command ends without completing, such as when it fails or is cancelled. If the agent command waits with status PendingAuthorization again, it prints the status with a warning that says how to approve it.
     Needs a running agent and the SRE Agent Administrator role on it.
 
     :example: List the commands waiting for approval, then approve one
         az sre approval list -g myrg --agent-name myagent
         az sre approval approve -g myrg --agent-name myagent --thread-id <thread-id> --approval-id <approval-id>
+
+    :example: Approve a command waiting for authorization without the question; it runs with your permissions
+        az sre approval approve -g myrg --agent-name myagent --thread-id <thread-id> --approval-id <approval-id> --yes --use-my-permissions
     """
 
     _aaz_info = {
