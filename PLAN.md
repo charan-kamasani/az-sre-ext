@@ -51,6 +51,24 @@ hard part, creating a useful agent is.
 
 ## Implementation progress
 
+- Phase 1 live recheck (2026-12-03): after the rebase onto the PR #98
+  review changes, a disposable agent ran only what had changed since the
+  phase 1 live check, at 3069e4f. For a command waiting for authorization,
+  `approve --yes` alone failed without asking and named
+  `--use-my-permissions`, with no terminal and no `--yes` it failed naming
+  both flags, and `--yes --use-my-permissions` ran it with the approver's
+  permissions. `approve` exited 1 for a command that ended `Failed`, both
+  with the agent's identity and with the approver's permissions; `Cancelled`
+  after approving couldn't be produced, since cancelling the thread's run or
+  sending it a message didn't stop a command already running, so it's
+  covered offline only. With the agent's identity, a command that failed for
+  another reason also went `PendingAuthorization`. `incident list --top 2`
+  of three incidents warned with `--skip 2`, and that page listed the third.
+  A 404 was readable, `--agent-url` made no ARM request, and as Reader
+  `approve` got the 403 that names only Administrator. One read-only
+  command ran without asking for approval, so the `approval` help now says
+  the agent can ask before it runs a command, such as one that changes
+  resources.
 - Incident paging (2026-12-03): `incident list` is now paged as `thread list`
   is (see Paging at scale, below): it asks for one incident more than
   `--top`, and when that one comes back, leaves it out and warns that there

@@ -261,10 +261,10 @@ DATA_PLANE_GROUP_HELP = {
     ("sre", "approval"): {
         "short": "Approve or reject the commands an SRE Agent waits to run.",
         "lines": [
-            "In review mode, the agent asks before it runs a command, such as an Azure CLI, kubectl or psql "
-            "command. These commands call the agent's own API, so the agent must be running and you need an SRE "
-            f"Agent role on it. Listing takes any SRE Agent role; approving or rejecting takes {_ADMIN_ROLES}. "
-            + _AGENT_URL_HELP,
+            "In review mode, the agent can ask before it runs an Azure CLI, kubectl or psql command, such as one "
+            "that changes resources. These commands call the agent's own API, so the agent must be running and you "
+            "need an SRE Agent role on it. Listing takes any SRE Agent role; approving or rejecting takes "
+            f"{_ADMIN_ROLES}. " + _AGENT_URL_HELP,
         ],
     },
 }
@@ -335,10 +335,10 @@ DATA_PLANE_COMMAND_HELP = {
     ("sre", "approval", "approve"): {
         "short": "Approve an agent command and wait until it has run.",
         "lines": [
-            "In review mode, the agent waits for approval before it runs a command. A command waiting with status "
-            "Pending runs with the agent's own identity. If that identity lacks a permission the command needs, the "
-            "command waits again, with status PendingAuthorization; approving it then runs it once with your own "
-            "Azure permissions, which the agent doesn't keep.",
+            "In review mode, the agent can wait for approval before it runs a command, such as one that changes "
+            "resources. A command waiting with status Pending runs with the agent's own identity. If that identity "
+            "lacks a permission the command needs, the command waits again, with status PendingAuthorization; "
+            "approving it then runs it once with your own Azure permissions, which the agent doesn't keep.",
             "It shows the agent command and asks before approving it. --yes skips the question, except for a command "
             "waiting with status PendingAuthorization, which also needs --use-my-permissions.",
             f"Then it waits up to {_APPROVAL_WAIT_MINUTES} minutes for the agent command to run, and prints that "

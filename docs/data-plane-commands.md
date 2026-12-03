@@ -22,7 +22,7 @@ to add the rest.
 | The [Azure MCP Server](https://github.com/microsoft/mcp)'s SRE Agent tools (`tools/Azure.Mcp.Tools.SreAgent`) | Thread, approval and memory routes and bodies. |
 | [Agent permissions](https://learn.microsoft.com/azure/sre-agent/permissions) on Learn | The agent acts with its own identity, and asks for the user's permissions (on-behalf-of) when that identity lacks them. Only an SRE Agent Administrator can authorize that, and the agent doesn't keep the permissions. |
 | The built-in SRE Agent role definitions | Read from ARM with `az role definition list`. |
-| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` commands against seven more test agents, and the built `incident` and `approval` commands against another on 2026-12-02. |
+| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` commands against seven more test agents, and the built `incident` and `approval` commands against another on 2026-12-02, and their changes since then against one more on 2026-12-03. |
 
 The agent's API has no machine-readable description, so each route below was called on a running
 agent before it was planned. Details marked "to confirm live" haven't been seen on a running agent
@@ -451,7 +451,9 @@ REST:
   prints them.
 - Paged as `thread list` is: the CLI asks for one incident more than `--top`, and if it comes back,
   leaves it out and warns that there are more incidents, naming the `--skip` value that lists the
-  next ones. `--top 0` still asks for none. The two commands share this code.
+  next ones. `--top 0` still asks for none. The two commands share this code. On 2026-12-03, with
+  three incidents, `--top 2` listed two and warned with `--skip 2`, and that page listed the third
+  without a warning.
 - In the live check, three incident threads came back newest first; `--top 1`, `--skip 1`,
   `--title-contains "o'BRIEN"`, `--status NEW` (all three) and `--status resolved` (none) gave
   what the table says.
@@ -523,17 +525,19 @@ user message in the thread, `thread wait` returns that message as part of the re
 ## approval
 
 There are two kinds of pending item:
-- **Agent commands.** In review mode, each command the agent wants to run waits in the thread's
+- **Agent commands.** In review mode, a command the agent wants to run can wait in the thread's
   messages as an `azCliExecution`, `kubectlExecution` or `psqlExecution` object with
-  `status: Pending`. These are what users approve, and what the `approval` commands handle.
+  `status: Pending`. These are what users approve, and what the `approval` commands handle. In the
+  live checks, every command that changed resources waited, and one read-only command, `az group
+  wait`, ran without asking (seen once).
 - **Tool approvals.** A message can carry an `approval` object for a tool call, which can be
   approved once or for later calls too. None could be triggered in the live checks, so what creates
   them and how they're decided is still to confirm live. The CLI doesn't handle them yet: `approval
   list` warns about a thread that waits for an approval with no agent command waiting, and points
   to the portal.
 
-Approving runs the command with the agent's own identity. Only if that identity is denied does the
-command wait for authorization (`PendingAuthorization`); approving it again then runs it once with
+Approving runs the command with the agent's own identity. If that identity is denied, the command
+waits for authorization (`PendingAuthorization`); approving it again then runs it once with
 the caller's permissions, on behalf of the caller. [Agent permissions](https://learn.microsoft.com/azure/sre-agent/permissions)
 says only an SRE Agent Administrator can authorize that, and the agent doesn't keep the
 permissions. Only Administrator has `threads/approve/action`, so only Administrator can approve or
@@ -564,8 +568,8 @@ REST:
   `[]` while an agent command was pending, so the CLI doesn't call it yet.
 - `GET /api/v1/{executionType}/{threadId}/{executionId}/status` returns `{id, command,
   description, status, requiredScopes, ...}`. Its status moves from `Pending` to `Running`,
-  sometimes `PendingAuthorization`, then `Completed` or `Cancelled`. `approve` and `reject` print
-  it.
+  sometimes `PendingAuthorization`, then `Completed`, `Failed` or `Cancelled`. `approve` and
+  `reject` print it.
 
 ### az sre approval approve and reject (built)
 
@@ -601,6 +605,12 @@ REST for agent commands (confirmed):
     and the item lists its `requiredScopes`. `approve` prints that status with a warning that
     gives the command to approve it again, and exits 0, as `thread wait` does when the thread waits
     on the user.
+  - A command that fails for another reason went `PendingAuthorization` too when the agent's
+    identity ran it: a tag update on a storage account that doesn't exist, in a group where that
+    identity has Tag Contributor. Run with the caller's permissions, it then ended `Failed` with
+    ResourceNotFound, and the service added "Access was still denied after running with your
+    delegated (on-behalf-of) credentials, so re-granting will not help" to its `error`, which
+    `approve` prints as the service wrote it.
   - Approving a `PendingAuthorization` command asks first with the scope it runs under, and sends
     `run` again with the header `x-sreagent-obo-scope: <scope>`, so the command runs with the
     caller's permissions. The scope comes from `GET /api/v1/agentIdentity/oboScope`, or from
@@ -614,8 +624,12 @@ REST for agent commands (confirmed):
     CLI waits up to 10 minutes for it. The command was then `Completed`, with `executedBy` naming
     the caller. Whether a command can ask for another scope after that is to confirm live.
   - If the command ends with a status other than `Completed` or `PendingAuthorization`, such as
-    `Cancelled` or `Failed` (to confirm live), it didn't complete, so `approve` exits with an
-    error that gives the status and the command's `error`.
+    `Failed` or `Cancelled`, it didn't complete, so `approve` exits with an error that gives the
+    status and the command's `error`. `Failed` was seen live, both for a command run with the
+    agent's identity and for one run with the caller's permissions. `Cancelled` after approving is
+    covered by offline tests only: cancelling the thread's run
+    (`POST /api/v1/threads/{threadId}/cancel`) or sending the thread a message didn't stop a
+    command that was already running, which went on to `Completed`.
 - The decision may have taken effect when its call gets no answer, gets a gateway error (502, 503 or
   504) instead, or is interrupted, so the CLI then says so and which command shows the command's
   status. A gateway may give up on the long call that runs a command with the caller's permissions
@@ -806,10 +820,10 @@ the earlier commands at tag `data-plane-thread-incident`.
    run ends, whether nested filters match, whether deleting a thread deletes its scheduled tasks,
    and what hook `disable` turns off. The next disposable agent can check them.
 4. **Approval details marked "to confirm live" above:** whether a thread can wait on several
-   agent commands at once, how a failed command ends, `kubectlExecution` and `psqlExecution`
-   commands (only `azCliExecution` was seen), an agent whose `oboScope` isn't null, and
-   whether a command can ask
-   for another scope after it ran with the caller's permissions.
+   agent commands at once, `kubectlExecution` and `psqlExecution` commands (only `azCliExecution`
+   was seen), an agent whose `oboScope` isn't null, and whether a command can ask for another
+   scope after it ran with the caller's permissions. A command that ends `Cancelled` after it was
+   approved is covered offline only.
 
 ## How the commands are built
 
