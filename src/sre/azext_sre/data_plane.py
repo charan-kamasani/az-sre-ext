@@ -902,7 +902,7 @@ class _ThreadApprovals(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadLi
 class ApprovalList(ThreadListNeedsAttention):
     __doc__ = f"""List the agent commands waiting for approval.
 
-    In review mode, the agent waits for approval before it runs a command, such as an Azure CLI, kubectl or psql command. This lists the commands waiting across the agent, or in one thread with --thread-id. 'az sre approval approve' and 'reject' take a command's threadId and id.
+    In review mode, the agent can wait for approval before it runs an Azure CLI, kubectl or psql command, such as one that changes resources. This lists the commands waiting across the agent, or in one thread with --thread-id. 'az sre approval approve' and 'reject' take a command's threadId and id.
     A command with status PendingAuthorization was approved, but the agent's own identity lacks a permission the command needs; approving it again runs it with yours. A thread waiting for an approval of another kind is named in a warning; approve or reject that one in the SRE Agent portal.
     {READ_ROLE_HELP}
 
