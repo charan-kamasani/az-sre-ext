@@ -5,9 +5,11 @@ using Http;
 using OpenAPI;
 
 // PROVISIONAL: the service publishes no contract for this API yet. Routes and bodies come from the public API
-// reference (https://sre.azure.com/docs/reference/api-reference) and the Azure MCP Server (microsoft/mcp,
-// tools/Azure.Mcp.Tools.SreAgent). Paging, ordering, fields, status codes and error bodies were checked against a
-// running agent on 2026-11-30.
+// reference (https://sre.azure.com/docs/reference/api-reference), the Azure MCP Server (microsoft/mcp,
+// tools/Azure.Mcp.Tools.SreAgent) and calls to a running agent; the routes to cancel, rename and delete a thread,
+// create an incident, search memory, run scheduled tasks and test connectors aren't in either. Paging, ordering,
+// fields, status codes and error bodies were checked against running agents on 2026-11-30, and for those routes
+// again on 2026-12-02.
 // aaz-dev accepts only the {"error": {"code", "message"}} error shape, so every operation declares that one.
 // The @info version is a local snapshot label, not a wire api-version. It names the Swagger's version folder, and
 // DATA_PLANE_VERSION in scripts/generate_sre_extension.py must match it.
@@ -67,6 +69,32 @@ model SendMessageRequest {
   /** The message. */
   @minLength(1)
   text: string;
+
+  /** Name of the subagent that answers this message. Later messages without it go to the main agent. The service ignores an unknown name and uses the main agent. */
+  @minLength(1)
+  agent?: string;
+}
+
+model RenameThreadRequest {
+  /** The new title, up to 500 characters. */
+  @minLength(1)
+  @maxLength(500)
+  title: string;
+}
+
+/** An incident to open as a thread. */
+model CreateIncidentRequest {
+  /** The incident's title. */
+  @minLength(1)
+  title: string;
+
+  /** What's wrong, for the agent to investigate. */
+  @minLength(1)
+  description: string;
+
+  /** The incident's ID, such as its number on an incident platform. The thread keeps it as status.incidentStatus.incidentId, which the thread list's incidentId filter matches, and its title starts with "#<id>: ". An ID another incident has isn't refused; the new incident gets its own thread. */
+  @minLength(1)
+  incidentId?: string;
 }
 
 /** A conversation with the agent, including incident investigations. The service fills in the author. */
@@ -214,6 +242,107 @@ model OboScope {
   ...Record<unknown>;
 }
 
+/** Documents in the agent's memory that match a search. */
+model MemorySearchResults {
+  /** The matching text, most relevant first. Each match is a piece of a document of up to about 4,000 characters; a small text file's match is the file's whole stored JSON document. */
+  results?: string[];
+
+  ...Record<unknown>;
+}
+
+/** Whether the agent's memory and its kinds of retrieval are turned on. */
+model MemoryStatus {
+  enabled?: boolean;
+  documentRetrievalEnabled?: boolean;
+  trajectoryRetrievalEnabled?: boolean;
+  userMemoryRetrievalEnabled?: boolean;
+  message?: string;
+  ...Record<unknown>;
+}
+
+/** The indexer that adds documents to the agent's memory. */
+model IndexerStatus {
+  /** The indexer's health. It reads Running even when no indexing is in progress. */
+  status?: string;
+
+  /** The last indexing run: its status, start and end times, and the documents it processed and failed. */
+  lastExecution?: Record<unknown>;
+
+  ...Record<unknown>;
+}
+
+/** A scheduled task, as the agent's API lists it. */
+model ScheduledTask {
+  @format("uuid") id?: string;
+
+  // A task created through Azure Resource Manager has its resource's name here, so the CLI finds a task's ID by that
+  // name.
+  name?: string;
+
+  /** For example Active or Paused. */
+  status?: string;
+
+  cronExpression?: string;
+  ...Record<unknown>;
+}
+
+/** A run of a scheduled task. */
+model TaskExecution {
+  executionTime?: utcDateTime;
+
+  /** The thread the agent works in. */
+  threadId?: string;
+
+  success?: boolean;
+
+  /** False while the agent works on the run. */
+  completed?: boolean;
+
+  ...Record<unknown>;
+}
+
+model TaskExecutionStarted {
+  message?: string;
+  execution?: TaskExecution;
+  ...Record<unknown>;
+}
+
+/** A connector's definition. */
+model ConnectorDefinition {
+  name?: string;
+  type?: string;
+  tags?: Record<string>;
+  properties?: Record<unknown>;
+  ...Record<unknown>;
+}
+
+/** The result of a connection test. */
+model ConnectionTestResult {
+  connectorName?: string;
+  success?: boolean;
+
+  /** The tools the connector offers. */
+  tools?: unknown[];
+
+  /** When the test fails, why. For an MCP connector, it's the log of the connection, many lines long. */
+  errorMessage?: string;
+
+  ...Record<unknown>;
+}
+
+/** The agent's connection to a connector. */
+model ConnectorStatus {
+  name?: string;
+  type?: string;
+  healthy?: boolean;
+  message?: string;
+
+  /** For example Connecting or Connected. */
+  status?: string;
+
+  ...Record<unknown>;
+}
+
 @route("/api/v1/threads")
 interface Threads {
   /**
@@ -295,6 +424,58 @@ interface Threads {
     /** The thread's ID, a GUID. */
     @path @format("uuid") threadId: string,
   ): Thread | ErrorResponse;
+
+  /**
+   * Delete a thread, and the scheduled tasks whose threadId is that thread. A missing thread returns 404.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/{threadId}")
+  @delete
+  delete(
+    /** The thread's ID, a GUID. */
+    @path @format("uuid") threadId: string,
+  ): NoContentResponse | ErrorResponse;
+
+  /**
+   * Stop the agent's current run on a thread. The service discards the reply being written, and the thread's state becomes Idle. A thread the agent isn't working on also gets 202.
+   * @returns "Cancellation in progress".
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/{threadId}/cancel")
+  @post
+  cancel(
+    /** The thread's ID, a GUID. */
+    @path @format("uuid") threadId: string,
+  ): {
+    @statusCode statusCode: 202;
+    @body body: string;
+  } | ErrorResponse;
+
+  /**
+   * Change a thread's title. A missing thread returns 204 and nothing changes.
+   * @returns The renamed thread.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/{threadId}/title")
+  @post
+  rename(
+    /** The thread's ID, a GUID. */
+    @path @format("uuid") threadId: string,
+
+    @body body: RenameThreadRequest,
+  ): Thread | NoContentResponse | ErrorResponse;
+
+  /**
+   * Open an incident as a thread with source Incident. It opens with the agent's message giving the title, the description and any incident ID, and the agent starts on it. A missing title or description returns 400 with problem details. The Location header holds an internal address; use the body's id.
+   * @returns The new thread.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/incidents")
+  @post
+  createIncident(@body body: CreateIncidentRequest): {
+    @statusCode statusCode: 201;
+    @body body: Thread;
+  } | ErrorResponse;
 }
 
 @route("/api/v1/threads/{threadId}/messages")
@@ -405,4 +586,115 @@ interface Subagents {
     /** The subagent's name. */
     @path subagentName: string,
   ): Subagent | ErrorResponse;
+}
+
+@route("/api/v1/agentmemory")
+interface AgentMemory {
+  /**
+   * Search the documents in the agent's memory. The service returns its own number of results; k doesn't limit them, and q returns 400.
+   * @returns The matching text, most relevant first.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/documents")
+  @get
+  search(
+    /** What to search for. */
+    @query @minLength(1) query: string,
+  ): MemorySearchResults | ErrorResponse;
+
+  /**
+   * Get whether the agent's memory is turned on.
+   * @returns The memory's settings.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/status")
+  @get
+  getStatus(): MemoryStatus | ErrorResponse;
+
+  /**
+   * Get the status of the indexer that adds documents to the agent's memory.
+   * @returns The indexer's status and its last run.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/indexer-status")
+  @get
+  getIndexerStatus(): IndexerStatus | ErrorResponse;
+}
+
+@route("/api/v1/scheduledtasks")
+interface ScheduledTasks {
+  /**
+   * List the agent's scheduled tasks, with their IDs. The list isn't wrapped in an object.
+   * @returns The scheduled tasks.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @get
+  list(): ScheduledTask[] | ErrorResponse;
+
+  /**
+   * Run a scheduled task now, even if it's paused. A missing task returns 404.
+   * @returns The run, which has started.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/{taskId}/execute")
+  @post
+  execute(
+    /** The task's ID, a GUID. */
+    @path @format("uuid") taskId: string,
+  ): TaskExecutionStarted | ErrorResponse;
+
+  /**
+   * List a scheduled task's runs. The list isn't wrapped in an object, and an unknown task ID returns an empty list.
+   * @returns The runs.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/{taskId}/executions")
+  @get
+  listExecutions(
+    /** The task's ID, a GUID. */
+    @path @format("uuid") taskId: string,
+  ): TaskExecution[] | ErrorResponse;
+}
+
+@route("/api/v2/extendedAgent/connectors/{connectorName}")
+interface Connectors {
+  /**
+   * Get a connector's definition. An unknown name returns 404.
+   * @returns The connector.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @get
+  get(
+    /** The connector's name. */
+    @path connectorName: string,
+  ): ConnectorDefinition | ErrorResponse;
+
+  /**
+   * Test whether the agent can connect with a connector's definition. Where the definition has no value, the service uses the connector's saved one. Some connector types can't be tested, and get 400.
+   * @returns The test's result.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/testconnection")
+  @post
+  testConnection(
+    /** The connector's name. */
+    @path connectorName: string,
+
+    // An open-ended object rather than ConnectorDefinition: aaz-dev would make each of its fields an option, and
+    // the CLI sends the definition the agent returns, whatever its fields.
+    /** The definition to test, as getting the connector returns it. */
+    @body body: Record<unknown>,
+  ): ConnectionTestResult | ErrorResponse;
+
+  /**
+   * Get the agent's connection to a connector. Knowledge sources and unknown names return 404.
+   * @returns The connection's status.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/status")
+  @get
+  getStatus(
+    /** The connector's name. */
+    @path connectorName: string,
+  ): ConnectorStatus | ErrorResponse;
 }

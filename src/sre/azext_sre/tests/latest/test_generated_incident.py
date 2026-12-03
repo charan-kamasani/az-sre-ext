@@ -8,6 +8,7 @@ from .test_generated_thread import NOT_FOUND, THREAD, THREADS, AgentApiTestCase,
 OTHER_THREAD = "22222222-3333-4444-5555-666666666666"
 ALERT = "33333333-4444-5555-6666-777777777777"
 COUNTS = f"{THREADS}/threadsCountByStatus"
+INCIDENTS = f"{THREADS}/incidents"
 
 
 def _incident(thread_id, incident_id, status=""):
@@ -106,6 +107,32 @@ class IncidentCommandTests(AgentApiTestCase):
         self.assertEqual(code, 3)
         self.assertIn("Incident 'INC0012345' wasn't found on the agent.", errors)
         self.assertEqual([call[:2] for call in self._calls()], [("GET", THREADS)])
+
+    def test_create_sends_the_title_and_description(self):
+        # Without an incident ID, the service keeps the title and gives the thread no status.
+        created = {"id": THREAD, "title": "Checkout latency", "source": "Incident", "status": None}
+        self._route("POST", INCIDENTS, (201, created))
+        self.assertEqual(self._invoke("create", "--title", "Checkout latency", "--description",
+                                      "p95 latency of checkout-api doubled", group="incident"), created)
+        self.assertEqual([call[:2] for call in self._calls()], [("POST", INCIDENTS)])
+        self.assertEqual(json.loads(self.requests[-1].body),
+                         {"title": "Checkout latency", "description": "p95 latency of checkout-api doubled"})
+
+    def test_create_sends_the_incident_id(self):
+        # The service keeps it as status.incidentStatus.incidentId, which 'incident show' filters on.
+        self._route("POST", INCIDENTS, (201, _incident(THREAD, "INC0012345")))
+        self._invoke("create", "--title", "Disk full", "--description", "web-1", "--incident-id", "INC0012345",
+                     group="incident")
+        self.assertEqual(json.loads(self.requests[-1].body),
+                         {"title": "Disk full", "description": "web-1", "incidentId": "INC0012345"})
+
+    def test_create_names_the_roles_that_can_open_an_incident(self):
+        self._route("POST", INCIDENTS, (403, None))
+        code, _, errors = self._run("create", "--title", "Disk full", "--description", "web-1", group="incident")
+        self.assertNotEqual(code, 0)
+        self.assertIn("SRE Agent Standard User or SRE Agent Administrator", errors)
+        self.assertNotIn("SRE Agent Reader", errors)
+        self.assertIn("--role user", errors)
 
 
 if __name__ == "__main__":

@@ -198,6 +198,165 @@
         }
       }
     },
+    "/api/v1/agentmemory/documents": {
+      "get": {
+        "operationId": "AgentMemory_Search",
+        "description": "Search the documents in the agent's memory. The service returns its own number of results; k doesn't limit them, and q returns 400.",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "description": "What to search for.",
+            "required": true,
+            "type": "string",
+            "minLength": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The matching text, most relevant first.",
+            "schema": {
+              "$ref": "#/definitions/MemorySearchResults"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agentmemory/indexer-status": {
+      "get": {
+        "operationId": "AgentMemory_GetIndexerStatus",
+        "description": "Get the status of the indexer that adds documents to the agent's memory.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The indexer's status and its last run.",
+            "schema": {
+              "$ref": "#/definitions/IndexerStatus"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agentmemory/status": {
+      "get": {
+        "operationId": "AgentMemory_GetStatus",
+        "description": "Get whether the agent's memory is turned on.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The memory's settings.",
+            "schema": {
+              "$ref": "#/definitions/MemoryStatus"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scheduledtasks": {
+      "get": {
+        "operationId": "ScheduledTasks_List",
+        "description": "List the agent's scheduled tasks, with their IDs. The list isn't wrapped in an object.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The scheduled tasks.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/ScheduledTask"
+              }
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scheduledtasks/{taskId}/execute": {
+      "post": {
+        "operationId": "ScheduledTasks_Execute",
+        "description": "Run a scheduled task now, even if it's paused. A missing task returns 404.",
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "description": "The task's ID, a GUID.",
+            "required": true,
+            "type": "string",
+            "format": "uuid"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The run, which has started.",
+            "schema": {
+              "$ref": "#/definitions/TaskExecutionStarted"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scheduledtasks/{taskId}/executions": {
+      "get": {
+        "operationId": "ScheduledTasks_ListExecutions",
+        "description": "List a scheduled task's runs. The list isn't wrapped in an object, and an unknown task ID returns an empty list.",
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "description": "The task's ID, a GUID.",
+            "required": true,
+            "type": "string",
+            "format": "uuid"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The runs.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/TaskExecution"
+              }
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
     "/api/v1/threads": {
       "get": {
         "operationId": "Threads_List",
@@ -314,6 +473,65 @@
             }
           }
         }
+      },
+      "delete": {
+        "operationId": "Threads_Delete",
+        "description": "Delete a thread, and the scheduled tasks whose threadId is that thread. A missing thread returns 404.",
+        "parameters": [
+          {
+            "name": "threadId",
+            "in": "path",
+            "description": "The thread's ID, a GUID.",
+            "required": true,
+            "type": "string",
+            "format": "uuid"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "There is no content to send for this request, but the headers may be useful."
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/threads/{threadId}/cancel": {
+      "post": {
+        "operationId": "Threads_Cancel",
+        "description": "Stop the agent's current run on a thread. The service discards the reply being written, and the thread's state becomes Idle. A thread the agent isn't working on also gets 202.",
+        "produces": [
+          "text/plain",
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "threadId",
+            "in": "path",
+            "description": "The thread's ID, a GUID.",
+            "required": true,
+            "type": "string",
+            "format": "uuid"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "\"Cancellation in progress\".",
+            "schema": {
+              "type": "string"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
       }
     },
     "/api/v1/threads/{threadId}/messages": {
@@ -405,6 +623,47 @@
         }
       }
     },
+    "/api/v1/threads/{threadId}/title": {
+      "post": {
+        "operationId": "Threads_Rename",
+        "description": "Change a thread's title. A missing thread returns 204 and nothing changes.",
+        "parameters": [
+          {
+            "name": "threadId",
+            "in": "path",
+            "description": "The thread's ID, a GUID.",
+            "required": true,
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/RenameThreadRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The renamed thread.",
+            "schema": {
+              "$ref": "#/definitions/Thread"
+            }
+          },
+          "204": {
+            "description": "There is no content to send for this request, but the headers may be useful."
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
     "/api/v1/threads/byAlertId/{alertId}": {
       "get": {
         "operationId": "Threads_GetByAlertId",
@@ -422,6 +681,36 @@
         "responses": {
           "200": {
             "description": "The thread.",
+            "schema": {
+              "$ref": "#/definitions/Thread"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/threads/incidents": {
+      "post": {
+        "operationId": "Threads_CreateIncident",
+        "description": "Open an incident as a thread with source Incident. It opens with the agent's message giving the title, the description and any incident ID, and the agent starts on it. A missing title or description returns 400 with problem details. The Location header holds an internal address; use the body's id.",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CreateIncidentRequest"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The new thread.",
             "schema": {
               "$ref": "#/definitions/Thread"
             }
@@ -516,6 +805,103 @@
           }
         }
       }
+    },
+    "/api/v2/extendedAgent/connectors/{connectorName}": {
+      "get": {
+        "operationId": "Connectors_Get",
+        "description": "Get a connector's definition. An unknown name returns 404.",
+        "parameters": [
+          {
+            "name": "connectorName",
+            "in": "path",
+            "description": "The connector's name.",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The connector.",
+            "schema": {
+              "$ref": "#/definitions/ConnectorDefinition"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/extendedAgent/connectors/{connectorName}/status": {
+      "get": {
+        "operationId": "Connectors_GetStatus",
+        "description": "Get the agent's connection to a connector. Knowledge sources and unknown names return 404.",
+        "parameters": [
+          {
+            "name": "connectorName",
+            "in": "path",
+            "description": "The connector's name.",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The connection's status.",
+            "schema": {
+              "$ref": "#/definitions/ConnectorStatus"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/extendedAgent/connectors/{connectorName}/testconnection": {
+      "post": {
+        "operationId": "Connectors_TestConnection",
+        "description": "Test whether the agent can connect with a connector's definition. Where the definition has no value, the service uses the connector's saved one. Some connector types can't be tested, and get 400.",
+        "parameters": [
+          {
+            "name": "connectorName",
+            "in": "path",
+            "description": "The connector's name.",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "description": "The definition to test, as getting the connector returns it.",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The test's result.",
+            "schema": {
+              "$ref": "#/definitions/ConnectionTestResult"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
     }
   },
   "definitions": {
@@ -564,6 +950,99 @@
           }
         }
       }
+    },
+    "ConnectionTestResult": {
+      "type": "object",
+      "description": "The result of a connection test.",
+      "properties": {
+        "connectorName": {
+          "type": "string"
+        },
+        "success": {
+          "type": "boolean"
+        },
+        "tools": {
+          "type": "array",
+          "description": "The tools the connector offers.",
+          "items": {}
+        },
+        "errorMessage": {
+          "type": "string",
+          "description": "When the test fails, why. For an MCP connector, it's the log of the connection, many lines long."
+        }
+      },
+      "additionalProperties": {}
+    },
+    "ConnectorDefinition": {
+      "type": "object",
+      "description": "A connector's definition.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "tags": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": {}
+        }
+      },
+      "additionalProperties": {}
+    },
+    "ConnectorStatus": {
+      "type": "object",
+      "description": "The agent's connection to a connector.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "healthy": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "description": "For example Connecting or Connected."
+        }
+      },
+      "additionalProperties": {}
+    },
+    "CreateIncidentRequest": {
+      "type": "object",
+      "description": "An incident to open as a thread.",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "The incident's title.",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "description": "What's wrong, for the agent to investigate.",
+          "minLength": 1
+        },
+        "incidentId": {
+          "type": "string",
+          "description": "The incident's ID, such as its number on an incident platform. The thread keeps it as status.incidentStatus.incidentId, which the thread list's incidentId filter matches, and its title starts with \"#<id>: \". An ID another incident has isn't refused; the new incident gets its own thread.",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "title",
+        "description"
+      ]
     },
     "CreateThreadRequest": {
       "type": "object",
@@ -694,6 +1173,58 @@
       },
       "additionalProperties": {}
     },
+    "IndexerStatus": {
+      "type": "object",
+      "description": "The indexer that adds documents to the agent's memory.",
+      "properties": {
+        "status": {
+          "type": "string",
+          "description": "The indexer's health. It reads Running even when no indexing is in progress."
+        },
+        "lastExecution": {
+          "type": "object",
+          "description": "The last indexing run: its status, start and end times, and the documents it processed and failed.",
+          "additionalProperties": {}
+        }
+      },
+      "additionalProperties": {}
+    },
+    "MemorySearchResults": {
+      "type": "object",
+      "description": "Documents in the agent's memory that match a search.",
+      "properties": {
+        "results": {
+          "type": "array",
+          "description": "The matching text, most relevant first. Each match is a piece of a document of up to about 4,000 characters; a small text file's match is the file's whole stored JSON document.",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": {}
+    },
+    "MemoryStatus": {
+      "type": "object",
+      "description": "Whether the agent's memory and its kinds of retrieval are turned on.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "documentRetrievalEnabled": {
+          "type": "boolean"
+        },
+        "trajectoryRetrievalEnabled": {
+          "type": "boolean"
+        },
+        "userMemoryRetrievalEnabled": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": {}
+    },
     "Message": {
       "type": "object",
       "description": "A message in a thread. Besides text, a message has one field per kind of content, such as approval, azCliExecution, kubectlExecution, psqlExecution, mcpToolExecution, hookExecution and userQuestion (a question the agent asked, with its options and status).",
@@ -746,12 +1277,52 @@
       },
       "additionalProperties": {}
     },
+    "RenameThreadRequest": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "The new title, up to 500 characters.",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      },
+      "required": [
+        "title"
+      ]
+    },
+    "ScheduledTask": {
+      "type": "object",
+      "description": "A scheduled task, as the agent's API lists it.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "description": "For example Active or Paused."
+        },
+        "cronExpression": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": {}
+    },
     "SendMessageRequest": {
       "type": "object",
       "properties": {
         "text": {
           "type": "string",
           "description": "The message.",
+          "minLength": 1
+        },
+        "agent": {
+          "type": "string",
+          "description": "Name of the subagent that answers this message. Later messages without it go to the main agent. The service ignores an unknown name and uses the main agent.",
           "minLength": 1
         }
       },
@@ -803,6 +1374,40 @@
         "properties": {
           "type": "object",
           "additionalProperties": {}
+        }
+      },
+      "additionalProperties": {}
+    },
+    "TaskExecution": {
+      "type": "object",
+      "description": "A run of a scheduled task.",
+      "properties": {
+        "executionTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "threadId": {
+          "type": "string",
+          "description": "The thread the agent works in."
+        },
+        "success": {
+          "type": "boolean"
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "False while the agent works on the run."
+        }
+      },
+      "additionalProperties": {}
+    },
+    "TaskExecutionStarted": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "execution": {
+          "$ref": "#/definitions/TaskExecution"
         }
       },
       "additionalProperties": {}

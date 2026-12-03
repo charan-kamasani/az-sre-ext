@@ -4,8 +4,10 @@
 (`Microsoft.App/agents`) resources. It manages agents, identities, access,
 repositories, data connectors, tools, skills, scheduled tasks, and incident
 response plans under `az sre`. In preview, `az sre thread` also chats with a
-running agent through the agent's own API, and `az sre incident` and
-`az sre approval` read its incidents and decide on the commands it waits to run.
+running agent through the agent's own API, `az sre incident` opens and reads
+its incidents, and `az sre approval` decides on the commands it waits to run.
+A few `knowledge`, `automation scheduled-task` and `connector` commands also
+use that API, for example to search the agent's memory or test a connector.
 
 > [!NOTE]
 > This project is in preview. The command surface is not stable. Use it in
