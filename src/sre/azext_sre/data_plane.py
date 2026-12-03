@@ -67,6 +67,7 @@ from .aaz.latest.sre.connector import ShowDefinition as _GeneratedConnectorShowD
 from .aaz.latest.sre.connector import ShowStatus as _GeneratedConnectorShowStatus
 from .aaz.latest.sre.connector import Test as _GeneratedConnectorTest
 from .aaz.latest.sre.incident import Count as _GeneratedIncidentCount
+from .aaz.latest.sre.incident import Create as _GeneratedIncidentCreate
 from .aaz.latest.sre.incident import ShowByAlertId as _GeneratedIncidentShowByAlertId
 from .aaz.latest.sre.knowledge import Search as _GeneratedKnowledgeSearch
 from .aaz.latest.sre.knowledge import ShowIndexerStatus as _GeneratedKnowledgeShowIndexerStatus
@@ -884,6 +885,11 @@ class IncidentList(_PagedList, _IncidentFilters, _AgentDataPlaneCommand, _Genera
 
 class IncidentCount(_IncidentFilters, _AgentDataPlaneCommand, _GeneratedIncidentCount):
     pass
+
+
+class IncidentCreate(_AgentDataPlaneCommand, _GeneratedIncidentCreate):
+
+    ROLES = WRITE_ROLES
 
 
 class _IncidentShowByAlertId(_AgentDataPlaneCommand, _GeneratedIncidentShowByAlertId):

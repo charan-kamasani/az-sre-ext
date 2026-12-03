@@ -134,6 +134,7 @@ DATA_PLANE_COMMANDS = {
     ("/api/v1/threads/{}/messages", "post"): ("sre", "thread", "send"),
     ("/api/v1/threads/threadscountbystatus", "get"): ("sre", "incident", "count"),
     ("/api/v1/threads/byalertid/{}", "get"): ("sre", "incident", "show-by-alert-id"),
+    ("/api/v1/threads/incidents", "post"): ("sre", "incident", "create"),
     ("/api/v1/{}/{}/{}/status", "get"): ("sre", "approval", "show-command"),
     ("/api/v1/{}/{}/{}/action", "post"): ("sre", "approval", "approve"),
     ("/api/v1/agentidentity/oboscope", "get"): ("sre", "approval", "show-obo-scope"),
@@ -244,6 +245,14 @@ DATA_PLANE_ARGS = {
         "group": "",
         "help": {"short": f"The new title, up to 500 characters. {_TEXT.TEXT_VALUES_NOTE}"},
     },
+    (("sre", "incident", "create"), "$body.title"): {
+        "group": "",
+        "help": {"short": f"The incident's title. {_TEXT.TEXT_VALUES_NOTE}"},
+    },
+    (("sre", "incident", "create"), "$body.description"): {
+        "group": "",
+        "help": {"short": f"What's wrong, for the agent to investigate. {_TEXT.TEXT_VALUES_NOTE}"},
+    },
     # The service's own default page size isn't known, so the CLI sends 25.
     (("sre", "thread", "list"), "$Query.top"): {
         "default": {"value": 25},
@@ -298,11 +307,12 @@ DATA_PLANE_GROUP_HELP = {
         ],
     },
     ("sre", "incident"): {
-        "short": "Read the incidents an SRE Agent handles.",
+        "short": "Open and read the incidents an SRE Agent handles.",
         "lines": [
-            "An incident is a thread the agent opened for an incident, with source Incident; 'az sre thread' "
-            "commands read and continue it like any thread. These commands call the agent's own API, so the agent "
-            "must be running and you need an SRE Agent role on it; any role can read incidents. " + _AGENT_URL_HELP,
+            "An incident is a thread with source Incident, which the agent opens for an incident from its incident "
+            "platform and 'az sre incident create' opens; 'az sre thread' commands read and continue it like any "
+            "thread. These commands call the agent's own API, so the agent must be running and you need an SRE Agent "
+            f"role on it; any role can read incidents, and opening one takes {_WRITE_ROLES}. " + _AGENT_URL_HELP,
         ],
     },
     ("sre", "approval"): {
@@ -486,6 +496,17 @@ DATA_PLANE_COMMAND_HELP = {
     },
     ("sre", "incident", "show-by-alert-id"): {
         "short": "Show the thread for an Azure Monitor alert. Called by 'sre incident show'.",
+    },
+    ("sre", "incident", "create"): {
+        "short": "Open an incident for the agent to investigate.",
+        "lines": [
+            "Opens a thread with source Incident, which the agent starts on right away, and prints the thread. Its "
+            "first message is the agent's, with the title and description. 'az sre thread wait' waits for the "
+            "agent's reply, and 'az sre thread send' tells it more.",
+            "The incident has no ID on an incident platform, so 'az sre incident show' doesn't find it; 'az sre "
+            "incident list' lists it.",
+            _WRITE_ROLE_HELP,
+        ],
     },
     ("sre", "approval", "show-command"): {
         "short": "Show an agent command's status. Called by 'sre approval approve' and 'reject'.",
@@ -689,6 +710,17 @@ DATA_PLANE_EXAMPLES = {
         },
     ],
     ("sre", "incident", "show-by-alert-id"): [],
+    ("sre", "incident", "create"): [
+        {
+            "name": "Open an incident, then wait for the agent's reply in the thread it prints",
+            "commands": [
+                "sre incident create -g myrg --agent-name myagent --title \"Checkout latency\" "
+                "--description \"p95 latency of the checkout API doubled after the 14:00 deployment.\" "
+                "--query id -o tsv",
+                "sre thread wait -g myrg --agent-name myagent --thread-id <thread-id>",
+            ],
+        },
+    ],
     ("sre", "approval", "show-command"): [],
     ("sre", "approval", "approve"): [
         {

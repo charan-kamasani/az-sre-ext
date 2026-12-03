@@ -8,7 +8,7 @@ what we picked. Written in response to Paul's shape-review feedback (points
 alternatives/tradeoffs rather than just the final answer.
 
 See [docs/cli-reference.md](cli-reference.md) for the generated, exhaustive
-listing of the resulting shape (27 groups, 106 commands).
+listing of the resulting shape (27 groups, 107 commands).
 
 ## Decision 1: Is `agent` a useful top-level group for everything?
 

@@ -7,8 +7,9 @@ using OpenAPI;
 // PROVISIONAL: the service publishes no contract for this API yet. Routes and bodies come from the public API
 // reference (https://sre.azure.com/docs/reference/api-reference), the Azure MCP Server (microsoft/mcp,
 // tools/Azure.Mcp.Tools.SreAgent) and calls to a running agent; the routes to cancel, rename and delete a thread,
-// search memory, run scheduled tasks and test connectors aren't in either. Paging, ordering, fields, status codes and
-// error bodies were checked against running agents on 2026-11-30, and for those routes again on 2026-12-02.
+// create an incident, search memory, run scheduled tasks and test connectors aren't in either. Paging, ordering,
+// fields, status codes and error bodies were checked against running agents on 2026-11-30, and for those routes
+// again on 2026-12-02.
 // aaz-dev accepts only the {"error": {"code", "message"}} error shape, so every operation declares that one.
 // The @info version is a local snapshot label, not a wire api-version. It names the Swagger's version folder, and
 // DATA_PLANE_VERSION in scripts/generate_sre_extension.py must match it.
@@ -79,6 +80,18 @@ model RenameThreadRequest {
   @minLength(1)
   @maxLength(500)
   title: string;
+}
+
+// The service also takes an incidentId, which it keeps as the thread's status.incidentStatus.incidentId.
+/** An incident to open as a thread. */
+model CreateIncidentRequest {
+  /** The incident's title. */
+  @minLength(1)
+  title: string;
+
+  /** What's wrong, for the agent to investigate. */
+  @minLength(1)
+  description: string;
 }
 
 /** A conversation with the agent, including incident investigations. The service fills in the author. */
@@ -448,6 +461,18 @@ interface Threads {
 
     @body body: RenameThreadRequest,
   ): Thread | NoContentResponse | ErrorResponse;
+
+  /**
+   * Open an incident as a thread with source Incident. It opens with the agent's message giving the title and description, and the agent starts on it. A missing title or description returns 400 with problem details. The Location header holds an internal address; use the body's id.
+   * @returns The new thread.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/incidents")
+  @post
+  createIncident(@body body: CreateIncidentRequest): {
+    @statusCode statusCode: 201;
+    @body body: Thread;
+  } | ErrorResponse;
 }
 
 @route("/api/v1/threads/{threadId}/messages")
