@@ -18,13 +18,17 @@ from azure.cli.core.aaz import *
 class Create(AAZCommand):
     """Open an incident for the agent to investigate.
 
-    Opens a thread with source Incident, which the agent starts on right away, and prints the thread. Its first message is the agent's, with the title and description. 'az sre thread wait' waits for the agent's reply, and 'az sre thread send' tells it more.
-    The incident has no ID on an incident platform, so 'az sre incident show' doesn't find it; 'az sre incident list' lists it.
+    Opens a thread with source Incident, which the agent starts on right away, and prints the thread. Its first message is the agent's, with the title, the description and any incident ID. 'az sre thread wait' waits for the agent's reply, and 'az sre thread send' tells it more.
+    --incident-id gives the incident an ID, such as its number on your incident platform, which 'az sre incident show --incident-id' finds it by; the service then starts the thread's title with it, as in '#INC0012345: Disk full on web-1'. An ID that another incident has isn't refused, and the new incident gets its own thread. Without --incident-id, 'az sre incident list' lists the incident, but 'az sre incident show' can't find it.
     Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
     :example: Open an incident, then wait for the agent's reply in the thread it prints
         az sre incident create -g myrg --agent-name myagent --title "Checkout latency" --description "p95 latency of the checkout API doubled after the 14:00 deployment." --query id -o tsv
         az sre thread wait -g myrg --agent-name myagent --thread-id <thread-id>
+
+    :example: Open an incident with its number on your incident platform, then show it by that number
+        az sre incident create -g myrg --agent-name myagent --incident-id INC0012345 --title "Disk full on web-1" --description "The /var volume on web-1 is almost full."
+        az sre incident show -g myrg --agent-name myagent --incident-id INC0012345
     """
 
     _aaz_info = {
@@ -69,6 +73,13 @@ class Create(AAZCommand):
             options=["--description"],
             help="What's wrong, for the agent to investigate. To pass a value that starts with ' or is exactly null or ??, see https://github.com/charan-kamasani/az-sre-ext/blob/master/docs/text-values.md.",
             required=True,
+            fmt=AAZStrArgFormat(
+                min_length=1,
+            ),
+        )
+        _args_schema.incident_id = AAZStrArg(
+            options=["--incident-id"],
+            help="The incident's ID, such as its number on your incident platform. 'az sre incident show --incident-id' finds the incident by it.",
             fmt=AAZStrArgFormat(
                 min_length=1,
             ),
@@ -146,6 +157,7 @@ class Create(AAZCommand):
                 typ_kwargs={"flags": {"required": True, "client_flatten": True}}
             )
             _builder.set_prop("description", AAZStrType, ".description", typ_kwargs={"flags": {"required": True}})
+            _builder.set_prop("incidentId", AAZStrType, ".incident_id")
             _builder.set_prop("title", AAZStrType, ".title", typ_kwargs={"flags": {"required": True}})
 
             return self.serialize_content(_content_value)

@@ -125,6 +125,14 @@ hard part, creating a useful agent is.
   `thread list-messages` still lists it. Checked offline against a fake
   agent API returning the message shape that live check captured; no new
   live run.
+- `incident create --incident-id` (2026-12-03): gives the new incident an
+  ID, sent as `incidentId`, which `incident show --incident-id` finds it by;
+  the service then starts the title with `#<id>: `. Phase 1's live check
+  showed both, through the route itself, and the service took a second
+  incident with an ID another one had as its own thread. The incident's
+  opening message, which the service writes as the agent's, stays in
+  `thread wait`'s reply: it has no markers, and whether an incident
+  platform's threads open the same way is to confirm live.
 - `incident create` (2026-12-02): opens an incident thread for the agent to
   investigate, with `--title` and `--description`, through
   `POST /api/v1/threads/incidents`. It's generated like the other phase 2
