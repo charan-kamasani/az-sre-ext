@@ -113,6 +113,8 @@ MESSAGES_PAGE_SIZE = 100
 MAX_PAGING_VALUE = 2147483647
 # The service returns its own number of search results, so the CLI keeps the first --top.
 SEARCH_TOP = 10
+# The markers around the prompt a scheduled task's run starts its thread with.
+_TASK_PROMPT_MARKERS = ("[SCHEDULED_TASK_EXECUTION]", "[/SCHEDULED_TASK_EXECUTION]")
 # 'thread list --orderby': the fields seen to work.
 THREAD_ORDER_FIELDS = "modifiedTimestamp, createdTimestamp and title"
 # Message fields that hold an agent command waiting for approval.
@@ -469,6 +471,21 @@ def _is_user(message):
     return str((message.get("author") or {}).get("role") or "").lower() == "user"
 
 
+def _is_task_prompt(message):
+    """Whether the message is the prompt a scheduled task's run starts its thread with.
+
+    The service writes it as the agent's message, with the same author and messageType as the agent's own, so only
+    the markers around the task's settings and prompt tell it apart."""
+    text = message.get("text")
+    text = text.strip() if isinstance(text, str) else ""
+    return text.startswith(_TASK_PROMPT_MARKERS[0]) and text.endswith(_TASK_PROMPT_MARKERS[1])
+
+
+def _is_prompt(message):
+    """Whether the agent answers the message: a user's message, or a scheduled task's prompt."""
+    return _is_user(message) or _is_task_prompt(message)
+
+
 def _is_reasoning(message):
     """Whether the message is one of the agent's reasoning summaries, which the service marks with messageType
     Reasoning."""
@@ -476,14 +493,15 @@ def _is_reasoning(message):
 
 
 def _reply(messages):
-    """The text of the agent's messages since the last user message, and those messages.
+    """The text of the agent's messages since the last message it answers, and those messages.
 
-    The service answers a sent message with an empty ID, so the reply starts after the last message a user
-    wrote. The text leaves out the agent's reasoning summaries, but the messages returned keep them, so the
-    check for the agent's questions reads every message it wrote since then."""
+    The agent answers a user's message, or a scheduled task's prompt. The service answers a sent message with an
+    empty ID, so the reply starts after the last such message. The text leaves out the agent's reasoning summaries,
+    but the messages returned keep them, so the check for the agent's questions reads every message it wrote since
+    then."""
     start = 0
     for index, message in enumerate(messages):
-        if _is_user(message):
+        if _is_prompt(message):
             start = index + 1
     replies = messages[start:]
     texts = (m.get("text") for m in replies if not _is_reasoning(m))
@@ -622,7 +640,7 @@ def _timed_out(thread_id, seconds):
 class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMessages):
     __doc__ = f"""Wait until the agent stops working on a thread.
 
-    Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the CLI command says so. While an approved agent command runs, the thread reads PendingApproval, and the CLI command keeps waiting. It fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message after {NOT_STARTED_SECONDS} seconds.
+    Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message, or, in a thread a scheduled task's run started, to the task's prompt. When the agent is waiting for an approval or for your answer to a question, the CLI command says so. While an approved agent command runs, the thread reads PendingApproval, and the CLI command keeps waiting. It fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message after {NOT_STARTED_SECONDS} seconds.
     {READ_ROLE_HELP}
 
     :example: Wait up to 10 minutes for the agent's reply
@@ -630,7 +648,7 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
     """
 
     _result = None
-    # Where the thread's last user message is, so later checks read the thread from there on.
+    # Where the thread's last user message or scheduled task's prompt is, so later checks read the thread from there on.
     _from = 0
 
     @classmethod
@@ -664,17 +682,17 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
         return self._result
 
     def _answered(self):
-        """Whether a complete message follows the thread's last user message.
+        """Whether a complete message follows the thread's last user message or scheduled task's prompt.
 
         This assumes that the service lists a sent message by the time the request that sends it returns. The
         live runs are consistent with that, but it isn't confirmed: until the new message is listed, the reply to
         the message before it would count as the answer."""
         messages = self._list_messages(skip=self._from)
-        users = [index for index, message in enumerate(messages) if _is_user(message)]
-        if not users:
+        prompts = [index for index, message in enumerate(messages) if _is_prompt(message)]
+        if not prompts:
             return bool(messages)
-        self._from += users[-1]
-        return users[-1] < len(messages) - 1
+        self._from += prompts[-1]
+        return prompts[-1] < len(messages) - 1
 
     def _wait(self):
         thread_id = _arg_value(self.ctx.args.thread_id)
@@ -693,7 +711,7 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
                 _, state = self._messages_page(0, 0)
                 # An agent command waiting for a decision, or one that runs, can be anywhere in the thread, as
                 # 'thread send' and 'approval list' find it. So while the thread reads PendingApproval, read all of it.
-                # The reply still starts after the last user message.
+                # The reply still starts after the last user message or scheduled task's prompt.
                 whole = self._list_messages() if state == "PendingApproval" else None
                 # Until the agent starts on a message just sent, the state can still be Idle, or the Waiting or
                 # PendingApproval from before. So the run is over only after Processing, or once it has answered. While
