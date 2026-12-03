@@ -693,6 +693,36 @@
         }
       }
     },
+    "/api/v1/threads/incidents": {
+      "post": {
+        "operationId": "Threads_CreateIncident",
+        "description": "Open an incident as a thread with source Incident. It opens with the agent's message giving the title and description, and the agent starts on it. A missing title or description returns 400 with problem details. The Location header holds an internal address; use the body's id.",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CreateIncidentRequest"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The new thread.",
+            "schema": {
+              "$ref": "#/definitions/Thread"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
     "/api/v1/threads/needsAttention": {
       "get": {
         "operationId": "Threads_ListNeedsAttention",
@@ -987,6 +1017,26 @@
         }
       },
       "additionalProperties": {}
+    },
+    "CreateIncidentRequest": {
+      "type": "object",
+      "description": "An incident to open as a thread.",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "The incident's title.",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "description": "What's wrong, for the agent to investigate.",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "title",
+        "description"
+      ]
     },
     "CreateThreadRequest": {
       "type": "object",

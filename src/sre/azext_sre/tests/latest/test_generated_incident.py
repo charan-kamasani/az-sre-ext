@@ -12,6 +12,7 @@ ALERT = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d"
 ALERT_RESOURCE_ID = (f"/subscriptions/{SUBSCRIPTION}/resourcegroups/myrg/providers/microsoft.app/containerapps/web"
                      f"/providers/Microsoft.AlertsManagement/alerts/{ALERT}")
 COUNTS = f"{THREADS}/threadsCountByStatus"
+INCIDENTS = f"{THREADS}/incidents"
 
 
 def _incident(thread_id, incident_id, status=""):
@@ -139,6 +140,24 @@ class IncidentCommandTests(AgentApiTestCase):
         self.assertEqual(code, 3)
         self.assertIn("Incident 'INC0012345' wasn't found on the agent.", errors)
         self.assertEqual([call[:2] for call in self._calls()], [("GET", THREADS)])
+
+    def test_create_sends_the_title_and_description(self):
+        # Without an incident ID, the service keeps the title and gives the thread no status.
+        created = {"id": THREAD, "title": "Checkout latency", "source": "Incident", "status": None}
+        self._route("POST", INCIDENTS, (201, created))
+        self.assertEqual(self._invoke("create", "--title", "Checkout latency", "--description",
+                                      "p95 latency of checkout-api doubled", group="incident"), created)
+        self.assertEqual([call[:2] for call in self._calls()], [("POST", INCIDENTS)])
+        self.assertEqual(json.loads(self.requests[-1].body),
+                         {"title": "Checkout latency", "description": "p95 latency of checkout-api doubled"})
+
+    def test_create_names_the_roles_that_can_open_an_incident(self):
+        self._route("POST", INCIDENTS, (403, None))
+        code, _, errors = self._run("create", "--title", "Disk full", "--description", "web-1", group="incident")
+        self.assertNotEqual(code, 0)
+        self.assertIn("SRE Agent Standard User or SRE Agent Administrator", errors)
+        self.assertNotIn("SRE Agent Reader", errors)
+        self.assertIn("--role user", errors)
 
 
 if __name__ == "__main__":
