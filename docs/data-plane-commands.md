@@ -586,6 +586,12 @@ REST:
 REST for agent commands (confirmed):
 - The CLI reads the thread's messages for the command, to get its `executionType`, its text and
   its status, and refuses a command that isn't `Pending` or `PendingAuthorization`.
+- `approve`'s question shows the command as the agent wrote it, except for characters that aren't
+  printable, such as a line break, a carriage return or an escape sequence. Those could make the
+  terminal show something other than the command that runs, so the question shows them as escapes,
+  such as `\r` or `\x1b`, and says so. The scope a command waiting for authorization runs with, in
+  the question and in the warning after approving, and the error output of a command that didn't
+  complete are shown the same way, the error output with its line breaks and tabs.
 - `POST /api/v1/{executionType}/{threadId}/{executionId}/action` with
   `{"action": "run" or "cancel", "user": "<caller's object ID>"}`. `user` is required, but the
   service records the caller from the token. The CLI reads the object ID from the token it sends
@@ -818,7 +824,7 @@ What the generator expresses and what `azext_sre/data_plane.py` adds:
 | Requests: paths, escaped IDs, query parameters including `--orderby` and its default, and JSON bodies with `--message` and `--subagent` | Readable errors for the five error shapes and the HTML pages, roles on a 403, and the stopped-agent 404, also from `agent_api.py` |
 | Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, and no empty message or subagent name | `--title-contains`, and the warning when there are more threads than `--top`, on `thread list` |
 | Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, the question `send` asks before it cancels pending approvals, and `thread wait` with its approval and question hints and a reply without the agent's reasoning summaries, which `create` and `send` run, saying how to keep waiting if it fails. Text the agent wrote shows its characters that aren't printable as escapes |
-| Operations only the commands written by hand call: the lookup by alert ID, an agent command's status, and the scope for a run with the caller's permissions | The incident filter from `--status` and `--title-contains`, and the newest-first order, which `incident list` and `show` send without taking `--orderby`; `incident show`'s pick among several threads and its lookup by alert ID; `approval list` from the attention list and each thread's messages; and for `approve` and `reject`, the command found in its thread, the caller's object ID, the question with the command's text, the authorization scope, the long wait and the status they print |
+| Operations only the commands written by hand call: the lookup by alert ID, an agent command's status, and the scope for a run with the caller's permissions | The incident filter from `--status` and `--title-contains`, and the newest-first order, which `incident list` and `show` send without taking `--orderby`; `incident show`'s pick among several threads and its lookup by alert ID; `approval list` from the attention list and each thread's messages; and for `approve` and `reject`, the command found in its thread, the caller's object ID, the question with the command's text, its characters that aren't printable shown as escapes, the authorization scope, the long wait and the status they print |
 
 The generator only accepts error responses shaped like `{"error": {"code", "message"}}`, so the
 other shapes can't be declared. It also has no hook for options that change which route is called.
