@@ -259,7 +259,10 @@ REST:
   check, the pending `azCliExecution`'s `status` became `Cancelled`, the item left
   `thread list --needs-attention`, and the agent answered the new message. So unless `--yes` is
   given, the CLI first reads the state with `GET .../messages?top=0`, and in `PendingApproval` it
-  names the commands that would be cancelled and asks before sending.
+  names the commands that would be cancelled and asks before sending. The question shows the
+  characters in those commands that aren't printable, such as a carriage return or an escape
+  sequence, as escapes such as `\r` or `\x1b`, so the terminal can't be made to show a different
+  command.
 - Unless `--no-wait` is given, the CLI then waits like `thread wait`. Output as for `create`,
   including when the wait fails after the message was sent.
 
@@ -320,7 +323,9 @@ REST:
 - On `PendingApproval`, the CLI names the commands waiting for approval and points to
   `thread list --needs-attention`. On `Waiting`, it prints the question with its options and the
   `thread send` command that answers it. If the service reports `Failed`, the command fails, with
-  the agent's last reply as the reason.
+  the agent's last reply as the reason. Commands, questions and that reply show the characters that
+  aren't printable as escapes, as `send`'s question does; a question and the reply keep their line
+  breaks and tabs.
 - Output as for `create`.
 
 ### az sre thread cancel
@@ -740,7 +745,7 @@ What the generator expresses and what `azext_sre/data_plane.py` adds:
 | The agent endpoint from ARM and the `https://azuresre.dev` token | A clear error for an agent without an endpoint yet. Per-call options: no redirects, since azure-core keeps the token from a request redirected to another host but some versions send it again when that request is retried; and none of azure-core's status retries, so that `agent_api.py`'s rules decide what's sent again |
 | Requests: paths, escaped IDs, query parameters including `--orderby` and its default, and JSON bodies with `--message` and `--subagent` | Readable errors for the five error shapes and the HTML pages, roles on a 403, and the stopped-agent 404, also from `agent_api.py` |
 | Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, and no empty message or subagent name | `--title-contains` and `--needs-attention` on `thread list` |
-| Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, the question `send` asks before it cancels pending approvals, and `thread wait` with its approval and question hints and a reply without the agent's reasoning summaries, which `create` and `send` run, saying how to keep waiting if it fails |
+| Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, the question `send` asks before it cancels pending approvals, and `thread wait` with its approval and question hints and a reply without the agent's reasoning summaries, which `create` and `send` run, saying how to keep waiting if it fails. Text the agent wrote shows its characters that aren't printable as escapes |
 
 The generator only accepts error responses shaped like `{"error": {"code", "message"}}`, so the
 other shapes can't be declared. It also has no hook for options that change which route is called.

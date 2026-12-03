@@ -403,22 +403,36 @@ def _reply(messages):
     return text, replies
 
 
+def _shown(text):
+    """Text the agent wrote, for a question or a warning, with each character that isn't printable escaped as repr()
+    would, such as \\r or \\x1b, so that the terminal shows all of it and can't be made to show something else."""
+    return "".join(char if char.isprintable() else char.encode("unicode_escape").decode("ascii") for char in str(text))
+
+
+def _shown_lines(text):
+    """Like _shown, for longer text such as a question or a reply, but keeping its line breaks and tabs."""
+    lines = str(text).replace("\r\n", "\n").split("\n")
+    return "\n".join("\t".join(_shown(part) for part in line.split("\t")) for line in lines)
+
+
 def _pending_commands(messages):
+    """The text of each agent command in the messages that waits for a decision, as a question or a warning shows
+    it."""
     for message in messages:
         for field in _EXECUTION_FIELDS:
             execution = message.get(field)
             if isinstance(execution, dict) and execution.get("status") in ("Pending", "PendingAuthorization"):
-                yield execution.get("command") or field
+                yield _shown(execution.get("command") or field)
 
 
 def _pending_questions(messages):
-    """The agent's unanswered questions, each with its options."""
+    """The agent's unanswered questions, each with its options, as a warning shows them."""
     for message in messages:
         question = message.get("userQuestion")
         if isinstance(question, dict) and question.get("status") == "Pending" and question.get("question"):
             options = [option.get("label") for option in question.get("options") or [] if isinstance(option, dict)]
-            options = [label for label in options if label]
-            yield question["question"] + (f" ({', '.join(options)})" if options else "")
+            options = [_shown(label) for label in options if label]
+            yield _shown_lines(question["question"]) + (f" ({', '.join(options)})" if options else "")
 
 
 @register_command("sre thread wait", is_preview=True)
@@ -516,7 +530,8 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
             progress.end()
         reply, replies = _reply(self._list_messages(skip=self._from))
         if state == "Failed":
-            raise CLIError(f"The agent's run on thread '{thread_id}' failed." + (f" It said: {reply}" if reply else ""))
+            raise CLIError(f"The agent's run on thread '{thread_id}' failed."
+                           + (f" It said: {_shown_lines(reply)}" if reply else ""))
         if state == "PendingApproval":
             pending = "; ".join(sorted(set(filter(None, _pending_commands(replies)))))
             logger.warning(

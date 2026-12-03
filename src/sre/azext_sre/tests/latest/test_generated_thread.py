@@ -630,6 +630,31 @@ class ThreadCommandTests(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertIn("couldn't sort by 'status desc' (500)", errors)
 
+    def test_agent_text_in_questions_and_warnings_shows_hidden_characters(self):
+        # A carriage return or an escape sequence in what the agent wrote could make the terminal show something
+        # else, so they're shown escaped. A question and a reply keep their line breaks and tabs.
+        command = "az group delete -n rg --yes\r az group show -n rg \x1b[2K"
+        shown = "az group delete -n rg --yes\\r az group show -n rg \\x1b[2K"
+        pending = _message("SREAgent", "", azCliExecution={"status": "Pending", "command": command})
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "PendingApproval"}),
+                    (200, {"value": [_message("User", "Tag it"), pending], "state": "PendingApproval"}))
+        with patch("knack.prompting.prompt_y_n", return_value=False) as prompt:
+            self._run("send", "-t", THREAD, "--message", "Stop", "--no-wait")
+        self.assertIn(f"before it runs: {shown}. Sending a message", prompt.call_args.args[0])
+        _, _, errors = self._run("wait", "-t", THREAD)
+        self.assertIn(f"before it runs: {shown}. 'az sre thread list", errors)
+
+        question = _message("SREAgent", "", userQuestion={
+            "question": "Which one?\n\tred\x1b[8m or blue", "status": "Pending", "options": [{"label": "Red\r"}]})
+        self._route("GET", MESSAGES, (200, {"value": [_message("User", "Ask me"), question], "state": "Waiting"}))
+        _, _, errors = self._run("wait", "-t", THREAD)
+        self.assertIn("Which one?\n\tred\\x1b[8m or blue (Red\\r)", errors)
+
+        self._route("GET", MESSAGES, (200, {"value": [_message("SREAgent", "Out of tokens.\r\nTry\x07 later.")],
+                                            "state": "Failed"}))
+        _, _, errors = self._run("wait", "-t", THREAD)
+        self.assertIn("It said: Out of tokens.\nTry\\x07 later.", errors)
+
     def test_write_commands_name_the_roles_that_can_write(self):
         self._route("POST", THREADS, (403, None))
         self._route("POST", MESSAGES, (403, None))
