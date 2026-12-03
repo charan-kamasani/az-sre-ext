@@ -151,10 +151,6 @@ class ListMessages(AAZCommand):
                 **self.serialize_query_param(
                     "top", self.ctx.args.top,
                 ),
-                **self.serialize_query_param(
-                    "orderby", "timeStamp",
-                    required=True,
-                ),
             }
             return parameters
 

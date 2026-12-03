@@ -77,9 +77,10 @@ What the description says:
   `@extension("x-ms-pageable", #{ nextLinkName: null })`: the emitter writes
   `x-ms-pageable` only for lists with a next link, and without it the command
   wouldn't print a plain array.
-- The fixed sort orders are string-literal query parameters, which the
-  emitter writes as required one-value enums and the generator sends as
-  constants.
+- `orderby` on the thread list is optional, as the service takes it; without
+  it threads come oldest first, so the generator gives `--orderby` a default
+  of `modifiedTimestamp desc`. The message list declares no `orderby`:
+  messages come oldest first without it.
 - Threads, messages, attention items and subagents spread `Record<unknown>`,
   so fields the service adds are kept.
 - Every operation can return `ErrorResponse`, the

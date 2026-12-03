@@ -2041,7 +2041,7 @@ These commands call the agent's own API, so the agent must be running and you ne
 | Verb | Exact syntax |
 | --- | --- |
 | `create` | `az sre thread create [--agent-name <value>] [--resource-group <value>] [--subagent <value>] --message <value> [--agent-url <value>] [--no-wait]` |
-| `list` | `az sre thread list [--agent-name <value>] [--resource-group <value>] [--filter <value>] [--skip <integer>] [--top <integer>] [--agent-url <value>] [--title-contains <value>] [--needs-attention {false,true}]` |
+| `list` | `az sre thread list [--agent-name <value>] [--resource-group <value>] [--filter <value>] [--orderby <value>] [--skip <integer>] [--top <integer>] [--agent-url <value>] [--title-contains <value>] [--needs-attention {false,true}]` |
 | `list-messages` | `az sre thread list-messages [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--skip <integer>] [--top <integer>] [--agent-url <value>]` |
 | `send` | `az sre thread send [--agent-name <value>] [--resource-group <value>] --thread-id <value> --message <value> [--agent-url <value>] [--no-wait] [--yes {false,true}]` |
 | `show` | `az sre thread show [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--agent-url <value>]` |
@@ -2092,13 +2092,14 @@ List threads, most recently active first.
 
 **Syntax**
 
-`az sre thread list [--agent-name <value>] [--resource-group <value>] [--filter <value>] [--skip <integer>] [--top <integer>] [--agent-url <value>] [--title-contains <value>] [--needs-attention {false,true}]`
+`az sre thread list [--agent-name <value>] [--resource-group <value>] [--filter <value>] [--orderby <value>] [--skip <integer>] [--top <integer>] [--agent-url <value>] [--title-contains <value>] [--needs-attention {false,true}]`
 
 | Option / aliases | Type | Required | Default | Allowed values | Description |
 | --- | --- | --- | --- | --- | --- |
 | `--agent-name` | String | No |  |  | Name of the SRE Agent. |
 | `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
 | `--filter` | String | No |  |  | OData filter for anything the other options don't cover, such as "source eq 'Incident'". |
+| `--orderby` | String | No | modifiedTimestamp desc |  | OData sort order, such as "createdTimestamp desc" or "title". |
 | `--skip` | Integer | No |  |  | Number of threads to skip, for paging. |
 | `--top` | Integer | No | 25 |  | Maximum number of threads to list. |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |

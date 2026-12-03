@@ -80,6 +80,9 @@ NOT_STARTED_SECONDS = 60
 MESSAGES_PAGE_SIZE = 100
 THREAD_FILTER_FIELDS = (
     "source, title, id, incidentId, incidentStatus, threadOrigin, agentMode, favorite and modelTier")
+# 'thread list --orderby': the default, which scripts/generate_sre_extension.py sets, and the fields seen to work.
+DEFAULT_THREAD_ORDER = "modifiedTimestamp desc"
+THREAD_ORDER_FIELDS = "modifiedTimestamp, createdTimestamp and title"
 # Message fields that hold an agent command waiting for approval.
 _EXECUTION_FIELDS = ("azCliExecution", "kubectlExecution", "psqlExecution")
 
@@ -458,11 +461,20 @@ class ThreadList(_AgentDataPlaneCommand, _GeneratedThreadList):
         self.post_operations()
 
     def _page_message(self):
-        # The clause --title-contains adds can't be what the agent couldn't run.
-        if self._given_filter and not _arg_value(self.ctx.args.needs_attention):
+        # The clause --title-contains adds can't be what the agent couldn't run, and neither can the default order.
+        order = _arg_value(self.ctx.args.orderby)
+        order = None if order == DEFAULT_THREAD_ORDER else order
+        if _arg_value(self.ctx.args.needs_attention) or not (self._given_filter or order):
+            return super()._page_message()
+        if not order:
             return ("The agent couldn't run the filter (500). It answers this way to a syntax error or a field it "
                     f"can't filter on. Filterable fields include {THREAD_FILTER_FIELDS}.")
-        return super()._page_message()
+        sorts = f"Fields it sorts on include {THREAD_ORDER_FIELDS}."
+        if not self._given_filter:
+            return (f"The agent couldn't sort by '{order}' (500). It answers this way to a syntax error or a field "
+                    f"it can't sort on. {sorts}")
+        return ("The agent couldn't run the filter or the sort order (500). It answers this way to a syntax error or a "
+                f"field it can't filter or sort on. Filterable fields include {THREAD_FILTER_FIELDS}. {sorts}")
 
 
 class ThreadShow(_AgentDataPlaneCommand, _GeneratedThreadShow):

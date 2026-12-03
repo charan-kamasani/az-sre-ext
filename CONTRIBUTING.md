@@ -79,9 +79,10 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    - GUID path parameters get `@format("uuid")`, and numeric query
      parameters get `@minValue` and `@maxValue`, so bad values are refused
      before anything is sent.
-   - A query parameter the CLI always sends with one value is a string
-     literal, such as `@query orderby: "timeStamp"`; the generator sends it as
-     a constant.
+   - Query parameters the service treats as optional stay optional, as they
+     are in the API. A default the CLI should send goes in the generator's
+     `DATA_PLANE_ARGS`, as `--orderby`'s newest-first order on `thread list`
+     does.
    - Required body fields that can't be empty get `@minLength(1)`.
    - Service models spread `Record<unknown>`, so fields the service adds are
      kept.

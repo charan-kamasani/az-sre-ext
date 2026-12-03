@@ -176,10 +176,13 @@ class ThreadCommandTests(unittest.TestCase):
     def _arm_lookups(self):
         return sum(urlparse(r.url).hostname == "management.azure.com" for r in self.requests)
 
-    def test_list_always_sends_the_newest_first_order(self):
+    def test_list_sends_the_newest_first_order_unless_told_otherwise(self):
+        # Without orderby the service lists the oldest threads first.
         self._route("GET", THREADS, (200, {"value": [{"id": THREAD, "futureField": {"kept": True}}]}))
         self.assertEqual(self._invoke("list"), [{"id": THREAD, "futureField": {"kept": True}}])
-        self.assertEqual(self._calls(), [("GET", THREADS, {"orderby": ["modifiedTimestamp desc"], "top": ["25"]})])
+        self._invoke("list", "--orderby", "createdTimestamp")
+        self.assertEqual([call[2] for call in self._calls()], [
+            {"orderby": ["modifiedTimestamp desc"], "top": ["25"]}, {"orderby": ["createdTimestamp"], "top": ["25"]}])
 
     def test_list_joins_title_contains_to_the_filter(self):
         self._route("GET", THREADS, (200, {"value": []}))
@@ -351,9 +354,9 @@ class ThreadCommandTests(unittest.TestCase):
                          {"threadId": THREAD, "state": "Idle", "reply": "Because.\n\nDone."})
         self.assertEqual(self._calls(), [
             ("POST", THREADS, {}),
-            ("GET", MESSAGES, {"orderby": ["timeStamp"], "top": ["0"], "skip": ["0"]}),
-            ("GET", MESSAGES, {"orderby": ["timeStamp"], "top": ["0"], "skip": ["0"]}),
-            ("GET", MESSAGES, {"orderby": ["timeStamp"], "top": ["100"], "skip": ["0"]}),
+            ("GET", MESSAGES, {"top": ["0"], "skip": ["0"]}),
+            ("GET", MESSAGES, {"top": ["0"], "skip": ["0"]}),
+            ("GET", MESSAGES, {"top": ["100"], "skip": ["0"]}),
         ])
         self.assertEqual(json.loads(self.requests[1].body), {"startMessage": {"text": "Why?"}})
         self.assertEqual(self._arm_lookups(), 1)
@@ -389,7 +392,7 @@ class ThreadCommandTests(unittest.TestCase):
                              {"threadId": THREAD, "state": "Idle", "reply": "Blue it is."})
         prompt.assert_not_called()  # A message answers the question, so there's nothing to confirm.
         # Once it has found the last user message, it reads the thread from there on.
-        self.assertEqual(self._calls()[-1][2], {"orderby": ["timeStamp"], "top": ["100"], "skip": ["2"]})
+        self.assertEqual(self._calls()[-1][2], {"top": ["100"], "skip": ["2"]})
 
     def test_wait_after_send_no_wait_waits_for_the_reply(self):
         # The last message is the user's and the agent hasn't started on it, so the reply before it isn't the answer.
@@ -543,8 +546,8 @@ class ThreadCommandTests(unittest.TestCase):
                     (200, {"value": page[:3], "state": "Idle"}))
         self.assertEqual(len(self._invoke("list-messages", "-t", THREAD)), 103)
         self.assertEqual([call[2] for call in self._calls()], [
-            {"orderby": ["timeStamp"], "top": ["100"], "skip": ["0"]},
-            {"orderby": ["timeStamp"], "top": ["100"], "skip": ["100"]},
+            {"top": ["100"], "skip": ["0"]},
+            {"top": ["100"], "skip": ["100"]},
         ])
 
     def test_list_messages_top_stops_at_that_many(self):
@@ -553,8 +556,8 @@ class ThreadCommandTests(unittest.TestCase):
                     (200, {"value": page[:50], "state": "Idle"}))
         self.assertEqual(len(self._invoke("list-messages", "-t", THREAD, "--top", "150", "--skip", "2")), 150)
         self.assertEqual([call[2] for call in self._calls()], [
-            {"orderby": ["timeStamp"], "top": ["100"], "skip": ["2"]},
-            {"orderby": ["timeStamp"], "top": ["50"], "skip": ["102"]},
+            {"top": ["100"], "skip": ["2"]},
+            {"top": ["50"], "skip": ["102"]},
         ])
 
     def test_list_messages_leaves_out_the_reply_being_written(self):
@@ -620,7 +623,7 @@ class ThreadCommandTests(unittest.TestCase):
                 (400, {"error": {"code": "InvalidInput", "message": "Bad."}}, "application/json", "InvalidInput: Bad."),
                 (409, {"message": "Busy."}, "application/json", "Busy."),
                 (500, "Failed to getIncident", "application/json", "Failed to getIncident"),
-                (500, b"<!doctype html>", "text/html", "couldn't run the filter"),
+                (500, b"<!doctype html>", "text/html", "couldn't run the filter (500)"),
                 (503, b"<html>Service Unavailable</html>", "text/html", "isn't answering (503"),
                 (401, None, None, "didn't accept your sign-in (401)"),
                 (403, None, None, "SRE Agent Reader, SRE Agent Standard User, SRE Agent Author or SRE Agent "
@@ -638,6 +641,10 @@ class ThreadCommandTests(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertIn("answered with its web page instead of an error", errors)
         self.assertNotIn("couldn't run the filter", errors)
+        # A sort order other than the default can be what the agent couldn't run.
+        code, _, errors = self._run("list", "--orderby", "status desc")
+        self.assertNotEqual(code, 0)
+        self.assertIn("couldn't sort by 'status desc' (500)", errors)
 
     def test_write_commands_name_the_roles_that_can_write(self):
         self._route("POST", THREADS, (403, None))

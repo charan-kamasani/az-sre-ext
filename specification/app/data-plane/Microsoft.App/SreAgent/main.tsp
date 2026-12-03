@@ -150,7 +150,7 @@ model Subagent {
 @route("/api/v1/threads")
 interface Threads {
   /**
-   * List threads, most recently active first.
+   * List threads, oldest first unless orderby gives another order.
    * @returns The threads.
    * @errors An error. See the service description for the shapes the service really returns.
    */
@@ -158,8 +158,8 @@ interface Threads {
   @extension("x-ms-pageable", #{ nextLinkName: null })
   @get
   list(
-    /** Sort order. Without it the service returns the oldest threads first. */
-    @query orderby: "modifiedTimestamp desc",
+    /** Sort order, as an OData orderby clause such as "modifiedTimestamp desc". Without it the service returns the oldest threads first. */
+    @query orderby?: string,
 
     /** Maximum number of threads to return. */
     @query @pageSize @minValue(0) @maxValue(2147483647) top?: int32 = 25,
@@ -219,9 +219,6 @@ interface ThreadMessages {
   list(
     /** The thread's ID, a GUID. */
     @path @format("uuid") threadId: string,
-
-    /** Sort order, oldest first. */
-    @query orderby: "timeStamp",
 
     /** Maximum number of messages to return. */
     @query @pageSize @minValue(0) @maxValue(2147483647) top?: int32,

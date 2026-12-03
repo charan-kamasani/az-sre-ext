@@ -89,7 +89,7 @@ in bold.
 
 | Group | Command | Options | REST call | Who can run it | Phase | Status |
 |---|---|---|---|---|---|---|
-| `thread` | `list` | `--needs-attention`, `--title-contains`, `--filter`, `--top` (25), `--skip` | `GET /api/v1/threads`, or `/threads/needsAttention` | All four roles | 1 | **Built** |
+| `thread` | `list` | `--needs-attention`, `--title-contains`, `--filter`, `--orderby` (`modifiedTimestamp desc`), `--top` (25), `--skip` | `GET /api/v1/threads`, or `/threads/needsAttention` | All four roles | 1 | **Built** |
 | | `show` | **`--thread-id`** | `GET /api/v1/threads/{id}` | All four roles | 1 | **Built** |
 | | `create` | **`--message`**, `--subagent`, `--no-wait` | `POST /api/v1/threads`, then waits like `wait` | Standard User | 1 | **Built** |
 | | `send` | **`--thread-id`**, **`--message`**, `--no-wait`, `--yes`, `--subagent` (phase 2) | `POST /api/v1/threads/{id}/messages`, then waits like `wait` | Standard User | 1 | **Built** |
@@ -149,12 +149,15 @@ List threads, most recently active first.
 | `--needs-attention` | No | Off | Items waiting on you across the agent, such as agent commands that need approval. Returns those items, not threads, and ignores the other options. | Uses the `needsAttention` route |
 | `--title-contains` | No | | Only threads whose title contains this text, ignoring case | `filter=contains(tolower(title),'<text>')`, with the text lowercased and each `'` doubled |
 | `--filter` | No | | An OData filter for anything the other options don't cover | `filter`. With `--title-contains`, it's wrapped in parentheses and joined with `and` |
+| `--orderby` | No | `modifiedTimestamp desc` | An OData sort order. The default lists the most recently active threads first | `orderby` |
 | `--top` | No | 25 | Maximum number of threads, 0 to 2147483647 | `top` |
 | `--skip` | No | 0 | Threads to skip, for paging | `skip` |
 
 REST:
-- `GET /api/v1/threads?orderby=modifiedTimestamp desc&top=&skip=&filter=` returns 200
-  `{"value": [thread]}`. Without `orderby` threads come oldest first, so it's always sent.
+- `GET /api/v1/threads?orderby=&top=&skip=&filter=` returns 200 `{"value": [thread]}`. Without
+  `orderby` threads come oldest first, so the CLI sends `--orderby`'s default. `orderby` also
+  worked on `createdTimestamp` and `title`. An `orderby` the agent can't run returns 500 with the
+  web page, like a bad filter (to confirm live).
 - Thread fields include `id`, `title`, `source` (`Conversation`, `Incident` or `ScheduledTask`),
   `createdTimestamp`, `modifiedTimestamp`, `status` (an object with `actionsStatus` and
   `incidentStatus`), `incidentDetails`, `agentMode`, `activatedHooks` and `deactivatedHooks`.
@@ -260,8 +263,9 @@ List a thread's messages, oldest first.
 | `--skip` | No | 0 | Messages to skip, for paging | `skip` |
 
 REST:
-- `GET /api/v1/threads/{threadId}/messages?orderby=timeStamp&top=&skip=` returns 200
-  `{"value": [message], "state": "<state>"}`. `top=0` returns the state without stored messages.
+- `GET /api/v1/threads/{threadId}/messages?top=&skip=` returns 200
+  `{"value": [message], "state": "<state>"}`, oldest first without `orderby`, so the CLI doesn't
+  send one. `top=0` returns the state without stored messages.
 - While the agent is writing a reply, the service also puts that reply, with `isComplete` false,
   first on every page, ahead of older messages. The CLI leaves it out until it's complete.
 - Message fields: `id`, `timeStamp`, `author` (`role` is `User` or `SREAgent`, `userId`,
@@ -721,7 +725,7 @@ What the generator expresses and what `azext_sre/data_plane.py` adds:
 |---|---|
 | Command and option names, help, examples and the preview flag | `--agent-url`, which skips the ARM lookup, and the https `*.azuresre.ai` check on any endpoint |
 | The agent endpoint from ARM and the `https://azuresre.dev` token | A clear error for an agent without an endpoint yet. No redirects: azure-core keeps the token from a request redirected to another host, but some versions send it again when that request is retried. No retries of a 500 (bad OData) or of a POST, which could start the agent twice, unless the service asks with `Retry-After` |
-| Requests: paths, escaped IDs, query parameters, the fixed sort order, and JSON bodies with `--message` and `--subagent` | Readable errors for the five error shapes and the HTML pages, roles on a 403, and the stopped-agent 404 |
+| Requests: paths, escaped IDs, query parameters including `--orderby` and its default, and JSON bodies with `--message` and `--subagent` | Readable errors for the five error shapes and the HTML pages, roles on a 403, and the stopped-agent 404 |
 | Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, and no empty message or subagent name | `--message`, `--filter` and `--title-contains` taken as typed, and `--title-contains` and `--needs-attention` on `thread list` |
 | Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, the question `send` asks before it cancels pending approvals, and `thread wait` with its approval and question hints and a reply without the agent's reasoning summaries, which `create` and `send` run, saying how to keep waiting if it fails |
 

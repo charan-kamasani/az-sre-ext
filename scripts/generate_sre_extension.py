@@ -36,7 +36,6 @@ Usage::
 
 import argparse
 import ast
-import contextlib
 import json
 import os
 import shutil
@@ -175,6 +174,11 @@ DATA_PLANE_ARGS = {
         "help": {
             "short": "OData filter for anything the other options don't cover, such as \"source eq 'Incident'\".",
         },
+    },
+    # Without orderby the service lists the oldest threads first. data_plane.py's DEFAULT_THREAD_ORDER must match.
+    (("sre", "thread", "list"), "$Query.orderby"): {
+        "default": {"value": "modifiedTimestamp desc"},
+        "help": {"short": "OData sort order, such as \"createdTimestamp desc\" or \"title\"."},
     },
     (("sre", "thread", "list-messages"), "$Query.top"): {
         "help": {"short": "Maximum number of messages to list. Without it, every message is listed."},
@@ -583,40 +587,6 @@ def _generate_command_models() -> list:
     return [(Config.DEFAULT_PLANE, resource_id, version) for resource_id, version in resources.items()]
 
 
-@contextlib.contextmanager
-def _constant_query_parameters():
-    """Send each required query parameter whose enum has one value as that constant, as AutoRest does.
-
-    aaz-dev only does this for api-version, so a parameter such as the thread
-    list's fixed sort order would otherwise become a command option.
-    """
-    # pylint: disable=import-error,import-outside-toplevel,protected-access
-    from command.model.configuration import CMDSchemaDefault
-    from swagger.controller.command_generator import _CommandGenerator
-
-    set_api_version = _CommandGenerator._set_api_version_parameter
-
-    def set_parameters(request, api_version):
-        found = set_api_version(request, api_version)
-        query = request.query
-        for param in list(query.params or []) if query else []:
-            enum = getattr(param, "enum", None)
-            if param.required and enum and len(enum.items) == 1:
-                param.default = CMDSchemaDefault()
-                param.default.value = enum.items[0].value
-                param.read_only = True
-                param.const = True
-                query.params.remove(param)
-                query.consts = [*(query.consts or []), param]
-        return found
-
-    _CommandGenerator._set_api_version_parameter = staticmethod(set_parameters)
-    try:
-        yield
-    finally:
-        _CommandGenerator._set_api_version_parameter = staticmethod(set_api_version)
-
-
 def _generate_data_plane_command_models(workspace_path: str) -> list:
     """Build the agent data-plane commands in a second workspace exported to the same aaz tree.
 
@@ -676,12 +646,11 @@ def _generate_data_plane_command_models(workspace_path: str) -> list:
     if not client_cfg_editor.find_arg_by_var(arg_var=DATA_PLANE_AGENT_NAME_ARG):
         raise SystemExit(f"Client argument {DATA_PLANE_AGENT_NAME_ARG} not found")
     client_cfg_editor.update_arg_by_var(DATA_PLANE_AGENT_NAME_ARG, help={"short": "Name of the SRE Agent."})
-    with _constant_query_parameters():
-        ws.add_new_resources_by_swagger(
-            mod_names=SWAGGER_MODULE,
-            version=DATA_PLANE_VERSION,
-            resources=[{"id": resource_id, "options": {"update_by": "None"}} for resource_id in resource_ids],
-        )
+    ws.add_new_resources_by_swagger(
+        mod_names=SWAGGER_MODULE,
+        version=DATA_PLANE_VERSION,
+        resources=[{"id": resource_id, "options": {"update_by": "None"}} for resource_id in resource_ids],
+    )
 
     renamed = set()
     for leaf in list(ws.iter_command_tree_leaves()):

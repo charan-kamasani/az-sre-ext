@@ -56,20 +56,14 @@
     "/api/v1/threads": {
       "get": {
         "operationId": "Threads_List",
-        "description": "List threads, most recently active first.",
+        "description": "List threads, oldest first unless orderby gives another order.",
         "parameters": [
           {
             "name": "orderby",
             "in": "query",
-            "description": "Sort order. Without it the service returns the oldest threads first.",
-            "required": true,
-            "type": "string",
-            "enum": [
-              "modifiedTimestamp desc"
-            ],
-            "x-ms-enum": {
-              "modelAsString": false
-            }
+            "description": "Sort order, as an OData orderby clause such as \"modifiedTimestamp desc\". Without it the service returns the oldest threads first.",
+            "required": false,
+            "type": "string"
           },
           {
             "name": "top",
@@ -189,19 +183,6 @@
             "required": true,
             "type": "string",
             "format": "uuid"
-          },
-          {
-            "name": "orderby",
-            "in": "query",
-            "description": "Sort order, oldest first.",
-            "required": true,
-            "type": "string",
-            "enum": [
-              "timeStamp"
-            ],
-            "x-ms-enum": {
-              "modelAsString": false
-            }
           },
           {
             "name": "top",

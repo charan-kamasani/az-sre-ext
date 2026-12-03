@@ -74,6 +74,11 @@ class List(AAZCommand):
             options=["--filter"],
             help="OData filter for anything the other options don't cover, such as \"source eq 'Incident'\".",
         )
+        _args_schema.orderby = AAZStrArg(
+            options=["--orderby"],
+            help="OData sort order, such as \"createdTimestamp desc\" or \"title\".",
+            default="modifiedTimestamp desc",
+        )
         _args_schema.skip = AAZIntArg(
             options=["--skip"],
             help="Number of threads to skip, for paging.",
@@ -143,14 +148,13 @@ class List(AAZCommand):
                     "filter", self.ctx.args.filter,
                 ),
                 **self.serialize_query_param(
+                    "orderby", self.ctx.args.orderby,
+                ),
+                **self.serialize_query_param(
                     "skip", self.ctx.args.skip,
                 ),
                 **self.serialize_query_param(
                     "top", self.ctx.args.top,
-                ),
-                **self.serialize_query_param(
-                    "orderby", "modifiedTimestamp desc",
-                    required=True,
                 ),
             }
             return parameters
