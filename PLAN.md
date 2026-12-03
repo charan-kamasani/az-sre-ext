@@ -51,6 +51,19 @@ hard part, creating a useful agent is.
 
 ## Implementation progress
 
+- Approval decisions (2026-12-03): a command waiting for authorization runs
+  with the approver's own permissions, so `--yes` alone no longer approves
+  it: `approve` fails and names `--use-my-permissions`, which approves it
+  together with `--yes`. Without `--yes`, `approve` still asks, with the
+  scope. `approve` now exits with an error when the approved
+  command ends without completing, such as `Failed` or `Cancelled`, and
+  exits 0 with a warning when the command waits for authorization again.
+  Its question shows an agent command's characters that aren't printable
+  as escapes, so a carriage return or an escape sequence can't make the
+  terminal show another command. `incident show` keeps showing the most
+  recently active of an incident's threads, and its option stays
+  `--incident-id`. Checked offline against a fake agent API; no new live
+  run.
 - Rest of phase 1 (2026-12-02): `az sre incident list`, `show` and `count`,
   and `az sre approval list`, `approve` and `reject`, all preview.
   `incident count` and `approval approve` are generated; the other four are
