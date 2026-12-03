@@ -56,16 +56,17 @@ hard part, creating a useful agent is.
   more threads and names the `--skip` value that lists the next ones
   (`--skip` plus `--top`), or suggests a larger `--top`. `--top 0` and
   `--needs-attention` are unchanged. `--top` and `--skip` stay the paging
-  options, as in other Azure CLI modules for APIs without a next-page link,
-  such as Event Hubs and Service Bus; the commands don't emulate
-  `--max-items` and `--next-token`. Checked offline only, against a fake
-  agent API: the warning, none when the threads end at exactly `--top`, the
-  cap; 2,500 threads listed a thousand at a time by following the warnings;
-  `list-messages` returning 2,500 messages once each and in order while a
-  reply being written heads every page, whether or not it counts toward
-  `top`; and `thread wait` on a 2,500-message thread, which reads the whole
-  thread once to find the last user message, since the API gives no total
-  and messages come oldest first, and after that reads only from there.
+  options, which Event Hubs' and Service Bus's list commands also expose.
+  The commands don't emulate `--max-items` and `--next-token`, which AAZ
+  adds to list commands whose API returns a next-page link. Checked
+  offline only, against a fake agent API: the warning, none when the
+  threads end at exactly `--top`, the cap; 2,500 threads listed a thousand
+  at a time by following the warnings; `list-messages` returning 2,500
+  messages once each and in order while a reply being written heads every
+  page, whether or not it counts toward `top`; and `thread wait` on a
+  2,500-message thread, which reads the whole thread once to find the last
+  user message, since the API gives no total and messages come oldest
+  first, and after that reads only from there.
 - Review changes (2026-12-03): the PR #98 review's six suggestions.
   `orderby` on the thread list is optional in `main.tsp`, as the service
   takes it; `thread list --orderby` defaults to `modifiedTimestamp desc`,
