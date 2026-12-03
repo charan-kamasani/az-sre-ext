@@ -6,10 +6,10 @@ and live-verified. Priority 1 — making threads/incidents actually usable from
 a terminal — has started: the data plane is part of `az sre` (see
 [docs/shape-design.md](docs/shape-design.md#decision-3-one-cli-az-sre-for-both-planes)),
 the 27 planned commands are in
-[docs/data-plane-commands.md](docs/data-plane-commands.md), and phase 1's 12
-preview commands, `az sre thread`, `incident` and `approval`, are built and
-live-verified: seven generated, and five written by hand on generated
-operations.
+[docs/data-plane-commands.md](docs/data-plane-commands.md), and 21 preview
+commands are built and live-verified: phase 1's 12, `az sre thread`,
+`incident` and `approval`, seven generated and five written by hand on
+generated operations, and nine of phase 2's ten, all generated.
 
 ## Scope: control plane vs. data plane
 
@@ -43,7 +43,7 @@ hard part, creating a useful agent is.
 
 | Feature | Status | Blocker | Next step |
 |---|---|---|---|
-| Threads & Incidents chat UI (Priority 1 — the actual job) | In progress: phase 1 is built. `az sre thread list`, `show`, `create`, `send`, `list-messages` and `wait`, `az sre incident list`, `show` and `count`, and `az sre approval list`, `approve` and `reject` (preview) come from a provisional API description: seven are generated, and five are written by hand on generated operations. All twelve are live-verified, the incident commands on incident threads made through the agent's API | The service publishes no API description yet; incident routes need an agent with an incident platform for their success paths, and tool approvals couldn't be triggered | Build phase 2 from [docs/data-plane-commands.md](docs/data-plane-commands.md). The access model per role is the built-in SRE Agent roles, measured per route there. |
+| Threads & Incidents chat UI (Priority 1 — the actual job) | In progress: phase 1 is built. `az sre thread list`, `show`, `create`, `send`, `list-messages` and `wait`, `az sre incident list`, `show` and `count`, and `az sre approval list`, `approve` and `reject` (preview) come from a provisional API description: seven are generated, and five are written by hand on generated operations. All twelve are live-verified, the incident commands on incident threads made through the agent's API. Phase 2's `thread cancel`, `rename` and `delete`, `thread send --subagent`, `knowledge search` and `show-status`, `automation scheduled-task run` and `list-runs`, and `connector test` and `show-status` are generated the same way and live-verified | The service publishes no API description yet; incident routes need an agent with an incident platform for their success paths, and tool approvals couldn't be triggered | Build `incident create`, the last of phase 2, then phase 3, from [docs/data-plane-commands.md](docs/data-plane-commands.md). The access model per role is the built-in SRE Agent roles, measured per route there. |
 | Connector consent flow (first-time auth) | Investigated, closed as not CLI-fixable | The control plane has no public ARM action to initiate/complete OAuth consent (confirmed: no `getLoginLinks`-style operation exists anywhere in the SRE Agent control-plane source) | CLI now detects `consentStatus=PendingConsent` and surfaces a direct Azure Portal deep link via `connector show`/`list`/`create`/`update`. No further CLI work possible until the service adds a public consent-initiation action. |
 | Per-extension-type payload schema (field-level shapes for all 15 types) | 15 of 15 confirmed (`subagents` from live round trips on 2026-11-05); 13 of 15 live-verified end-to-end (PUT+GET round trip) against a real agent | None | None. |
 | Repo (code context for investigations) | Confirmed data-plane only, not something this CLI builds | N/A — architectural, not a gap | Confirmed via spec: `PUT /api/v2/repos/{repoName}` lives entirely on the agent's own data-plane endpoint. |
@@ -90,6 +90,19 @@ hard part, creating a useful agent is.
   recently active of an incident's threads, and its option stays
   `--incident-id`. Checked offline against a fake agent API; no new live
   run.
+- Phase 2 data-plane commands (2026-12-02): `thread cancel`, `rename` and
+  `delete`, `thread send --subagent`, `knowledge search` and `show-status`,
+  `automation scheduled-task run` and `list-runs`, and `connector test` and
+  `show-status`, all preview and generated from the provisional TypeSpec.
+  Every data-plane command is now marked preview by the generator, so the
+  new commands in the `knowledge`, `automation` and `connector` groups are
+  preview while those groups aren't. Live on a disposable agent: deleting a
+  thread also deleted the scheduled task bound to it, so `thread delete`'s
+  prompt says so; a task created through Azure Resource Manager has the same
+  name in the agent's API, which `run` and `list-runs` look it up by; search
+  matches are pieces of about 4,000 characters, and only a small text file's
+  is a whole JSON document. `incident create`, in phase 1's `incident` group,
+  comes next.
 - Rest of phase 1 (2026-12-02): `az sre incident list`, `show` and `count`,
   and `az sre approval list`, `approve` and `reject`, all preview.
   `incident count` and `approval approve` are generated; the other four are

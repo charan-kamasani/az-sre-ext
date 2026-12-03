@@ -18,7 +18,7 @@ from azure.cli.core.aaz import *
 class ShowStatus(AAZCommand):
     """Show the agent's connection to a connector.
 
-    Prints whether the connection is healthy, its status, such as Connecting, and the agent's message about it. Knowledge sources have no status.
+    Prints whether the connection is healthy, its status, such as Connecting or Connected, and the agent's message about it. Knowledge sources have no status.
     Needs a running agent and the SRE Agent Standard User, Author or Administrator role on it.
 
     :example: Show the agent's connection to a connector

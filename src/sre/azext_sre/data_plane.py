@@ -1479,8 +1479,8 @@ class ConnectorTest(_AgentDataPlaneCommand, _GeneratedConnectorTest):
             log = result.get("errorMessage")
             logger.debug("The agent's connection log for connector '%s':\n%s", name, _shown_lines(log or ""))
             raise CLIError(
-                f"The agent couldn't connect to connector '{name}': {_shown(_connection_errors(log)).rstrip('.')}. "
-                "Run the command with --debug to see the agent's whole connection log.")
+                f"The agent's test of connector '{name}' failed: {_shown(_connection_errors(log)).rstrip('.')}. Run "
+                "the command with --debug to see the agent's whole log.")
 
     def _not_found(self, message):
         return ResourceNotFoundError(f"Connector '{_arg_value(self.ctx.args.name)}' wasn't found on the agent.")

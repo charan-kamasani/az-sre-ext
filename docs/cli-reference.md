@@ -791,7 +791,7 @@ consentStatus is shown for EntraOAuth-backed Mcp connectors.
 
 Show the agent's connection to a connector.
 
-Prints whether the connection is healthy, its status, such as Connecting, and the agent's message about it. Knowledge sources have no status. Needs a running agent and the SRE Agent Standard User, Author or Administrator role on it.
+Prints whether the connection is healthy, its status, such as Connecting or Connected, and the agent's message about it. Knowledge sources have no status. Needs a running agent and the SRE Agent Standard User, Author or Administrator role on it.
 
 **Syntax**
 
@@ -816,7 +816,7 @@ Prints whether the connection is healthy, its status, such as Connecting, and th
 
 Test the agent's connection to a connector.
 
-The agent connects with the connector's saved settings and lists the tools the connector offers. It tests only some types of connector, such as MCP and Kusto connectors, and refuses the others. If the test fails, so does the command, with the error lines of the agent's connection log; --debug shows the whole log. Needs a running agent and the SRE Agent Author or Administrator role on it.
+The agent connects with the connector's saved settings and lists the tools the connector offers. It tests only some types of connector, such as MCP and Kusto connectors, and refuses the others. If the test fails, so does the command, with the error lines of the agent's log; --debug shows the whole log. Needs a running agent and the SRE Agent Author or Administrator role on it.
 
 **Syntax**
 
@@ -1512,7 +1512,7 @@ List an SRE Agent's knowledge sources (files and web pages).
 
 Search the agent's memory.
 
-Searches the documents in the agent's memory, which include the files added with 'az sre knowledge create', and prints the matches, most relevant first. A match that's a stored JSON document, as a small text file's is, prints as that document; other matches print as text. Needs a running agent and the SRE Agent Reader, Standard User or Administrator role on it.
+Searches the documents in the agent's memory, which include the files added with 'az sre knowledge create', and prints the matches, most relevant first. Each match is a piece of a document of up to about 4,000 characters. A small text file's match is the file's whole stored JSON document, which prints as that document; other matches, such as the pieces of a longer file, print as text. Needs a running agent and the SRE Agent Reader, Standard User or Administrator role on it.
 
 **Syntax**
 
@@ -3142,7 +3142,7 @@ Resume a paused scheduled task.
 
 Run a scheduled task now.
 
-Runs the task even when it's paused, and prints the run without waiting for it. Its threadId is the thread the agent works in, which 'az sre thread wait' can wait on. success says whether the run started; 'az sre automation scheduled-task list-runs' shows how it went. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
+Runs the task even when it's paused, and prints the run as it starts, with completed false. Its threadId is the thread the agent works in, which 'az sre thread wait' can wait on. 'az sre automation scheduled-task list-runs' shows the run with completed true and its duration once the agent has finished. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
 **Syntax**
 
