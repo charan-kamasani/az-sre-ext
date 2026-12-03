@@ -6,9 +6,10 @@ and live-verified. Priority 1 — making threads/incidents actually usable from
 a terminal — has started: the data plane is part of `az sre` (see
 [docs/shape-design.md](docs/shape-design.md#decision-3-one-cli-az-sre-for-both-planes)),
 the 27 planned commands are in
-[docs/data-plane-commands.md](docs/data-plane-commands.md), and six preview
-`az sre thread` commands are built and live-verified: five generated, and
-`thread wait` written by hand.
+[docs/data-plane-commands.md](docs/data-plane-commands.md), and phase 1's 12
+preview commands, `az sre thread`, `incident` and `approval`, are built and
+live-verified: seven generated, and five written by hand on generated
+operations.
 
 ## Scope: control plane vs. data plane
 
@@ -42,7 +43,7 @@ hard part, creating a useful agent is.
 
 | Feature | Status | Blocker | Next step |
 |---|---|---|---|
-| Threads & Incidents chat UI (Priority 1 — the actual job) | In progress: `az sre thread list`, `show`, `create`, `send` and `list-messages` (preview) are generated from a provisional API description, `thread wait` is written by hand on the generated message list, and all six are live-verified | The service publishes no API description yet; incident routes need an agent with an incident platform | Build the rest of phase 1 (`incident`, `approval`) from [docs/data-plane-commands.md](docs/data-plane-commands.md). The access model per role is the built-in SRE Agent roles, measured per route there. |
+| Threads & Incidents chat UI (Priority 1 — the actual job) | In progress: phase 1 is built. `az sre thread list`, `show`, `create`, `send`, `list-messages` and `wait`, `az sre incident list`, `show` and `count`, and `az sre approval list`, `approve` and `reject` (preview) come from a provisional API description: seven are generated, and five are written by hand on generated operations. All twelve are live-verified, the incident commands on incident threads made through the agent's API | The service publishes no API description yet; incident routes need an agent with an incident platform for their success paths, and tool approvals couldn't be triggered | Build phase 2 from [docs/data-plane-commands.md](docs/data-plane-commands.md). The access model per role is the built-in SRE Agent roles, measured per route there. |
 | Connector consent flow (first-time auth) | Investigated, closed as not CLI-fixable | The control plane has no public ARM action to initiate/complete OAuth consent (confirmed: no `getLoginLinks`-style operation exists anywhere in the SRE Agent control-plane source) | CLI now detects `consentStatus=PendingConsent` and surfaces a direct Azure Portal deep link via `connector show`/`list`/`create`/`update`. No further CLI work possible until the service adds a public consent-initiation action. |
 | Per-extension-type payload schema (field-level shapes for all 15 types) | 15 of 15 confirmed (`subagents` from live round trips on 2026-11-05); 13 of 15 live-verified end-to-end (PUT+GET round trip) against a real agent | None | None. |
 | Repo (code context for investigations) | Confirmed data-plane only, not something this CLI builds | N/A — architectural, not a gap | Confirmed via spec: `PUT /api/v2/repos/{repoName}` lives entirely on the agent's own data-plane endpoint. |
@@ -50,6 +51,29 @@ hard part, creating a useful agent is.
 
 ## Implementation progress
 
+- Rest of phase 1 (2026-12-02): `az sre incident list`, `show` and `count`,
+  and `az sre approval list`, `approve` and `reject`, all preview.
+  `incident count` and `approval approve` are generated; the other four are
+  written by hand on generated operations. `incident show` shows the most
+  recently active thread when an incident has several, with a warning that
+  names the others, and looks a GUID up as an Azure Monitor alert ID when no
+  thread has it as its incident ID. `approve` names the command and asks
+  first, `--yes` skips the question, and it then waits up to 10 minutes for
+  the command to run and prints its status. A command the agent's identity
+  lacks permissions for waits for authorization, and approving it again
+  asks with the scope and runs it once with the caller's permissions. A 403
+  for a command only one role can run now names that role. Live on a
+  disposable agent: incident threads made through the agent's API with an
+  incident ID for `incident list`, `show` and `count` and their filters,
+  where `threadsCountByStatus` applied the filter before counting; an
+  approved tag command that ran with the agent's identity; a rejected one
+  that never ran; a command the agent's identity couldn't run that waited
+  for authorization, then ran with the approver's permissions; and Reader,
+  who could list approvals and read incidents but got the 403 naming
+  Administrator from `approve` and `reject`. With Azure Monitor as the
+  platform and the agent's identities limited to its resource group, fired
+  activity log alerts didn't become incidents in 28 minutes, so the lookup
+  by alert ID and the platform's statuses are still to confirm live.
 - `list-messages --top` while the agent writes (2026-12-03): the service
   puts a reply still being written first on every page, and whether it
   counts toward `top` is to confirm live. If it does, `--top N` listed one

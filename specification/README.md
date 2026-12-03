@@ -19,8 +19,8 @@ regenerate (see [CONTRIBUTING.md](../CONTRIBUTING.md#regenerating-the-generated-
 ## Agent data plane (provisional)
 
 The agent's own API (the endpoint in the agent's `properties.agentEndpoint`),
-which the preview `az sre thread` commands use, has no published contract
-yet. It's described in TypeSpec, in
+which the preview `az sre thread`, `incident` and `approval` commands use, has
+no published contract yet. It's described in TypeSpec, in
 [`app/data-plane/Microsoft.App/SreAgent/main.tsp`](app/data-plane/Microsoft.App/SreAgent/main.tsp).
 That's the file to edit. `scripts/compile_data_plane_spec.py` compiles it,
 with the `@azure-tools/typespec-autorest` emitter that `tspconfig.yaml` next to
@@ -81,8 +81,8 @@ What the description says:
   it threads come oldest first, so the generator gives `--orderby` a default
   of `modifiedTimestamp desc`. The message list declares no `orderby`:
   messages come oldest first without it.
-- Threads, messages, attention items and subagents spread `Record<unknown>`,
-  so fields the service adds are kept.
+- Response models spread `Record<unknown>`, so fields the service adds are
+  kept.
 - Every operation can return `ErrorResponse`, the
   `{"error": {"code", "message"}}` shape, the only one aaz-dev accepts. The
   service also returns problem details, `{"error": "..."}`,
