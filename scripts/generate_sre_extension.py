@@ -176,7 +176,12 @@ DATA_PLANE_ARGS = {
         "group": "",
         "help": {"short": f"The message to send. {_SHORTHAND_NOTE}"},
     },
-    (("sre", "thread", "list"), "$Query.top"): {"help": {"short": "Maximum number of threads to list."}},
+    (("sre", "thread", "list"), "$Query.top"): {
+        "help": {
+            "short": "Maximum number of threads to list. If there are more, a warning gives the --skip value that "
+                     "lists the next ones.",
+        },
+    },
     (("sre", "thread", "list"), "$Query.filter"): {
         "help": {
             "short": "OData filter for anything the other options don't cover, such as \"source eq 'Incident'\". "

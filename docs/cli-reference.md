@@ -2101,7 +2101,7 @@ List threads, most recently active first.
 | `--filter` | String | No |  |  | OData filter for anything the other options don't cover, such as "source eq 'Incident'". A value that starts with a single quote, or is exactly null or ??, is read as shorthand syntax; to pass it as written, wrap it in single quotes and write each single quote in it as '/. |
 | `--orderby` | String | No | modifiedTimestamp desc |  | OData sort order, such as "createdTimestamp desc" or "title". |
 | `--skip` | Integer | No |  |  | Number of threads to skip, for paging. |
-| `--top` | Integer | No | 25 |  | Maximum number of threads to list. |
+| `--top` | Integer | No | 25 |  | Maximum number of threads to list. If there are more, a warning gives the --skip value that lists the next ones. |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
 | `--title-contains` | String | No |  |  | Only threads whose title contains this text, ignoring case. A value that starts with a single quote, or is exactly null or ??, is read as shorthand syntax; to pass it as written, wrap it in single quotes and write each single quote in it as '/. |
 | `--needs-attention` | Boolean | No |  | `false`, `true` | List what's waiting on you across the agent instead of threads, such as agent commands that need approval. Ignores the other options. |

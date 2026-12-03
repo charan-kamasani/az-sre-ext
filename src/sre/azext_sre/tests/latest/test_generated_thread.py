@@ -4,6 +4,7 @@ import io
 import json
 import logging
 import os
+import re
 import tempfile
 import time
 import types
@@ -37,6 +38,30 @@ NOT_FOUND = {"type": "https://tools.ietf.org/html/rfc9110#section-15.5.5", "titl
 
 def _message(role, text, **fields):
     return {"id": "m", "author": {"role": role}, "text": text, **fields}
+
+
+def _numbered_id(number):
+    return f"00000000-0000-0000-0000-{number:012d}"
+
+
+def _conversation(count):
+    """count complete messages, a user's and the agent's in turn."""
+    return [_message("User" if number % 2 == 0 else "SREAgent", f"Message {number}", id=_numbered_id(number))
+            for number in range(count)]
+
+
+def _pages(items, writing=None, writing_counts=True, state=None):
+    """An answer to a list request that serves items a page at a time by top and skip, as the agent's API does.
+
+    With writing, every page starts with that reply still being written, as the service puts it while the agent
+    writes. Whether the service counts it toward top isn't known, so writing_counts says whether it does."""
+    def answer(query):
+        skip, top = int(query.get("skip", ["0"])[0]), int(query["top"][0])
+        page = items[skip:skip + top]
+        if writing is not None:
+            page = [writing, *items[skip:skip + max(top - 1, 0)]] if writing_counts else [writing, *page]
+        return 200, {"value": page, **({"state": state} if state else {})}
+    return answer
 
 
 # A message's content fields, as the agent's API returned them in a live run: each is null unless the message
@@ -106,8 +131,8 @@ class ThreadCommandTests(unittest.TestCase):
         self.endpoint = ENDPOINT
         # What the ARM lookup of the agent answers: (status, body).
         self.arm = None
-        # (method, path) -> responses, each (status, body[, content type[, headers]]) or an exception to raise;
-        # the last one repeats.
+        # (method, path) -> responses, each (status, body[, content type[, headers]]), an exception to raise, or a
+        # function that returns one from the request's query; the last one repeats.
         self.routes = {}
 
     def _route(self, method, path, *responses):
@@ -138,6 +163,8 @@ class ThreadCommandTests(unittest.TestCase):
             response = responses.pop(0) if len(responses) > 1 else responses[0]
             if isinstance(response, BaseException):
                 raise response
+            if callable(response):
+                response = response(parse_qs(url.query))
             status, body, *rest = response
             content_type = rest[0] if rest and rest[0] else content_type
             headers = rest[1] if len(rest) > 1 else headers
@@ -177,26 +204,73 @@ class ThreadCommandTests(unittest.TestCase):
     def _arm_lookups(self):
         return sum(urlparse(r.url).hostname == "management.azure.com" for r in self.requests)
 
+    def _assert_same_items(self, actual, expected):
+        """assertEqual for lists of thousands of items, without unittest's diff of them, which takes minutes: says
+        how many there are and where they first differ."""
+        if actual != expected:
+            first = next((index for index, (item, wanted) in enumerate(zip(actual, expected)) if item != wanted),
+                         min(len(actual), len(expected)))
+            self.fail(f"{len(actual)} items, expected {len(expected)}; they first differ at index {first}: "
+                      f"{actual[first:first + 1]} instead of {expected[first:first + 1]}")
+
     def test_list_sends_the_newest_first_order_unless_told_otherwise(self):
         # Without orderby the service lists the oldest threads first.
         self._route("GET", THREADS, (200, {"value": [{"id": THREAD, "futureField": {"kept": True}}]}))
         self.assertEqual(self._invoke("list"), [{"id": THREAD, "futureField": {"kept": True}}])
         self._invoke("list", "--orderby", "createdTimestamp")
         self.assertEqual([call[2] for call in self._calls()], [
-            {"orderby": ["modifiedTimestamp desc"], "top": ["25"]}, {"orderby": ["createdTimestamp"], "top": ["25"]}])
+            {"orderby": ["modifiedTimestamp desc"], "top": ["26"]}, {"orderby": ["createdTimestamp"], "top": ["26"]}])
 
     def test_list_joins_title_contains_to_the_filter(self):
         self._route("GET", THREADS, (200, {"value": []}))
         self._invoke("list", "--top", "5", "--skip", "10", "--filter", "source eq 'Incident'",
                      "--title-contains", "O'Brien")
         self.assertEqual(self._calls()[0][2], {
-            "orderby": ["modifiedTimestamp desc"], "top": ["5"], "skip": ["10"],
+            "orderby": ["modifiedTimestamp desc"], "top": ["6"], "skip": ["10"],
             "filter": ["(source eq 'Incident') and contains(tolower(title),'o''brien')"]})
 
+    def test_list_warns_when_there_are_more_threads_than_top(self):
+        # The API gives no nextLink or total, so the CLI asks for one thread more than --top.
+        threads = [{"id": _numbered_id(number)} for number in range(3)]
+        self._route("GET", THREADS, _pages(threads))
+        code, output, errors = self._run("list", "--top", "2")
+        self.assertEqual((code, json.loads(output)), (0, threads[:2]), errors)
+        self.assertIn("There are more threads than the 2 listed. Run the same command with --skip 2 to list the next "
+                      "ones, or with a larger --top.", errors)
+        # No warning when the threads end at exactly --top, when the request is capped at the largest top, or for
+        # --top 0, which still asks for none.
+        for top, listed in (("3", threads), ("2147483647", threads), ("0", [])):
+            with self.subTest(top=top):
+                code, output, errors = self._run("list", "--top", top)
+                self.assertEqual((code, json.loads(output)), (0, listed), errors)
+                self.assertNotIn("more threads", errors)
+        self.assertEqual([call[2]["top"] for call in self._calls()], [["3"], ["4"], ["2147483647"], ["0"]])
+
+    def test_list_pages_through_thousands_of_threads(self):
+        # Following each warning's --skip value lists every thread once, in the service's order.
+        threads = [{"id": _numbered_id(number), "title": f"Thread {number}"} for number in range(2500)]
+        self._route("GET", THREADS, _pages(threads))
+        listed, skips = [], ["0"]
+        for _ in range(5):
+            code, output, errors = self._run("list", "--top", "1000", "--skip", skips[-1])
+            self.assertEqual(code, 0, errors)
+            listed.extend(json.loads(output))
+            more = re.search(r"--skip (\d+)", errors)
+            if not more:
+                break
+            skips.append(more.group(1))
+        self._assert_same_items(listed, threads)
+        # The last page doesn't warn: a warning there would send one more, empty, request and still list the same.
+        self.assertEqual(skips, ["0", "1000", "2000"])
+
     def test_list_needs_attention_uses_its_own_route(self):
-        item = {"threadId": THREAD, "pendingOn": "Approval, CliExecution", "executionType": "azCliExecution"}
-        self._route("GET", f"{THREADS}/needsAttention", (200, {"value": [item]}))
-        self.assertEqual(self._invoke("list", "--needs-attention", "--title-contains", "x"), [item])
+        # It isn't paged, so it returns every item, however many --top would list.
+        items = [{"threadId": THREAD, "pendingOn": "Approval, CliExecution", "executionId": str(number)}
+                 for number in range(30)]
+        self._route("GET", f"{THREADS}/needsAttention", (200, {"value": items}))
+        code, output, errors = self._run("list", "--needs-attention", "--title-contains", "x")
+        self.assertEqual((code, json.loads(output)), (0, items), errors)
+        self.assertNotIn("more threads", errors)
         self.assertEqual(self._calls(), [("GET", f"{THREADS}/needsAttention", {})])
         self.assertEqual(self._arm_lookups(), 1)
 
@@ -388,6 +462,41 @@ class ThreadCommandTests(unittest.TestCase):
                     (200, {"value": [_message("User", "And?"), _message("SREAgent", "New.")], "state": "Idle"}))
         self.assertEqual(self._invoke("wait", "-t", THREAD)["reply"], "New.")
 
+    def test_wait_on_a_long_thread_reads_it_once_then_from_the_last_user_message(self):
+        # The API gives no total, so the first check reads the thread from the start to find the last user message;
+        # later checks, and the reply, read only from that message on.
+        thread = []
+
+        def serve(polls):
+            """Answers the state checks (top=0) with polls, each a state and the reply the agent adds by then."""
+            polls = iter(polls)
+
+            def answer(query):
+                top, skip = int(query["top"][0]), int(query["skip"][0])
+                if top:
+                    return 200, {"value": thread[skip:skip + top], "state": "Idle"}
+                state, reply = next(polls)
+                if reply:
+                    thread.append(_message("SREAgent", reply))
+                return 200, {"value": [], "state": state}
+            return answer
+
+        def reads():
+            return [int(query["skip"][0]) for _, _, query in self._calls() if query["top"] != ["0"]]
+
+        thread[:] = [*_conversation(2498), _message("User", "And the last one?")]
+        self._route("GET", MESSAGES, serve([("Idle", None), ("Idle", None), ("Processing", None),
+                                            ("Idle", "That's all.")]))
+        self.assertEqual(self._invoke("wait", "-t", THREAD)["reply"], "That's all.")
+        self.assertEqual(reads(), [*range(0, 2500, 100), 2498, 2498])
+
+        # When the agent is already working on the last message, the thread is read once, after it has finished.
+        thread[:] = [*_conversation(2498), _message("User", "And the last one?")]
+        self.requests.clear()
+        self._route("GET", MESSAGES, serve([("Processing", None), ("Idle", "That's all.")]))
+        self.assertEqual(self._invoke("wait", "-t", THREAD)["reply"], "That's all.")
+        self.assertEqual(reads(), [*range(0, 2600, 100)])
+
     def test_wait_gives_up_when_the_agent_doesnt_start(self):
         self._route("GET", MESSAGES, (200, {"value": [_message("User", "Why?")], "state": "Idle"}))
         self._use_a_fake_clock()
@@ -560,6 +669,16 @@ class ThreadCommandTests(unittest.TestCase):
                     (200, {"value": [writing, *stored[99:]], "state": "Processing"}))
         self.assertEqual(self._invoke("list-messages", "-t", THREAD), stored)
         self.assertEqual([call[2]["skip"] for call in self._calls()], [["0"], ["99"]])
+
+    def test_list_messages_reads_thousands_of_messages_once_each(self):
+        # While the agent writes a reply, every page starts with it, whether or not the service counts it toward top.
+        stored = _conversation(2500)
+        writing = _message("SREAgent", "Becau", isComplete=False)
+        for counts in (True, False):
+            with self.subTest(writing_counts_toward_top=counts):
+                self._route("GET", MESSAGES, _pages(stored, writing, counts, state="Processing"))
+                self._assert_same_items(self._invoke("list-messages", "-t", THREAD), stored)
+                self._assert_same_items(self._invoke("list-messages", "-t", THREAD, "--skip", "250"), stored[250:])
 
     def test_wait_points_to_pending_approvals(self):
         pending = _message("SREAgent", "", azCliExecution={"status": "Pending", "command": "az group update -n rg"})

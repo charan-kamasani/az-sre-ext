@@ -62,6 +62,8 @@ WAIT_INTERVAL_SECONDS = 1
 NOT_STARTED_SECONDS = 60
 # There's no largest page, so this only bounds how much each request returns.
 MESSAGES_PAGE_SIZE = 100
+# The largest --top and --skip, since the API description declares them as 32-bit integers.
+MAX_PAGING_VALUE = 2147483647
 THREAD_FILTER_FIELDS = (
     "source, title, id, incidentId, incidentStatus, threadOrigin, agentMode, favorite and modelTier")
 # 'thread list --orderby': the default, which scripts/generate_sre_extension.py sets, and the fields seen to work.
@@ -309,6 +311,8 @@ class ThreadList(_AgentDataPlaneCommand, _GeneratedThreadList):
     ThreadsListNeedsAttention = _GeneratedThreadListNeedsAttention.ThreadsListNeedsAttention
     # The --filter value as given, before --title-contains joins it.
     _given_filter = None
+    # The --top value as given, when the request asks for one more thread to find out whether there are more.
+    _given_top = None
 
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
@@ -334,6 +338,21 @@ class ThreadList(_AgentDataPlaneCommand, _GeneratedThreadList):
             # OData string literals escape a single quote by doubling it.
             clause = "contains(tolower(title),'{}')".format(title.lower().replace("'", "''"))
             self.ctx.args.filter = f"({self._given_filter}) and {clause}" if self._given_filter else clause
+        self._given_top = None
+        top = _arg_value(self.ctx.args.top)
+        if top and not _arg_value(self.ctx.args.needs_attention):
+            # The API returns no nextLink or total, so one thread more than --top says whether there are more.
+            self._given_top = top
+            self.ctx.args.top = min(top + 1, MAX_PAGING_VALUE)
+
+    def _output(self, *args, **kwargs):
+        threads = super()._output(*args, **kwargs)
+        if self._given_top is None or not isinstance(threads, list) or len(threads) <= self._given_top:
+            return threads
+        logger.warning(
+            "There are more threads than the %s listed. Run the same command with --skip %s to list the next ones, "
+            "or with a larger --top.", self._given_top, (_arg_value(self.ctx.args.skip) or 0) + self._given_top)
+        return threads[:self._given_top]
 
     def _execute_operations(self):
         if not _arg_value(self.ctx.args.needs_attention):

@@ -89,7 +89,7 @@ class List(AAZCommand):
         )
         _args_schema.top = AAZIntArg(
             options=["--top"],
-            help="Maximum number of threads to list.",
+            help="Maximum number of threads to list. If there are more, a warning gives the --skip value that lists the next ones.",
             default=25,
             fmt=AAZIntArgFormat(
                 maximum=2147483647,

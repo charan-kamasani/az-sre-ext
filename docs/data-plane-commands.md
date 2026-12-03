@@ -163,7 +163,7 @@ List threads, most recently active first.
 | `--title-contains` | No | | Only threads whose title contains this text, ignoring case | `filter=contains(tolower(title),'<text>')`, with the text lowercased and each `'` doubled |
 | `--filter` | No | | An OData filter for anything the other options don't cover | `filter`. With `--title-contains`, it's wrapped in parentheses and joined with `and` |
 | `--orderby` | No | `modifiedTimestamp desc` | An OData sort order. The default lists the most recently active threads first | `orderby` |
-| `--top` | No | 25 | Maximum number of threads, 0 to 2147483647 | `top` |
+| `--top` | No | 25 | Maximum number of threads, 0 to 2147483647. If there are more, a warning gives the `--skip` value that lists the next ones | `top`, plus one (see below) |
 | `--skip` | No | 0 | Threads to skip, for paging | `skip` |
 
 REST:
@@ -171,6 +171,13 @@ REST:
   `orderby` threads come oldest first, so the CLI sends `--orderby`'s default. `orderby` also
   worked on `createdTimestamp`, ascending and descending, and on `title`. An `orderby` the agent
   can't run returns 500 with the web page, like a bad filter.
+- The API returns no `nextLink` or total, so the CLI asks for one thread more than `--top`, at most
+  2147483647. If that extra thread comes back, the CLI leaves it out and warns that there are more
+  threads, naming the `--skip` value that lists the next ones: `--skip` plus `--top`. `--top 0`
+  still asks for none, and `--needs-attention` isn't paged.
+- Paging is by offset, so a thread that becomes active between two calls moves to the front and
+  shifts the pages after it: one thread can be listed twice and another missed.
+  `--orderby createdTimestamp` lists the oldest first, so new threads don't move earlier pages.
 - Thread fields include `id`, `title`, `source` (`Conversation`, `Incident` or `ScheduledTask`),
   `createdTimestamp`, `modifiedTimestamp`, `status` (an object with `actionsStatus` and
   `incidentStatus`), `incidentDetails`, `agentMode`, `activatedHooks` and `deactivatedHooks`.
@@ -744,7 +751,7 @@ What the generator expresses and what `azext_sre/data_plane.py` adds:
 | Command and option names, help, examples and the preview flag | `--agent-url`, which skips the ARM lookup, and the https `*.azuresre.ai` check on any endpoint |
 | The agent endpoint from ARM and the `https://azuresre.dev` token | A clear error for an agent without an endpoint yet. Per-call options: no redirects, since azure-core keeps the token from a request redirected to another host but some versions send it again when that request is retried; and none of azure-core's status retries, so that `agent_api.py`'s rules decide what's sent again |
 | Requests: paths, escaped IDs, query parameters including `--orderby` and its default, and JSON bodies with `--message` and `--subagent` | Readable errors for the five error shapes and the HTML pages, roles on a 403, and the stopped-agent 404, also from `agent_api.py` |
-| Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, and no empty message or subagent name | `--title-contains` and `--needs-attention` on `thread list` |
+| Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, and no empty message or subagent name | `--title-contains`, `--needs-attention`, and the warning when there are more threads than `--top`, on `thread list` |
 | Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, the question `send` asks before it cancels pending approvals, and `thread wait` with its approval and question hints and a reply without the agent's reasoning summaries, which `create` and `send` run, saying how to keep waiting if it fails. Text the agent wrote shows its characters that aren't printable as escapes |
 
 The generator only accepts error responses shaped like `{"error": {"code", "message"}}`, so the
