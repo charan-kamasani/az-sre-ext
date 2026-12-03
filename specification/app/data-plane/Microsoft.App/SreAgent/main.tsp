@@ -166,7 +166,7 @@ model StatusCount {
 
 // The message fields that hold agent commands. Each kind's routes are under /api/v1/{executionType}; the other
 // execution fields of a message, such as mcpToolExecution, have no action route (405 in the live checks).
-/** The kinds of agent command that wait for approval in review mode. */
+/** The kinds of agent command that can wait for approval in review mode. */
 union ExecutionType {
   "azCliExecution",
   "kubectlExecution",
@@ -177,7 +177,7 @@ union ExecutionType {
 model Execution {
   id?: string;
 
-  /** Seen: Pending, Running, PendingAuthorization, Completed and Cancelled. */
+  /** Seen: Pending, Running, PendingAuthorization, Completed, Failed and Cancelled. */
   status?: string;
 
   command?: string;

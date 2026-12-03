@@ -486,7 +486,7 @@ Wait for an SRE Agent to reach a desired state.
 
 Approve or reject the commands an SRE Agent waits to run.
 
-In review mode, the agent asks before it runs a command, such as an Azure CLI, kubectl or psql command. These commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it. Listing takes any SRE Agent role; approving or rejecting takes Administrator. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
+In review mode, the agent can ask before it runs an Azure CLI, kubectl or psql command, such as one that changes resources. These commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it. Listing takes any SRE Agent role; approving or rejecting takes Administrator. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
 
 | Verb | Exact syntax |
 | --- | --- |
@@ -498,7 +498,7 @@ In review mode, the agent asks before it runs a command, such as an Azure CLI, k
 
 Approve an agent command and wait until it has run.
 
-In review mode, the agent waits for approval before it runs a command. A command waiting with status Pending runs with the agent's own identity. If that identity lacks a permission the command needs, the command waits again, with status PendingAuthorization; approving it then runs it once with your own Azure permissions, which the agent doesn't keep. It shows the agent command and asks before approving it. --yes skips the question, except for a command waiting with status PendingAuthorization, which also needs --use-my-permissions. Then it waits up to 10 minutes for the agent command to run, and prints that command's status and output. The agent then goes on with the thread. It exits with an error if the agent command ends without completing, such as when it fails or is cancelled. If the agent command waits with status PendingAuthorization again, it prints the status with a warning that says how to approve it. Needs a running agent and the SRE Agent Administrator role on it.
+In review mode, the agent can wait for approval before it runs a command, such as one that changes resources. A command waiting with status Pending runs with the agent's own identity. If that identity lacks a permission the command needs, the command waits again, with status PendingAuthorization; approving it then runs it once with your own Azure permissions, which the agent doesn't keep. It shows the agent command and asks before approving it. --yes skips the question, except for a command waiting with status PendingAuthorization, which also needs --use-my-permissions. Then it waits up to 10 minutes for the agent command to run, and prints that command's status and output. The agent then goes on with the thread. It exits with an error if the agent command ends without completing, such as when it fails or is cancelled. If the agent command waits with status PendingAuthorization again, it prints the status with a warning that says how to approve it. Needs a running agent and the SRE Agent Administrator role on it.
 
 **Syntax**
 
@@ -532,7 +532,7 @@ In review mode, the agent waits for approval before it runs a command. A command
 
 List the agent commands waiting for approval.
 
-In review mode, the agent waits for approval before it runs a command, such as an Azure CLI, kubectl or psql command. This lists the commands waiting across the agent, or in one thread with --thread-id. 'az sre approval approve' and 'reject' take a command's threadId and id. A command with status PendingAuthorization was approved, but the agent's own identity lacks a permission the command needs; approving it again runs it with yours. A thread waiting for an approval of another kind is named in a warning; approve or reject that one in the SRE Agent portal. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+In review mode, the agent can wait for approval before it runs an Azure CLI, kubectl or psql command, such as one that changes resources. This lists the commands waiting across the agent, or in one thread with --thread-id. 'az sre approval approve' and 'reject' take a command's threadId and id. A command with status PendingAuthorization was approved, but the agent's own identity lacks a permission the command needs; approving it again runs it with yours. A thread waiting for an approval of another kind is named in a warning; approve or reject that one in the SRE Agent portal. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
 **Syntax**
 
