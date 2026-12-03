@@ -6,6 +6,8 @@ repositories, data connectors, tools, skills, scheduled tasks, and incident
 response plans under `az sre`. In preview, `az sre thread` also chats with a
 running agent through the agent's own API, and `az sre incident` and
 `az sre approval` read its incidents and decide on the commands it waits to run.
+A few `knowledge`, `automation scheduled-task` and `connector` commands also
+use that API, for example to search the agent's memory or test a connector.
 
 > [!NOTE]
 > This project is in preview. The command surface is not stable. Use it in
@@ -139,25 +141,25 @@ az group delete \
 |---|---|---|
 | `agent` | `create, show, list, update, delete, start, stop, list-models, wait`<br>**settings:** `show, update` | Manage the core SRE Agent lifecycle and global settings (tool/skill permissions, custom instructions, approval expiration). |
 | `access` | `grant, list, revoke` | Grant, list, or revoke built-in RBAC roles (admin, user, author, reader) on the agent. |
-| `connector` | `create, show, list, update, delete, list-secret` | Connect the agent to external data sources. Now accepts friendly names (Azure Data Explorer, Custom MCP, Microsoft IcM, Microsoft DGrep) as well as raw wire values. Set up Outlook, Teams and other managed connectors in the portal. |
+| `connector` | `create, show, list, update, delete, list-secret, test, show-status` | Connect the agent to external data sources. Now accepts friendly names (Azure Data Explorer, Custom MCP, Microsoft IcM, Microsoft DGrep) as well as raw wire values. Set up Outlook, Teams and other managed connectors in the portal. `test` and `show-status` (preview) check the agent's connection to a connector through the agent's own API, and need an SRE Agent role on the agent. |
 | `endpoint` | `show` | Resolve the agent's live endpoint URL. |
 | `hook` | `create, show, list, delete` | Manage lifecycle hooks (Start, PreToolUse, PostToolUse, Stop) that run prompts or scripts. |
 | `identity` | `assign, show, remove` | Manage the agent's managed identity. |
 | `response-plan` | `create, show, list, delete, enable, disable` | Route matching incidents to a subagent, with optional instructions (portal: Incidents > "Triggers & response plans"). |
 | `instructions` | `create, show, list, delete` | Manage the agent's always-on custom instructions. |
-| `knowledge` | `create, show, list, delete` | Add files or web pages the agent can read and reason over. |
+| `knowledge` | `create, show, list, delete, search, show-status` | Add files or web pages the agent can read and reason over. `search` and `show-status` (preview) search the agent's memory and show whether it's ready, through the agent's own API, and need an SRE Agent role on the agent. |
 | `managed-resource` | `grant, list, revoke` | Allow the agent's identity to monitor resources outside its resource group. |
 | `network` | `update` | Configure VNet injection and sandbox egress allowlist (Preview). |
 | `plugin` | **marketplace:** `create, show, list, delete`<br>**install:** `create, show, list, delete` | Connect a plugin marketplace and install specific plugins from it. |
 | `repo` | `connect` | Connect a GitHub or Azure DevOps repository with automatic authentication configuration. |
 | `skill` | `create, show, list, delete` | Create and manage custom SKILL.md-based skills. |
 | `subagent` | `create, show, list, delete` | Manage named subagents the main agent hands work to (portal: Agent Canvas). |
-| `thread` (preview) | `create, send, wait, list, show, list-messages, list-needs-attention` | Start and continue conversations with a running agent, read its replies, and list what's waiting on you, such as agent commands to approve. Needs an SRE Agent role on the agent; see the [data-plane plan](docs/data-plane-commands.md). |
+| `thread` (preview) | `create, send, wait, cancel, list, show, list-messages, list-needs-attention, rename, delete` | Start and continue conversations with a running agent, read its replies, stop its current run, rename or delete a conversation, and list what's waiting on you, such as agent commands to approve. Needs an SRE Agent role on the agent, and deleting a thread needs the SRE Agent Administrator role; see the [data-plane plan](docs/data-plane-commands.md). |
 | `incident` (preview) | `list, show, count` | Read the incidents a running agent works on; each is a thread. Needs an SRE Agent role on the agent. |
 | `approval` (preview) | `list, approve, reject` | List the commands a running agent waits for approval to run, and approve or reject one. Approving and rejecting need the SRE Agent Administrator role. |
 | `tool` | `create, show, list, delete` | Manage custom tools the agent can invoke. |
 | `usage` | `list` | View agent usage and billing statistics. |
-| `automation` | **scheduled-task:** `create, show, list, delete, pause, resume`<br>**http-trigger:** `create, show, list, delete, invoke` | Manage scheduled runs and inbound webhook triggers. |
+| `automation` | **scheduled-task:** `create, show, list, delete, pause, resume, run, list-runs`<br>**http-trigger:** `create, show, list, delete, invoke` | Manage scheduled runs and inbound webhook triggers. `scheduled-task run` and `list-runs` (preview) run a task now and list its runs, through the agent's own API, and need an SRE Agent role on the agent. |
 
 Run `az sre <group> --help` for any group.
 
@@ -206,8 +208,9 @@ pip install azure-cli-core azure-cli-testsdk msrest azure-common build setuptool
 
 Most commands are generated from the `Microsoft.App/agents` API spec under
 `azext_sre/aaz/latest/`. Don't edit those by hand. Hand-written behavior lives in
-`azext_sre/custom.py`, and in `azext_sre/data_plane.py` for the `thread`, `incident`
-and `approval` commands, which use the agent's own API. They're generated from a
+`azext_sre/custom.py`, and in `azext_sre/data_plane.py` for the commands that use
+the agent's own API: `thread`, `incident` and `approval`, and a few `knowledge`,
+`automation scheduled-task` and `connector` commands. They're generated from a
 provisional description of that API, except five written by hand on generated
 operations, such as `thread wait`. See the
 [development guide](docs/development.md) and

@@ -21,6 +21,11 @@ class KnowledgeCommandTests(AgentApiTestCase):
         self.assertEqual(self._calls()[0][2], {"query": ["checkout restart"]})
         self.assertEqual(len(self._invoke("search", "--text", "checkout", "--top", "2")), 2)
 
+        self.requests.clear()
+        code, _, _ = self._run("search", "--text", "checkout", "--top", "0")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(self.requests, [])
+
     def test_show_status_adds_the_indexers_status(self):
         status = {"enabled": True, "documentRetrievalEnabled": True, "trajectoryRetrievalEnabled": True,
                   "userMemoryRetrievalEnabled": True, "message": "AgentMemory is enabled"}

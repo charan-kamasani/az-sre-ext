@@ -905,8 +905,15 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertEqual(code, 3)
         self.assertIn(f"Thread '{THREAD}' wasn't found", errors)
 
-    def test_delete_deletes_the_thread(self):
+    def test_delete_asks_before_deleting_the_thread(self):
         self._route("DELETE", f"{THREADS}/{THREAD}", (204, None))
+        with patch("knack.commands.prompt_y_n", return_value=False) as prompt:
+            code, _, errors = self._run("delete", "-t", THREAD)
+        self.assertNotEqual(code, 0)
+        self.assertIn("Operation cancelled", errors)
+        self.assertIn("scheduled tasks", prompt.call_args.args[0])
+        self.assertEqual(self.requests, [])
+
         self.assertIsNone(self._invoke("delete", "-t", THREAD, "--yes"))
         self.assertEqual([call[:2] for call in self._calls()], [("DELETE", f"{THREADS}/{THREAD}")])
 

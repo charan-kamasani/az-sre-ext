@@ -405,8 +405,9 @@ DATA_PLANE_COMMAND_HELP = {
         "short": "Search the agent's memory.",
         "lines": [
             "Searches the documents in the agent's memory, which include the files added with 'az sre knowledge "
-            "create', and prints the matches, most relevant first. A match that's a stored JSON document, as a small "
-            "text file's is, prints as that document; other matches print as text.",
+            "create', and prints the matches, most relevant first. Each match is a piece of a document of up to "
+            "about 4,000 characters. A small text file's match is the file's whole stored JSON document, which "
+            "prints as that document; other matches, such as the pieces of a longer file, print as text.",
             _MEMORY_READ_ROLE_HELP,
         ],
     },
@@ -425,9 +426,10 @@ DATA_PLANE_COMMAND_HELP = {
     ("sre", "automation", "scheduled-task", "run"): {
         "short": "Run a scheduled task now.",
         "lines": [
-            "Runs the task even when it's paused, and prints the run without waiting for it. Its threadId is the "
-            "thread the agent works in, which 'az sre thread wait' can wait on. success says whether the run "
-            "started; 'az sre automation scheduled-task list-runs' shows how it went.",
+            "Runs the task even when it's paused, and prints the run as it starts, with completed false. Its "
+            "threadId is the thread the agent works in, which 'az sre thread wait' can wait on. 'az sre automation "
+            "scheduled-task list-runs' shows the run with completed true and its duration once the agent has "
+            "finished.",
             _SCHEDULED_TASK_ROLE_HELP,
         ],
     },
@@ -447,16 +449,16 @@ DATA_PLANE_COMMAND_HELP = {
         "lines": [
             "The agent connects with the connector's saved settings and lists the tools the connector offers. It "
             "tests only some types of connector, such as MCP and Kusto connectors, and refuses the others. If the "
-            "test fails, so does the command, with the error lines of the agent's connection log; --debug shows the "
-            "whole log.",
+            "test fails, so does the command, with the error lines of the agent's log; --debug shows the whole "
+            "log.",
             _CONNECTOR_WRITE_ROLE_HELP,
         ],
     },
     ("sre", "connector", "show-status"): {
         "short": "Show the agent's connection to a connector.",
         "lines": [
-            "Prints whether the connection is healthy, its status, such as Connecting, and the agent's message about "
-            "it. Knowledge sources have no status.",
+            "Prints whether the connection is healthy, its status, such as Connecting or Connected, and the agent's "
+            "message about it. Knowledge sources have no status.",
             _CONNECTOR_READ_ROLE_HELP,
         ],
     },

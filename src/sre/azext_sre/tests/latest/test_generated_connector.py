@@ -57,9 +57,9 @@ class ConnectorCommandTests(AgentApiTestCase):
                 (MCP_LOG, "Failed to initialize target 'remote' (transport=http, endpoint=https://example.com/mcp); "
                           "httpx.HTTPStatusError: Client error '405 Method Not Allowed' for url "
                           "'https://example.com/mcp'"),
-                # A log without error lines gives its last line.
-                ("Connecting to https://mycluster.kusto.windows.net\nThe cluster couldn't be reached.\n",
-                 "The cluster couldn't be reached")):
+                # A log without error lines, as a Kusto connector's test gave in a live check, is shown as it is.
+                ("KustoClient test connection requires extendedProperties.kustoConnectors with Kusto cluster URIs.",
+                 "KustoClient test connection requires extendedProperties.kustoConnectors with Kusto cluster URIs")):
             with self.subTest(summary=summary):
                 self._route("POST", f"{CONNECTORS}/my-mcp/testconnection", (200, {
                     "connectorName": "my-mcp", "success": False, "tools": [], "totalCount": 0, "errorMessage": log}))
@@ -67,7 +67,7 @@ class ConnectorCommandTests(AgentApiTestCase):
                     code, output, errors = self._run("test", "-n", "my-mcp")
                 self.assertEqual(code, 1)
                 self.assertEqual(output, "")
-                self.assertIn(f"The agent couldn't connect to connector 'my-mcp': {summary}. Run the command with "
+                self.assertIn(f"The agent's test of connector 'my-mcp' failed: {summary}. Run the command with "
                               "--debug", errors)
                 # --debug shows the whole log.
                 self.assertIn(log, "\n".join(logs.output))
@@ -83,6 +83,12 @@ class ConnectorCommandTests(AgentApiTestCase):
         self.assertIn("Upstream said: \\x1b[8mhidden\\x1b[0m. Run the command with --debug", errors)
         self.assertIn("Upstream said: \\x1b[8mhidden\\x1b[0m", "\n".join(logs.output))
         self.assertNotIn("\x1b", errors + "\n".join(logs.output))
+
+        self._route("POST", f"{CONNECTORS}/my-mcp/testconnection", (200, {
+            "connectorName": "my-mcp", "success": False, "tools": [], "totalCount": 0, "errorMessage": None}))
+        code, _, errors = self._run("test", "-n", "my-mcp")
+        self.assertEqual(code, 1)
+        self.assertIn("failed: the agent gave no details.", errors)
 
     def test_commands_check_the_name_and_explain_a_missing_connector(self):
         self._route("GET", f"{CONNECTORS}/nope", (404, NOT_FOUND))

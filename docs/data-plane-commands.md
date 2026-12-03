@@ -6,13 +6,14 @@ memory and run history. They ship in the same `az sre` extension (see
 [shape-design.md](shape-design.md#decision-3-one-cli-az-sre-for-both-planes)), are marked
 preview, and need an SRE Agent role on the agent.
 
-28 commands are planned: 13 in phase 1, 10 in phase 2 and 5 in phase 3. The 13 phase 1 commands,
-marked **Built** below, are implemented. Eight are generated from the provisional TypeSpec
-description under [`specification/app/data-plane`](../specification/README.md#agent-data-plane-provisional):
-six `thread` commands, `incident count` and `approval approve`. The other five, `thread wait`,
-`incident list` and `show`, and `approval list` and `reject`, are written by hand on generated
-operations. [CONTRIBUTING.md](../CONTRIBUTING.md#adding-an-agent-data-plane-command) explains how
-to add the rest.
+28 commands are planned: 13 in phase 1, 10 in phase 2 and 5 in phase 3. The 22 commands marked
+**Built** below are implemented: phase 1's 13 and nine of phase 2's ten. Seventeen are generated
+from the provisional TypeSpec description under
+[`specification/app/data-plane`](../specification/README.md#agent-data-plane-provisional): six
+`thread` commands of phase 1, `incident count`, `approval approve` and phase 2's nine. The other
+five, `thread wait`, `incident list` and `show`, and `approval list` and `reject`, are written by
+hand on generated operations. [CONTRIBUTING.md](../CONTRIBUTING.md#adding-an-agent-data-plane-command)
+explains how to add the rest.
 
 ## Sources
 
@@ -22,7 +23,7 @@ to add the rest.
 | The [Azure MCP Server](https://github.com/microsoft/mcp)'s SRE Agent tools (`tools/Azure.Mcp.Tools.SreAgent`) | Thread, approval and memory routes and bodies. |
 | [Agent permissions](https://learn.microsoft.com/azure/sre-agent/permissions) on Learn | The agent acts with its own identity, and asks for the user's permissions (on-behalf-of) when that identity lacks them. Only an SRE Agent Administrator can authorize that, and the agent doesn't keep the permissions. |
 | The built-in SRE Agent role definitions | Read from ARM with `az role definition list`. |
-| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` commands against seven more test agents, and the built `incident` and `approval` commands against another on 2026-12-02, and their changes since then against one more on 2026-12-03. |
+| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` commands against seven more test agents, the built `incident` and `approval` commands and the phase 2 commands against one more each on 2026-12-02, and the `incident` and `approval` commands' changes since then against another on 2026-12-03. |
 
 The agent's API has no machine-readable description, so each route below was called on a running
 agent before it was planned. Details marked "to confirm live" haven't been seen on a running agent
@@ -96,12 +97,12 @@ in bold.
 | | `list-needs-attention` | None | `GET /api/v1/threads/needsAttention` | All four roles | 1 | **Built** |
 | | `show` | **`--thread-id`** | `GET /api/v1/threads/{id}` | All four roles | 1 | **Built** |
 | | `create` | **`--message`**, `--subagent`, `--no-wait` | `POST /api/v1/threads`, then waits like `wait` | Standard User | 1 | **Built** |
-| | `send` | **`--thread-id`**, **`--message`**, `--no-wait`, `--yes`, `--subagent` (phase 2) | `POST /api/v1/threads/{id}/messages`, then waits like `wait` | Standard User | 1 | **Built** |
+| | `send` | **`--thread-id`**, **`--message`**, `--no-wait`, `--yes`, `--subagent` | `POST /api/v1/threads/{id}/messages`, then waits like `wait` | Standard User | 1 | **Built** |
 | | `list-messages` | **`--thread-id`**, `--top` (all), `--skip` | `GET /api/v1/threads/{id}/messages` | All four roles | 1 | **Built** |
 | | `wait` | **`--thread-id`**, `--timeout` (3600), `--interval` (1) | Polls `GET /api/v1/threads/{id}/messages` until the agent has answered the last message and `state` isn't `Processing` | All four roles | 1 | **Built** |
-| | `cancel` | **`--thread-id`** | `POST /api/v1/threads/{id}/cancel` | Standard User | 2 | Planned |
-| | `rename` | **`--thread-id`**, **`--title`** | `POST /api/v1/threads/{id}/title` | Standard User | 2 | Planned |
-| | `delete` | **`--thread-id`**, `--yes` | `DELETE /api/v1/threads/{id}` | Administrator only | 2 | Planned |
+| | `cancel` | **`--thread-id`** | `POST /api/v1/threads/{id}/cancel` | Standard User | 2 | **Built** |
+| | `rename` | **`--thread-id`**, **`--title`** | `POST /api/v1/threads/{id}/title` | Standard User | 2 | **Built** |
+| | `delete` | **`--thread-id`**, `--yes` | `DELETE /api/v1/threads/{id}` | Administrator only | 2 | **Built** |
 | `thread hook` | `list` | **`--thread-id`** | `GET /api/v1/threads/{id}/hooks` | All four roles | 3 | Planned |
 | | `enable`, `disable` | **`--thread-id`**, **`--name`** | `POST /api/v1/threads/{id}/hooks/{name}/activate` or `/deactivate` | Standard User | 3 | Planned |
 | `incident` | `list` | `--status`, `--title-contains`, `--top` (25), `--skip` | `GET /api/v1/threads?filter=source eq 'Incident' ...` | All four roles | 1 | **Built** |
@@ -110,13 +111,13 @@ in bold.
 | | `create` | **`--title`**, **`--description`** | `POST /api/v1/threads/incidents` | Standard User | 2 | Planned |
 | `approval` | `list` | `--thread-id` | `GET /api/v1/threads/needsAttention`, then each thread's messages | All four roles | 1 | **Built** |
 | | `approve`, `reject` | **`--thread-id`**, **`--approval-id`**, `--yes` and `--use-my-permissions` (approve only) | The thread's messages, then `POST /api/v1/{executionType}/{threadId}/{executionId}/action` and `GET .../status` | Administrator only | 1 | **Built** |
-| `knowledge` (existing) | `search` | **`--text`**, `--top` (10) | `GET /api/v1/agentmemory/documents?query=` | Reader, Standard User | 2 | Planned |
-| | `show-status` | None | `GET /api/v1/agentmemory/status` and `/indexer-status` | Reader, Standard User | 2 | Planned |
+| `knowledge` (existing) | `search` | **`--text`**, `--top` (10) | `GET /api/v1/agentmemory/documents?query=` | Reader, Standard User | 2 | **Built** |
+| | `show-status` | None | `GET /api/v1/agentmemory/status` and `/indexer-status` | Reader, Standard User | 2 | **Built** |
 | | `reindex` | None | `POST /api/v1/AgentMemory/rebuildIndex` | Standard User | 3 | Planned |
-| `automation scheduled-task` (existing) | `run` | **`--name`** | `POST /api/v1/scheduledtasks/{taskId}/execute` | Standard User | 2 | Planned |
-| | `list-runs` | **`--name`** | `GET /api/v1/scheduledtasks/{taskId}/executions` | Standard User | 2 | Planned |
-| `connector` (existing) | `test` | **`--name`** | Gets the connector, then `POST /api/v2/extendedAgent/connectors/{name}/testconnection` | Author | 2 | Planned |
-| | `show-status` | **`--name`** | `GET /api/v2/extendedAgent/connectors/{name}/status` | Standard User, Author | 2 | Planned |
+| `automation scheduled-task` (existing) | `run` | **`--name`** | `POST /api/v1/scheduledtasks/{taskId}/execute` | Standard User | 2 | **Built** |
+| | `list-runs` | **`--name`** | `GET /api/v1/scheduledtasks/{taskId}/executions` | Standard User | 2 | **Built** |
+| `connector` (existing) | `test` | **`--name`** | Gets the connector, then `POST /api/v2/extendedAgent/connectors/{name}/testconnection` | Author | 2 | **Built** |
+| | `show-status` | **`--name`** | `GET /api/v2/extendedAgent/connectors/{name}/status` | Standard User, Author | 2 | **Built** |
 | `response-plan` (existing) | `preview` | One of `--name`, `--keywords`, or `create`'s match options | `POST /api/v2/incidentManagement/incidents/query` | All four roles, to confirm live | 3 | Planned |
 
 "All four roles" means Reader, Standard User, Author and Administrator. The routes the incident
@@ -262,11 +263,14 @@ Send a message to a thread and wait for the agent's reply.
 | `--message` | Yes | | The message | `text` |
 | `--no-wait` | No | Off | Return once the message is accepted | |
 | `--yes`, `-y` | No | Off | Don't ask first when the message would cancel pending approvals | |
-| `--subagent` | No | The main agent | Phase 2. The subagent that answers this message, checked like `create --subagent` | `agent` |
+| `--subagent` | No | The main agent | The subagent that answers this message, checked like `create --subagent`. Later messages go to the main agent unless they name it too | `agent` |
 
 REST:
 - `POST /api/v1/threads/{threadId}/messages` with `{"text": "..."}` returns 201 with the message.
   Its `id` is always the empty GUID, so the reply is found after the last user message instead.
+- With `--subagent`, the body is `{"text": "...", "agent": "<name>"}`. In a live check the subagent
+  answered that message, and the main agent answered the next one, sent without it. The CLI checks
+  the name first, before it reads the thread's state or sends anything.
 - While the agent is `Processing`, the service returns 422 `{"message": "The agent is currently busy ..."}`;
   the CLI says to run `thread wait` and send again. A missing thread returns 404, and empty text
   returns 400 (the CLI refuses empty text first).
@@ -348,7 +352,7 @@ REST:
   breaks and tabs.
 - Output as for `create`.
 
-### az sre thread cancel
+### az sre thread cancel (built)
 
 **Phase 2. Who:** Standard User.
 
@@ -358,25 +362,30 @@ Stop the agent's current run on a thread.
 |---|---|---|---|---|
 | `--thread-id`, `-t` | Yes | | The thread's ID | Path |
 
-REST: `POST /api/v1/threads/{threadId}/cancel` (no body) returns 202 with
-`"Cancellation in progress"`. The state is `Idle` on the next poll and the partial reply is
-discarded. An idle thread also gets 202, and a missing thread gets 404. A 202 doesn't confirm
-that the run stopped, so the CLI checks the state afterwards.
+REST:
+- `POST /api/v1/threads/{threadId}/cancel` (no body) returns 202 with `"Cancellation in progress"`.
+  An idle thread also gets 202, and a missing thread gets 404.
+- A 202 doesn't confirm that the run stopped, so the CLI then checks the state each second until it
+  isn't `Processing`, and fails if it still is after 60 seconds. Output: `{"threadId", "state"}`.
+- In the live checks the state was `Idle` at the first check. The reply being written was dropped;
+  a reasoning summary the agent had finished before the cancel stayed, and nothing more arrived in
+  the next 20 seconds. Cancelling an idle thread left its messages as they were.
 
-### az sre thread rename
+### az sre thread rename (built)
 
 **Phase 2. Who:** Standard User.
 
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
 | `--thread-id`, `-t` | Yes | | The thread's ID | Path |
-| `--title` | Yes | | The new title, up to 500 characters | `title` |
+| `--title` | Yes | | The new title, up to 500 characters. Checked before sending | `title` |
 
 REST: `POST /api/v1/threads/{threadId}/title` with `{"title": "..."}` returns 200 with the thread.
 An empty title, or one over 500 characters, returns 400. A missing thread returns 204 and changes
-nothing, so the CLI checks that the thread exists first.
+nothing, so the CLI treats a 204 as a missing thread and exits with code 3. Renaming didn't change
+`modifiedTimestamp`, so the thread keeps its place in `thread list`.
 
-### az sre thread delete
+### az sre thread delete (built)
 
 **Phase 2. Who:** Administrator only.
 
@@ -386,8 +395,9 @@ nothing, so the CLI checks that the thread exists first.
 | `--yes`, `-y` | No | Off | Don't ask for confirmation | |
 
 REST: `DELETE /api/v1/threads/{threadId}` returns 204. A missing thread returns 404. Deleting a
-thread may also delete any scheduled task bound to it, whose `threadId` is that thread (to confirm
-live); if so, the confirmation prompt should say so.
+thread also deletes the scheduled tasks bound to it, whose `threadId` is that thread: in a live
+check, such a task was gone from the agent's list and from Azure Resource Manager afterwards. So
+the confirmation prompt, Azure CLI's usual one, says so.
 
 ## thread hook
 
@@ -656,24 +666,28 @@ state, and `Scope` must match the approval's. `POST /api/v1/approvals/{id}/appro
 Memory commands join `knowledge`: the portal treats memory and knowledge as one feature, and
 `knowledge create` files appear in the agent's memory as `knowledge_<name>.<ext>`.
 
-### az sre knowledge search
+### az sre knowledge search (built)
 
 **Phase 2. Who:** Reader and Standard User. Author gets 403.
 
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
 | `--text` | Yes | | What to search for. `--query` is taken by Azure CLI's global JMESPath option | `query` |
-| `--top` | No | 10 | Maximum number of results | Applied by the CLI |
+| `--top` | No | 10 | Maximum number of matches | Applied by the CLI |
 
 REST:
 - `GET /api/v1/agentmemory/documents?query=<text>` returns 200 `{"results": ["<string>", ...]}`,
-  most relevant first. In the live checks each string was a small file's stored JSON,
-  `{"Id", "Title", "Type", "Filter", "Contents", "DerivedTypeName"}`. A result can also be part of a
-  longer document, or plain text (to confirm live), so the CLI parses one as JSON only if it can.
+  most relevant first.
+- Each string is a piece of a document of up to about 4,000 characters. A small text file's match
+  is the file's whole stored JSON document, `{"Id", "Title", "Type", "Filter", "Contents",
+  "DerivedTypeName"}` followed by a newline; a longer file's matches are pieces of its stored JSON,
+  which don't parse. PDF and Office files' matches may be plain text (to confirm live). So the CLI
+  prints a match that parses as a JSON object as that object, and any other as text.
+- On a test agent with a small file and a 28,000-character one, every search returned all 9 pieces.
 - `q` returns 400. `k` is accepted but doesn't limit the results, so the CLI cuts the list to
   `--top` itself.
 
-### az sre knowledge show-status
+### az sre knowledge show-status (built)
 
 **Phase 2. Who:** Reader and Standard User.
 
@@ -685,8 +699,9 @@ REST:
   `{enabled, documentRetrievalEnabled, trajectoryRetrievalEnabled, userMemoryRetrievalEnabled, message}`.
 - `GET /api/v1/agentmemory/indexer-status` returns
   `{status, lastRunTime, lastExecution: {status, startTime, endTime, documentsProcessed, documentsFailed, itemErrors, ...}, warnings, errors}`.
-  Its `status` stayed `Running` even when idle, so show `lastExecution`.
-- `GET /api/v1/AgentMemory/files/count` adds a file count.
+  Its `status` stayed `Running` even when idle, so the help points to `lastExecution`.
+- Output: the first response, with the second under `indexer`.
+- `GET /api/v1/AgentMemory/files/count` returns a file count; the command doesn't call it.
 
 ### az sre knowledge reindex
 
@@ -698,7 +713,7 @@ no `--no-wait`, so the group doesn't need a `knowledge wait`.
 
 ## automation scheduled-task (existing group)
 
-### az sre automation scheduled-task run
+### az sre automation scheduled-task run (built)
 
 **Phase 2. Who:** Standard User.
 
@@ -710,14 +725,21 @@ Run a scheduled task now, even if it's paused.
 
 REST:
 - The CLI finds the task's ID by name with `GET /api/v1/scheduledtasks`, which returns a bare array
-  of `{id, name, status, cronExpression, threadId, ...}`.
+  of `{id, name, status, cronExpression, threadId, ...}`. A task created through Azure Resource
+  Manager has its resource's name there. The CLI matches the name ignoring case, as Azure Resource
+  Manager does, and fails if no task, or more than one, has it.
 - `POST /api/v1/scheduledtasks/{taskId}/execute` returns 200
   `{"message": "Task execution initiated successfully", "execution": {executionTime, threadId, success, durationMs, completed, ...}}`.
-- It runs paused tasks too; the help should say so.
-- `success` says whether the run started, not how it went (to confirm live); the result shows later
-  in `list-runs`.
+  Output: the `execution` object.
+- It runs paused tasks too, and the help says so. The task stayed `Paused` afterwards.
+- The run started with `success` true and `completed` false, and `list-runs` showed it with
+  `completed` true and its `durationMs` once the agent had finished. `success` was still true then;
+  whether it turns false for a run that fails is to confirm live.
+- The run's thread has `source: "ScheduledTask"` and the title "Scheduled Task: <name>", and opens
+  with the task's prompt as the agent's message, `[SCHEDULED_TASK_EXECUTION]{...}`. With no user
+  message in the thread, `thread wait` returns that message as part of the reply.
 
-### az sre automation scheduled-task list-runs
+### az sre automation scheduled-task list-runs (built)
 
 **Phase 2. Who:** Standard User. Reader and Author get 403.
 
@@ -727,42 +749,55 @@ REST:
 
 REST:
 - `GET /api/v1/scheduledtasks/{taskId}/executions` returns a bare array of the `execution` objects
-  above. Each run's thread has `source: "ScheduledTask"`, so `thread list-messages` shows what
-  happened.
-- An unknown ID returns 200 `[]`, so the CLI must fail when the name doesn't resolve.
+  above, newest first. Each run's thread has `source: "ScheduledTask"`, so `thread list-messages`
+  shows what happened.
+- An unknown ID returns 200 `[]`, so the CLI fails when the name doesn't resolve.
 
 ## connector (existing group)
 
-### az sre connector test
+### az sre connector test (built)
 
 **Phase 2. Who:** Author. Standard User gets 403.
 
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
-| `--name`, `-n` | Yes | | The connector's name | Path |
+| `--name`, `-n` | Yes | | The connector's name. Names such as `..` are refused before sending | Path |
 
 REST:
 - First `GET /api/v2/extendedAgent/connectors/{name}`. Then
   `POST /api/v2/extendedAgent/connectors/{name}/testconnection`, with that definition as the body.
   It returns 200 `{connectorName, success, tools, totalCount, errorMessage, responseTimeMs, clusterResults}`.
-- The body is required: `{}` returns 400 and no body returns 415.
-- MCP, Kusto, AWS and GCP connectors can be tested; others, including knowledge connectors, get
-  400. Newer service versions may add more types (to confirm live).
-- `errorMessage` is a long multi-line log, so the CLI should summarize it.
+- The body is required: `{}` returns 400 and no body returns 415. The CLI sends the definition as
+  the agent returned it, nulls included. In a live check its `endpoint` read null, yet the test of
+  a working MCP server succeeded and listed its 3 tools, named with the connector's name as a
+  prefix.
+- The service tests MCP, Kusto, AWS and GCP connectors; others, including knowledge sources, get
+  400 "Test connection is only supported for MCP, KustoClient, AWSCloudProvider, and
+  GcpCloudProvider connectors." Newer service versions may add more types (to confirm live).
+- A Kusto connector made with `az sre connector create --data-source` failed its test with
+  "KustoClient test connection requires extendedProperties.kustoConnectors with Kusto cluster
+  URIs": its definition has no `extendedProperties`.
+- `errorMessage` is many lines long for an MCP connector: the agent's log of the connection, with
+  tracebacks, twice. When `success` is false the command fails with the log's ERROR lines and the
+  errors its tracebacks end in, each once, or else with its last line; `--debug` shows the whole
+  log. The log can hold text from the connector's own server, so both show characters that aren't
+  printable as escapes, as the thread commands show text the agent wrote.
 
-### az sre connector show-status
+### az sre connector show-status (built)
 
 **Phase 2. Who:** Standard User and Author. Reader gets 403.
 
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
-| `--name`, `-n` | Yes | | The connector's name | Path |
+| `--name`, `-n` | Yes | | The connector's name. Names such as `..` are refused before sending | Path |
 
 REST: `GET /api/v2/extendedAgent/connectors/{name}/status` returns 200
 `{name, type, healthy, message, details, status, executionTimeMs}`, for example
-`"status": "Connecting"` with `"healthy": false`. Knowledge connectors and unknown names return
-404. Newer service versions may also say what the user needs to do, such as sign in (to confirm
-live).
+`"status": "Connecting"` with `"healthy": false`. A working MCP connector showed `Connected`,
+`healthy` true, and `details` with `tools`, `lastHeartbeat` and `consecutivePingFailures`. A Kusto
+connector showed `type` `Mcp`. Knowledge connectors and unknown names return 404, and the CLI's
+not-found error says that knowledge sources have no status. Newer service versions may also say
+what the user needs to do, such as sign in (to confirm live).
 
 ## response-plan (existing group)
 
@@ -789,9 +824,9 @@ the earlier commands at tag `data-plane-thread-incident`.
 
 ## Changes to existing commands
 
-- `thread send` (phase 2): add `--subagent`, sent as the message's `agent` and checked like
-  `create --subagent`. Until then, follow-ups go to the main agent, because `create --subagent`
-  reaches only the first message.
+- `thread send` (phase 2, built): `--subagent`, sent as the message's `agent` and checked like
+  `create --subagent`. `create --subagent` reaches only the first message, so follow-ups go to the
+  main agent unless they name the subagent too.
 - `knowledge list` (phase 2): add each file's index state from `GET /api/v1/AgentMemory/files`,
   which returns `{"files": [{name, isIndexed, errorReason}], "continuationToken"}` and pages with
   `pageSize` and `continuationToken`. A new file can show an `errorReason` for about a minute
@@ -826,13 +861,22 @@ the earlier commands at tag `data-plane-thread-incident`.
    `approve` and `reject` handle agent commands only.
 3. **Thread details marked "to confirm live" above:** when the agent starts on a sent message and
    when that message is listed, whether the reply being written counts toward `top`, how a failed
-   run ends, whether nested filters match, whether deleting a thread deletes its scheduled tasks,
-   and what hook `disable` turns off. The next disposable agent can check them.
+   run ends, whether nested filters match, and what hook `disable` turns off. The next disposable
+   agent can check them.
 4. **Approval details marked "to confirm live" above:** whether a thread can wait on several
    agent commands at once, `kubectlExecution` and `psqlExecution` commands (only `azCliExecution`
    was seen), an agent whose `oboScope` isn't null, and whether a command can ask for another
    scope after it ran with the caller's permissions. A command that ends `Cancelled` after it was
    approved is covered offline only.
+5. **Phase 2 details marked "to confirm live" above:** whether a scheduled task's run that fails
+   shows `success` false, what PDF and Office files' search matches look like, newer connector
+   types for `connector test`, and what `connector show-status` adds when the user must act.
+6. **Two findings from the phase 2 live check:**
+   - `thread wait` on a scheduled task's thread returns the task's prompt message,
+     `[SCHEDULED_TASK_EXECUTION]{...}`, as part of the reply, since the agent writes it and the
+     thread has no user message.
+   - A Kusto connector made with `az sre connector create --data-source` can't be tested, because
+     the test route wants `extendedProperties.kustoConnectors`.
 
 ## How the commands are built
 
@@ -848,15 +892,18 @@ What the generator expresses and what `azext_sre/data_plane.py` adds:
 
 | Generated from the API description and generator settings | Added in `data_plane.py` |
 |---|---|
-| Command and option names, help, examples and the preview flag | `--agent-url`, which skips the ARM lookup, and the https `*.azuresre.ai` check on any endpoint |
+| Command and option names, help, examples, the preview flag, and the question `thread delete` asks | `--agent-url`, which skips the ARM lookup, and the https `*.azuresre.ai` check on any endpoint |
 | The agent endpoint from ARM and the `https://azuresre.dev` token | A clear error for an agent without an endpoint yet. Per-call options: no redirects, since azure-core keeps the token from a request redirected to another host but some versions send it again when that request is retried; and none of azure-core's status retries, so that `agent_api.py`'s rules decide what's sent again |
-| Requests: paths, escaped IDs, query parameters including `--orderby` and its default, and JSON bodies with `--message` and `--subagent` | Readable errors for the five error shapes and the HTML pages, roles on a 403, and the stopped-agent 404, also from `agent_api.py` |
-| Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, and no empty message or subagent name | `--title-contains`, and the warning when there are more threads than `--top`, on `thread list` |
+| Requests: paths, escaped IDs, query parameters including `--orderby` and its default, and JSON bodies with `--message`, `--subagent` and `--title` | Readable errors for the five error shapes and the HTML pages, roles on a 403, and the stopped-agent 404, also from `agent_api.py` |
+| Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, no empty message, subagent name, title or search text, and titles up to 500 characters | `--title-contains`, and the warning when there are more threads than `--top`, on `thread list` |
 | Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, the question `send` asks before it cancels pending approvals, and `thread wait` with its approval and question hints and a reply without the agent's reasoning summaries, which `create` and `send` run, saying how to keep waiting if it fails. Text the agent wrote shows its characters that aren't printable as escapes |
 | Operations only the commands written by hand call: the lookup by alert ID, an agent command's status, and the scope for a run with the caller's permissions | The incident filter from `--status` and `--title-contains`, and the newest-first order, which `incident list` and `show` send without taking `--orderby`; the warning when there are more incidents than `--top`, as on `thread list`; `incident show`'s pick among several threads and its lookup by alert ID; `approval list` from the attention list and each thread's messages; and for `approve` and `reject`, the command found in its thread, the caller's object ID, the question with the command's text, its characters that aren't printable shown as escapes, the authorization scope, the long wait and the status they print |
+| | The state check after `thread cancel`, the 204 `thread rename` gets for a missing thread, `knowledge search --top` and its JSON matches, the indexer in `knowledge show-status`, the scheduled task's ID that `run` and `list-runs` look up by `--name`, the connector names refused before sending, and the definition `connector test` sends and the failed test it reports, with the log's characters that aren't printable shown as escapes |
 
 The generator only accepts error responses shaped like `{"error": {"code", "message"}}`, so the
-other shapes can't be declared. It also has no hook for options that change which route is called.
+other shapes can't be declared. It also has no hook for options that change which route is called,
+and it gives a request body that's an open-ended object, such as the definition `connector test`
+sends, no option.
 The generated client always reads the endpoint from ARM, and AAZ has no public way for a command to
 give a client its endpoint, so `--agent-url` is the one part that needs a subclass of the generated
 client, registered under its own name. That client checks the endpoint, from `--agent-url` or from
