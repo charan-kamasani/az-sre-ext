@@ -109,7 +109,7 @@ in bold.
 | | `count` | `--status`, `--title-contains` | `GET /api/v1/threads/threadsCountByStatus?filter=` | All four roles | 1 | **Built** |
 | | `create` | **`--title`**, **`--description`** | `POST /api/v1/threads/incidents` | Standard User | 2 | Planned |
 | `approval` | `list` | `--thread-id` | `GET /api/v1/threads/needsAttention`, then each thread's messages | All four roles | 1 | **Built** |
-| | `approve`, `reject` | **`--thread-id`**, **`--approval-id`**, `--yes` (approve only) | The thread's messages, then `POST /api/v1/{executionType}/{threadId}/{executionId}/action` and `GET .../status` | Administrator only | 1 | **Built** |
+| | `approve`, `reject` | **`--thread-id`**, **`--approval-id`**, `--yes` and `--use-my-permissions` (approve only) | The thread's messages, then `POST /api/v1/{executionType}/{threadId}/{executionId}/action` and `GET .../status` | Administrator only | 1 | **Built** |
 | `knowledge` (existing) | `search` | **`--text`**, `--top` (10) | `GET /api/v1/agentmemory/documents?query=` | Reader, Standard User | 2 | Planned |
 | | `show-status` | None | `GET /api/v1/agentmemory/status` and `/indexer-status` | Reader, Standard User | 2 | Planned |
 | | `reindex` | None | `POST /api/v1/AgentMemory/rebuildIndex` | Standard User | 3 | Planned |
@@ -476,7 +476,7 @@ Show an incident's thread.
 | `--incident-id` | Yes | | The incident's ID on its platform, for example an IcM number: `status.incidentStatus.incidentId` in `incident list` | `filter` |
 
 Azure CLI's guidelines reserve `-id` options for GUIDs, and incident numbers aren't GUIDs. The
-stricter name would be `--incident`.
+stricter name would be `--incident`; the command keeps `--incident-id`.
 
 REST:
 - `GET /api/v1/threads?orderby=modifiedTimestamp desc&filter=source eq 'Incident' and incidentId eq '<id>'`,
@@ -581,7 +581,8 @@ REST:
 |---|---|---|---|---|
 | `--thread-id`, `-t` | Yes | | The thread's ID | Path |
 | `--approval-id` | Yes | | The command's `id` from `approval list`, a GUID | Path (`executionId`) |
-| `--yes`, `-y` | No | Off | `approve` only; rejecting runs nothing. Without it, the CLI shows the command and asks first, and without a terminal it fails and asks for `--yes` | |
+| `--yes`, `-y` | No | Off | `approve` only; rejecting runs nothing. Without it, the CLI shows the command and asks first, and without a terminal it fails and asks for `--yes`. For a command waiting for authorization, `--yes` alone fails and names `--use-my-permissions` | |
+| `--use-my-permissions` | No | Off | `approve` only. With `--yes`, approves a command waiting for authorization, which runs with the caller's own permissions, without the question. Without `--yes`, the CLI still asks | |
 
 REST for agent commands (confirmed):
 - The CLI reads the thread's messages for the command, to get its `executionType`, its text and
@@ -604,15 +605,23 @@ REST for agent commands (confirmed):
   `executedBy` naming the agent's identity, and the agent went on with the thread.
   - If the agent's own identity can't run the command, the status becomes `PendingAuthorization`
     and the item lists its `requiredScopes`. `approve` prints that status with a warning that
-    gives the command to approve it again.
+    gives the command to approve it again, and exits 0, as `thread wait` does when the thread waits
+    on the user.
   - Approving a `PendingAuthorization` command asks first with the scope it runs under, and sends
     `run` again with the header `x-sreagent-obo-scope: <scope>`, so the command runs with the
     caller's permissions. The scope comes from `GET /api/v1/agentIdentity/oboScope`, or from
     `requiredScopes` when that returns `{"scope": null}`, as it did in the test
     (`https://management.core.windows.net/.default`). With neither, the CLI points to the portal.
+  - Because that runs with the caller's own permissions, `--yes` alone doesn't approve it: the
+    CLI fails, names `--use-my-permissions`, and says the command would run with the caller's
+    permissions. Only `--yes` with `--use-my-permissions` approves it without the question.
+    Without a terminal, the CLI fails and names both.
   - That second call returned only when the command had finished (40 seconds in the test), so the
     CLI waits up to 10 minutes for it. The command was then `Completed`, with `executedBy` naming
     the caller. Whether a command can ask for another scope after that is to confirm live.
+  - If the command ends with a status other than `Completed` or `PendingAuthorization`, such as
+    `Cancelled` or `Failed` (to confirm live), it didn't complete, so `approve` exits with an
+    error that gives the status and the command's `error`.
 - If the decision's call gets no answer, or is interrupted, the CLI says the decision may have taken
   effect and which command shows the command's status.
 - In the live check, Reader got 403 from both `approve` and `reject`, the command stayed
@@ -801,8 +810,9 @@ the earlier commands at tag `data-plane-thread-incident`.
    run ends, whether nested filters match, whether deleting a thread deletes its scheduled tasks,
    and what hook `disable` turns off. The next disposable agent can check them.
 4. **Approval details marked "to confirm live" above:** whether a thread can wait on several
-   agent commands at once, `kubectlExecution` and `psqlExecution` commands (only
-   `azCliExecution` was seen), an agent whose `oboScope` isn't null, and whether a command can ask
+   agent commands at once, how a failed command ends, `kubectlExecution` and `psqlExecution`
+   commands (only `azCliExecution` was seen), an agent whose `oboScope` isn't null, and
+   whether a command can ask
    for another scope after it ran with the caller's permissions.
 
 ## How the commands are built

@@ -39,9 +39,11 @@ from azure.cli.core.aaz import (
     register_client, register_command)
 from azure.cli.core.aaz.exceptions import AAZUnknownFieldError
 from azure.cli.core.azclierror import (
-    AzureInternalError, CLIError, InvalidArgumentValueError, ResourceNotFoundError)
+    AzureInternalError, CLIError, InvalidArgumentValueError, NoTTYError, RequiredArgumentMissingError,
+    ResourceNotFoundError)
 from azure.cli.core.util import user_confirmation
 from azure.core.exceptions import HttpResponseError, ServiceResponseError
+from knack import prompting
 from knack.log import get_logger
 
 from . import agent_api
@@ -1039,6 +1041,7 @@ class _DecidesOnCommand:
         except Exception as ex:  # pylint: disable=broad-except
             agent_api.replace_message(ex, f"{done}, but checking on the command failed: {ex} {self._see_status()}")
             raise
+        self._report(done)
 
     def _command_status(self):
         try:
@@ -1050,6 +1053,9 @@ class _DecidesOnCommand:
     def _outcome(self):
         """The command's status after the decision."""
         return self._command_status()
+
+    def _report(self, done):
+        """What to say about the command's status, which the command prints. done says what the decision was."""
 
     def _not_found(self, message):  # pylint: disable=unused-argument
         return ResourceNotFoundError(
@@ -1072,33 +1078,53 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
         schema = super()._build_arguments_schema(*args, **kwargs)
         schema.yes = AAZBoolArg(
             options=["--yes", "-y"],
-            help="Approve without asking first.",
+            help="Approve without asking first. A command waiting for authorization also needs --use-my-permissions.",
+        )
+        schema.use_my_permissions = AAZBoolArg(
+            options=["--use-my-permissions"],
+            help="With --yes, approve a command waiting for authorization, which runs with your own permissions.",
         )
         return schema
 
     def _prepare(self, thread_id, execution):
-        """Find the scope a command waiting for authorization runs with, then ask first unless --yes."""
+        """Ask first unless --yes. A command waiting for authorization runs with the caller's own permissions, so
+        find the scope it runs with, and skip the question only with --use-my-permissions too."""
         text = str(execution.get("command") or "(the agent gave no command text)")
         command = _shown(text)
         note = "" if command == text else " The command contains invisible or control characters, shown as escapes."
-        if execution.get("status") == "PendingAuthorization":
-            scope = (self._call(_ApprovalShowOboScope) or {}).get("scope") or execution.get("requiredScopes")
-            if not scope:
-                raise CLIError(
-                    f"The agent didn't name the permission that agent command '{execution.get('id')}' needs, so the "
-                    "CLI can't approve it with yours. Approve it in the SRE Agent portal.")
-            self.ctx.args.x_sreagent_obo_scope = scope
-            question = (f"The agent's own identity can't run this command in thread '{thread_id}': {command}.{note} "
-                        f"Approving runs it once with your own Azure permissions, for {_shown(scope)}. Approve it?")
-        else:
-            question = (f"The agent is waiting for approval to run this command in thread '{thread_id}': {command}."
-                        f"{note} Approving runs it with the agent's own identity. Approve it?")
-        if not _arg_value(self.ctx.args.yes):
-            user_confirmation(question)
+        yes = _arg_value(self.ctx.args.yes)
+        if execution.get("status") != "PendingAuthorization":
+            if not yes:
+                user_confirmation(
+                    f"The agent is waiting for approval to run this command in thread '{thread_id}': {command}."
+                    f"{note} Approving runs it with the agent's own identity. Approve it?")
+            return
+        scope = (self._call(_ApprovalShowOboScope) or {}).get("scope") or execution.get("requiredScopes")
+        if not scope:
+            raise CLIError(
+                f"The agent didn't name the permission that agent command '{execution.get('id')}' needs, so the "
+                "CLI can't approve it with yours. Approve it in the SRE Agent portal.")
+        self.ctx.args.x_sreagent_obo_scope = scope
+        if yes and _arg_value(self.ctx.args.use_my_permissions):
+            return
+        why = (f"Agent command '{execution.get('id')}' in thread '{thread_id}' would run with your own Azure "
+               f"permissions, for {_shown(scope)}, because the agent's own identity can't run it.")
+        if yes:
+            raise RequiredArgumentMissingError(
+                f"{why} --yes alone doesn't approve that: add --use-my-permissions, or leave out --yes to be asked "
+                "first.")
+        question = (f"The agent's own identity can't run this command in thread '{thread_id}': {command}.{note} "
+                    f"Approving runs it once with your own Azure permissions, for {_shown(scope)}. Approve it?")
+        try:
+            approved = prompting.prompt_y_n(question)
+        except prompting.NoTTYException as ex:
+            raise NoTTYError(f"Unable to prompt for confirmation as no tty available. {why} To approve it without "
+                             "the question, use --yes with --use-my-permissions.") from ex
+        if not approved:
+            raise CLIError("Operation cancelled.")
 
     def _outcome(self):
-        """Wait until the approved command has run, then say what to do if it's waiting again or didn't
-        complete."""
+        """Wait until the approved command has run, or waits for something else."""
         deadline = time.monotonic() + APPROVAL_TIMEOUT_SECONDS
         progress = self.cli_ctx.get_progress_controller()
         progress.begin()
@@ -1113,6 +1139,12 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
                 time.sleep(WAIT_INTERVAL_SECONDS)
         finally:
             progress.end()
+        return execution
+
+    def _report(self, done):
+        """Say how to go on when the command waits for authorization again, as 'thread wait' does when a thread
+        waits on the user, and fail when it ended without completing, such as Failed or Cancelled."""
+        execution = self._result
         status = execution.get("status")
         if status == "PendingAuthorization":
             logger.warning(
@@ -1122,9 +1154,10 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
                 _shown(execution.get("requiredScopes") or "not named"), _arg_value(self.ctx.args.thread_id),
                 _arg_value(self.ctx.args.approval_id))
         elif status != "Completed":
-            logger.warning("The command ended with status %s%s", status,
-                           f": {_shown_lines(execution['error'])}" if execution.get("error") else ".")
-        return execution
+            error = _shown_lines(str(execution.get("error") or "").strip())
+            reason = f": {error}" if error else ""
+            raise CLIError(f"{done}, but the command ended with status {status}{reason}"
+                           f"{'' if reason.endswith('.') else '.'} {self._see_status()}")
 
 
 @register_command("sre approval reject", is_preview=True)

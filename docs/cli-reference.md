@@ -490,7 +490,7 @@ In review mode, the agent asks before it runs a command, such as an Azure CLI, k
 
 | Verb | Exact syntax |
 | --- | --- |
-| `approve` | `az sre approval approve [--agent-name <value>] [--resource-group <value>] --approval-id <value> --thread-id <value> [--agent-url <value>] [--yes]` |
+| `approve` | `az sre approval approve [--agent-name <value>] [--resource-group <value>] --approval-id <value> --thread-id <value> [--agent-url <value>] [--yes] [--use-my-permissions {false,true}]` |
 | `list` | `az sre approval list [--agent-name <value>] [--resource-group <value>] [--agent-url <value>] [--thread-id <value>]` |
 | `reject` | `az sre approval reject [--agent-name <value>] [--resource-group <value>] --approval-id <value> --thread-id <value> [--agent-url <value>]` |
 
@@ -498,11 +498,11 @@ In review mode, the agent asks before it runs a command, such as an Azure CLI, k
 
 Approve an agent command and wait until it has run.
 
-In review mode, the agent waits for approval before it runs a command. A command waiting with status Pending runs with the agent's own identity. If that identity lacks a permission the command needs, the command waits again, with status PendingAuthorization; approving it then runs it once with your own Azure permissions, which the agent doesn't keep. It shows the agent command and asks before approving it; --yes skips the question. Then it waits up to 10 minutes for the agent command to run, and prints that command's status and output. The agent then goes on with the thread. Needs a running agent and the SRE Agent Administrator role on it.
+In review mode, the agent waits for approval before it runs a command. A command waiting with status Pending runs with the agent's own identity. If that identity lacks a permission the command needs, the command waits again, with status PendingAuthorization; approving it then runs it once with your own Azure permissions, which the agent doesn't keep. It shows the agent command and asks before approving it. --yes skips the question, except for a command waiting with status PendingAuthorization, which also needs --use-my-permissions. Then it waits up to 10 minutes for the agent command to run, and prints that command's status and output. The agent then goes on with the thread. It exits with an error if the agent command ends without completing, such as when it fails or is cancelled. If the agent command waits with status PendingAuthorization again, it prints the status with a warning that says how to approve it. Needs a running agent and the SRE Agent Administrator role on it.
 
 **Syntax**
 
-`az sre approval approve [--agent-name <value>] [--resource-group <value>] --approval-id <value> --thread-id <value> [--agent-url <value>] [--yes]`
+`az sre approval approve [--agent-name <value>] [--resource-group <value>] --approval-id <value> --thread-id <value> [--agent-url <value>] [--yes] [--use-my-permissions {false,true}]`
 
 | Option / aliases | Type | Required | Default | Allowed values | Description |
 | --- | --- | --- | --- | --- | --- |
@@ -511,7 +511,8 @@ In review mode, the agent waits for approval before it runs a command. A command
 | `--approval-id` | String | Yes |  |  | The command's ID: its id in 'az sre approval list'. |
 | `-t`, `--thread-id` | String | Yes |  |  | The thread's ID, a GUID. |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
-| `--yes`, `-y` | Flag | No |  |  | Approve without asking first. |
+| `--yes`, `-y` | Flag | No |  |  | Approve without asking first. A command waiting for authorization also needs --use-my-permissions. |
+| `--use-my-permissions` | Boolean | No |  | `false`, `true` | With --yes, approve a command waiting for authorization, which runs with your own permissions. |
 
 **Examples**
 
@@ -520,6 +521,11 @@ In review mode, the agent waits for approval before it runs a command. A command
   ```bash
   az sre approval list -g myrg --agent-name myagent
   az sre approval approve -g myrg --agent-name myagent --thread-id <thread-id> --approval-id <approval-id>
+  ```
+- Approve a command waiting for authorization without the question; it runs with your permissions
+
+  ```bash
+  az sre approval approve -g myrg --agent-name myagent --thread-id <thread-id> --approval-id <approval-id> --yes --use-my-permissions
   ```
 
 ### `az sre approval list`
