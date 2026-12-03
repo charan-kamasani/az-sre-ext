@@ -5,8 +5,8 @@
 `az sre` follows the standard generated-AAZ-plus-hand-written-overlay pattern:
 AAZ-generated recipes under `azext_sre/aaz/latest/`
 cover plain ARM CRUD for `Microsoft.App/agents` and its `connectors` child
-resource, and the preview `thread` commands on the agent's own API;
-`azext_sre/custom.py` holds the hand-written behavior, and
+resource, and the preview `thread`, `incident` and `approval` commands on the
+agent's own API; `azext_sre/custom.py` holds the hand-written behavior, and
 `azext_sre/data_plane.py` that of the data-plane commands. See
 [docs/source-code.md](source-code.md) for the full map and
 request-flow walkthrough.

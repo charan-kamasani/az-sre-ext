@@ -129,16 +129,27 @@ DATA_PLANE_COMMANDS = {
     ("/api/v1/threads/{}", "get"): ("sre", "thread", "show"),
     ("/api/v1/threads/{}/messages", "get"): ("sre", "thread", "list-messages"),
     ("/api/v1/threads/{}/messages", "post"): ("sre", "thread", "send"),
+    ("/api/v1/threads/threadscountbystatus", "get"): ("sre", "incident", "count"),
+    ("/api/v1/threads/byalertid/{}", "get"): ("sre", "incident", "show-by-alert-id"),
+    ("/api/v1/{}/{}/{}/status", "get"): ("sre", "approval", "show-command"),
+    ("/api/v1/{}/{}/{}/action", "post"): ("sre", "approval", "approve"),
+    ("/api/v1/agentidentity/oboscope", "get"): ("sre", "approval", "show-obo-scope"),
     ("/api/v2/extendedagent/agents/{}", "get"): ("sre", "thread", "show-subagent"),
 }
 # Commands generated without @register_command: data_plane.py calls them for
-# 'thread list --needs-attention' and to check 'thread create --subagent'.
+# 'thread list --needs-attention', to check 'thread create --subagent', for
+# 'incident show', and for 'approval approve' and 'reject'.
 DATA_PLANE_UNREGISTERED_COMMANDS = (
     ("sre", "thread", "list-needs-attention"),
     ("sre", "thread", "show-subagent"),
+    ("sre", "incident", "show-by-alert-id"),
+    ("sre", "approval", "show-command"),
+    ("sre", "approval", "show-obo-scope"),
 )
 DATA_PLANE_PREVIEW_GROUPS = (
     ("sre", "thread"),
+    ("sre", "incident"),
+    ("sre", "approval"),
 )
 # Object arguments flattened into individual options:
 # {command: {object arg var: {sub arg var: options}}}.
@@ -196,6 +207,13 @@ DATA_PLANE_ARGS = {
     (("sre", "thread", "list-messages"), "$Query.top"): {
         "help": {"short": "Maximum number of messages to list. Without it, every message is listed."},
     },
+    (("sre", "approval", "show-command"), "$Path.threadId"): _THREAD_ID_ARG,
+    (("sre", "approval", "show-command"), "$Path.executionId"): {"options": ["approval-id"]},
+    (("sre", "approval", "approve"), "$Path.threadId"): _THREAD_ID_ARG,
+    (("sre", "approval", "approve"), "$Path.executionId"): {
+        "options": ["approval-id"],
+        "help": {"short": "The command's ID: its id in 'az sre approval list'."},
+    },
 }
 
 
@@ -212,8 +230,16 @@ def _load_roles():
 _ROLES = _load_roles()
 _READ_ROLES = _ROLES.role_names(_ROLES.READ_ROLES)
 _WRITE_ROLES = _ROLES.role_names(_ROLES.WRITE_ROLES)
+_ADMIN_ROLES = _ROLES.role_names(_ROLES.ADMIN_ROLES)
 _READ_ROLE_HELP = f"Needs a running agent and any SRE Agent role on it: {_READ_ROLES}."
 _WRITE_ROLE_HELP = f"Needs a running agent and the SRE Agent {_WRITE_ROLES} role on it."
+_ADMIN_ROLE_HELP = f"Needs a running agent and the SRE Agent {_ADMIN_ROLES} role on it."
+# How long 'approval approve' waits for the agent command to run. data_plane.py's APPROVAL_TIMEOUT_SECONDS must match.
+_APPROVAL_WAIT_MINUTES = 10
+_AGENT_URL_HELP = (
+    "For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and "
+    "--agent-name."
+)
 DATA_PLANE_GROUP_HELP = {
     ("sre", "thread"): {
         "short": "Chat with an SRE Agent in conversation threads.",
@@ -221,8 +247,24 @@ DATA_PLANE_GROUP_HELP = {
         "lines": [
             "These commands call the agent's own API, so the agent must be running and you need an SRE Agent "
             f"role on it. Reading threads takes any SRE Agent role; starting or continuing one takes {_WRITE_ROLES}. "
-            "For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group "
-            "and --agent-name.",
+            + _AGENT_URL_HELP,
+        ],
+    },
+    ("sre", "incident"): {
+        "short": "Read the incidents an SRE Agent handles.",
+        "lines": [
+            "An incident is a thread the agent opened for an incident, with source Incident; 'az sre thread' "
+            "commands read and continue it like any thread. These commands call the agent's own API, so the agent "
+            "must be running and you need an SRE Agent role on it; any role can read incidents. " + _AGENT_URL_HELP,
+        ],
+    },
+    ("sre", "approval"): {
+        "short": "Approve or reject the commands an SRE Agent waits to run.",
+        "lines": [
+            "In review mode, the agent can ask before it runs an Azure CLI, kubectl or psql command, such as one "
+            "that changes resources. These commands call the agent's own API, so the agent must be running and you "
+            "need an SRE Agent role on it. Listing takes any SRE Agent role; approving or rejecting takes "
+            f"{_ADMIN_ROLES}. " + _AGENT_URL_HELP,
         ],
     },
 }
@@ -275,6 +317,39 @@ DATA_PLANE_COMMAND_HELP = {
     },
     ("sre", "thread", "show-subagent"): {
         "short": "Show a subagent through the agent's API. Called by 'sre thread create --subagent'.",
+    },
+    ("sre", "incident", "count"): {
+        "short": "Count incidents by incident status and by investigation status.",
+        "lines": [
+            "--status and --title-contains limit which incidents are counted, as in 'az sre incident list'. "
+            "Incidents without a status count under \"\".",
+            _READ_ROLE_HELP,
+        ],
+    },
+    ("sre", "incident", "show-by-alert-id"): {
+        "short": "Show the thread for an Azure Monitor alert. Called by 'sre incident show'.",
+    },
+    ("sre", "approval", "show-command"): {
+        "short": "Show an agent command's status. Called by 'sre approval approve' and 'reject'.",
+    },
+    ("sre", "approval", "approve"): {
+        "short": "Approve an agent command and wait until it has run.",
+        "lines": [
+            "In review mode, the agent can wait for approval before it runs a command, such as one that changes "
+            "resources. A command waiting with status Pending runs with the agent's own identity. If that identity "
+            "lacks a permission the command needs, the command waits again, with status PendingAuthorization; "
+            "approving it then runs it once with your own Azure permissions, which the agent doesn't keep.",
+            "It shows the agent command and asks before approving it. --yes skips the question, except for a command "
+            "waiting with status PendingAuthorization, which also needs --use-my-permissions.",
+            f"Then it waits up to {_APPROVAL_WAIT_MINUTES} minutes for the agent command to run, and prints that "
+            "command's status and output. The agent then goes on with the thread. It exits with an error if the agent "
+            "command ends without completing, such as when it fails or is cancelled. If the agent command waits with "
+            "status PendingAuthorization again, it prints the status with a warning that says how to approve it.",
+            _ADMIN_ROLE_HELP,
+        ],
+    },
+    ("sre", "approval", "show-obo-scope"): {
+        "short": "Show the scope to run a command with your permissions. Called by 'sre approval approve'.",
     },
 }
 DATA_PLANE_EXAMPLES = {
@@ -354,6 +429,38 @@ DATA_PLANE_EXAMPLES = {
     ],
     ("sre", "thread", "list-needs-attention"): [],
     ("sre", "thread", "show-subagent"): [],
+    ("sre", "incident", "count"): [
+        {
+            "name": "Count an agent's incidents by status",
+            "commands": ["sre incident count -g myrg --agent-name myagent"],
+        },
+        {
+            "name": "Count the active incidents whose title mentions checkout",
+            "commands": [
+                "sre incident count -g myrg --agent-name myagent --status active --title-contains checkout",
+            ],
+        },
+    ],
+    ("sre", "incident", "show-by-alert-id"): [],
+    ("sre", "approval", "show-command"): [],
+    ("sre", "approval", "approve"): [
+        {
+            "name": "List the commands waiting for approval, then approve one",
+            "commands": [
+                "sre approval list -g myrg --agent-name myagent",
+                "sre approval approve -g myrg --agent-name myagent --thread-id <thread-id> "
+                "--approval-id <approval-id>",
+            ],
+        },
+        {
+            "name": "Approve a command waiting for authorization without the question; it runs with your permissions",
+            "commands": [
+                "sre approval approve -g myrg --agent-name myagent --thread-id <thread-id> "
+                "--approval-id <approval-id> --yes --use-my-permissions",
+            ],
+        },
+    ],
+    ("sre", "approval", "show-obo-scope"): [],
 }
 
 # Examples for `wait` commands, which aaz-dev synthesizes during CLI generation

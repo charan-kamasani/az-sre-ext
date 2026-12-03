@@ -18,6 +18,7 @@ ROLES = {
 # that works. A 403 suggests granting the first one.
 READ_ROLES = ("reader", "user", "author", "admin")
 WRITE_ROLES = ("user", "admin")
+ADMIN_ROLES = ("admin",)
 
 
 def role_names(roles, prefix=""):

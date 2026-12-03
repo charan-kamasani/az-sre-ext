@@ -1,5 +1,9 @@
-"""Data-plane `sre thread` commands, run through the real Azure CLI with a fake network."""
+"""Data-plane `sre thread` commands, run through the real Azure CLI with a fake network.
 
+AgentApiTestCase, the harness, is shared with the tests of the other data-plane command groups.
+"""
+
+import base64
 import io
 import json
 import logging
@@ -26,6 +30,10 @@ from azext_sre import agent_api, data_plane
 SUBSCRIPTION = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 ARM_SCOPE = "https://management.core.windows.net//.default"
 DATA_PLANE_SCOPE = "https://azuresre.dev/.default"
+# The signed-in account's object ID, the oid claim of its data-plane token.
+CALLER = "99999999-8888-7777-6666-555555555555"
+DATA_PLANE_TOKEN = "e30.{}.sig".format(
+    base64.urlsafe_b64encode(json.dumps({"oid": CALLER}).encode()).decode().rstrip("="))
 ENDPOINT = "https://myagent.hash.eastus2.azuresre.ai"
 THREAD = "11111111-2222-3333-4444-555555555555"
 # The message ID the service returns for a sent message.
@@ -87,11 +95,12 @@ def _live_message(number, role, text, **fields):
 class _Credential:
     def get_token(self, *scopes, **kwargs):
         del kwargs
-        token = {ARM_SCOPE: "arm-token", DATA_PLANE_SCOPE: "data-plane-token"}[scopes[0]]
+        token = {ARM_SCOPE: "arm-token", DATA_PLANE_SCOPE: DATA_PLANE_TOKEN}[scopes[0]]
         return AccessToken(token, int(time.time()) + 3600)
 
 
-class ThreadCommandTests(unittest.TestCase):
+class AgentApiTestCase(unittest.TestCase):
+    """Runs 'az sre ...' commands through the real Azure CLI against a fake ARM and a fake agent API."""
 
     def setUp(self):
         stack = ExitStack()
@@ -128,6 +137,8 @@ class ThreadCommandTests(unittest.TestCase):
         stack.enter_context(patch.object(agent_api, "time", types.SimpleNamespace(sleep=self.retry_waits)))
         stack.enter_context(patch("azure.core.pipeline.transport.HttpTransport.sleep"))
         self.requests = []
+        # The (connect, read) timeout of each request, in the same order.
+        self.timeouts = []
         self.endpoint = ENDPOINT
         # What the ARM lookup of the agent answers: (status, body).
         self.arm = None
@@ -145,8 +156,8 @@ class ThreadCommandTests(unittest.TestCase):
         data_plane.time.monotonic = lambda: clock[0]
 
     def _send(self, request, **kwargs):
-        del kwargs
         self.requests.append(request)
+        self.timeouts.append(kwargs.get("timeout"))
         url = urlparse(request.url)
         content_type, headers = "application/json", {}
         if url.hostname == "management.azure.com":
@@ -157,7 +168,7 @@ class ThreadCommandTests(unittest.TestCase):
             status, body = self.arm or (200, {"location": "eastus2", "properties": {"agentEndpoint": self.endpoint}})
         else:
             self.assertEqual(f"https://{url.hostname}", ENDPOINT)
-            self.assertEqual(request.headers["Authorization"], "Bearer data-plane-token")
+            self.assertEqual(request.headers["Authorization"], f"Bearer {DATA_PLANE_TOKEN}")
             self.assertNotIn("api-version", url.query)
             responses = self.routes[(request.method, url.path)]
             response = responses.pop(0) if len(responses) > 1 else responses[0]
@@ -182,13 +193,17 @@ class ThreadCommandTests(unittest.TestCase):
         response.url = request.url
         return response
 
-    def _run(self, *arguments, target=TARGET):
+    def _run(self, *arguments, target=TARGET, group="thread"):
         output, errors = io.StringIO(), io.StringIO()
         capture = logging.StreamHandler(errors)
         capture.setLevel(logging.WARNING)
         with redirect_stdout(output), redirect_stderr(io.StringIO()), \
                 patch.object(logging.getLogger("cli"), "handlers", [capture]):
-            code = get_default_cli().invoke(["sre", "thread", *arguments, *target], out_file=output)
+            try:
+                code = get_default_cli().invoke(["sre", *group.split(), *arguments, *target], out_file=output)
+            except SystemExit as ex:
+                # Azure CLI exits this way when it rejects the arguments.
+                code = ex.code
         return code, output.getvalue(), errors.getvalue()
 
     def _invoke(self, *arguments, **kwargs):
@@ -212,6 +227,9 @@ class ThreadCommandTests(unittest.TestCase):
                          min(len(actual), len(expected)))
             self.fail(f"{len(actual)} items, expected {len(expected)}; they first differ at index {first}: "
                       f"{actual[first:first + 1]} instead of {expected[first:first + 1]}")
+
+
+class ThreadCommandTests(AgentApiTestCase):
 
     def test_list_sends_the_newest_first_order_unless_told_otherwise(self):
         # Without orderby the service lists the oldest threads first.
@@ -709,7 +727,7 @@ class ThreadCommandTests(unittest.TestCase):
         self.assertEqual(code, 0, errors)
         self.assertEqual(json.loads(output)["state"], "PendingApproval")
         self.assertIn("before it runs: az group update -n rg; kubectl rollout restart deployment/web", errors)
-        self.assertIn("az sre thread list --needs-attention", errors)
+        self.assertIn("'az sre approval list' lists the commands waiting for approval", errors)
 
     def test_wait_says_how_to_answer_a_question(self):
         question = _message("SREAgent", "Question: Red or blue?", userQuestion={
@@ -780,7 +798,7 @@ class ThreadCommandTests(unittest.TestCase):
             self._run("send", "-t", THREAD, "--message", "Stop", "--no-wait")
         self.assertIn(f"before it runs: {shown}. Sending a message", prompt.call_args.args[0])
         _, _, errors = self._run("wait", "-t", THREAD)
-        self.assertIn(f"before it runs: {shown}. 'az sre thread list", errors)
+        self.assertIn(f"before it runs: {shown}. 'az sre approval list", errors)
 
         question = _message("SREAgent", "", userQuestion={
             "question": "Which one?\n\tred\x1b[8m or blue", "status": "Pending", "options": [{"label": "Red\r"}]})

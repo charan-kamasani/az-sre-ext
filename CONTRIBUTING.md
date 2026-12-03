@@ -109,8 +109,9 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
 2. **Name and describe the command** in
    [`scripts/generate_sre_extension.py`](scripts/generate_sre_extension.py):
    map the route and method to its name in `DATA_PLANE_COMMANDS`, then add its
-   help to `DATA_PLANE_COMMAND_HELP`, ending with `_READ_ROLE_HELP` or
-   `_WRITE_ROLE_HELP`, which name the roles in `READ_ROLES` or `WRITE_ROLES`
+   help to `DATA_PLANE_COMMAND_HELP`, ending with `_READ_ROLE_HELP`,
+   `_WRITE_ROLE_HELP` or `_ADMIN_ROLE_HELP`, which name the roles in
+   `READ_ROLES`, `WRITE_ROLES` or `ADMIN_ROLES`
    in `src/sre/azext_sre/roles.py`. Add its examples to `DATA_PLANE_EXAMPLES`, option
    names and groups to `DATA_PLANE_ARGS`, and body objects to flatten to
    `DATA_PLANE_FLATTEN_ARGS`. An option's help comes from its description in
@@ -140,16 +141,26 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    as `ThreadList.ThreadsListNeedsAttention` is, so that it gets the same.
    Without `@register_command`, the subclass keeps the
    generated name, help, examples and preview flag, and `commands.py`
-   registers it. Set `ROLES` to `READ_ROLES`, `WRITE_ROLES` or a new tuple in
+   registers it. A command written by hand on another route's operation,
+   such as `incident list` on the thread list, gets `@register_command` with
+   its own name and help instead. aaz-dev leaves out a group whose generated
+   commands are all unregistered, so each group needs one registered
+   generated command, as `approval` has `approve`. A subclass that only
+   another command runs, such as `_ThreadState`, sets `AZ_NAME = None` when
+   its generated command is registered, so it doesn't replace that command.
+   Set `ROLES` to `READ_ROLES`, `WRITE_ROLES`, `ADMIN_ROLES` or a new tuple in
    `roles.py` of the roles that passed in a live check, and add
    only what the generator can't express: extra options in
    `_build_arguments_schema`, command-specific errors in `_explain`, and
    follow-up calls with `_call`, which reuses the endpoint already found.
-5. **Test.** Add offline tests next to
+   A list paged with `--top` and `--skip` also takes the `_PagedList` mixin,
+   which warns when there are more items than `--top`, since the API
+   returns no next-page link.
+5. **Test.** Add offline tests in a `test_generated_<group>.py` next to
    [`test_generated_thread.py`](src/sre/azext_sre/tests/latest/test_generated_thread.py),
-   which runs the real CLI against a fake agent API at
-   `requests.adapters.HTTPAdapter.send`, and run them with
-   `python -m unittest discover -s azext_sre/tests/latest -t . -p "test_generated_thread.py"`
+   in a subclass of its `AgentApiTestCase`, which runs the real CLI against a
+   fake agent API at `requests.adapters.HTTPAdapter.send`, and run them with
+   `python -m unittest discover -s azext_sre/tests/latest -t . -p "test_generated_*.py"`
    from `src/sre`. Then check every option against a disposable agent
    ([docs/testing.md](docs/testing.md#live-verification-workflow)). Create it
    with `--grant-access-to-me admin`; its API answers about 30 seconds later,

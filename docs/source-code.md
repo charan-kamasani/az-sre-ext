@@ -23,9 +23,9 @@ src/sre/
     _help.py           # group examples applied after load (see comments)
     _params.py          # generated argument wiring
     custom.py           # hand-written behavior of every command except
-                       # az sre thread -- where most edits go
+                       # the data-plane ones -- where most edits go
     data_plane.py       # hand-written behavior of the preview data-plane
-                       # commands (az sre thread)
+                       # commands (az sre thread, incident and approval)
     agent_api.py        # rules every call to an agent's own API follows:
                        # retries, error parsing and messages
     roles.py            # the SRE Agent roles; imports nothing, so the
@@ -136,11 +136,12 @@ identity and `agent list-models`. Regenerate with
 `scripts/generate_sre_extension.py` from the pinned Swagger under
 `specification/` (api-version `2026-01-01`); see
 [CONTRIBUTING.md](../CONTRIBUTING.md#regenerating-the-generated-code).
-The preview `thread` commands, except `thread wait`, come from the same
-script and the provisional agent data-plane TypeSpec under
-`specification/app/data-plane`, which `scripts/compile_data_plane_spec.py`
-compiles to Swagger; what they add by hand, and `thread wait`, is in
-`data_plane.py` (see
+The preview data-plane commands come from the same script and the
+provisional agent data-plane TypeSpec under `specification/app/data-plane`,
+which `scripts/compile_data_plane_spec.py` compiles to Swagger, except five
+written by hand on generated operations: `thread wait`, `incident list` and
+`show`, and `approval list` and `reject`. What the commands add by hand, and
+those five, are in `data_plane.py` (see
 [data-plane-commands.md](data-plane-commands.md#how-the-commands-are-built)).
 
 ### Not regenerated (hand-maintained in `custom.py`)
