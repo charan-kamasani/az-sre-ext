@@ -20,7 +20,7 @@ rest.
 | The [API reference](https://sre.azure.com/docs/reference/api-reference) (an older copy is on [Learn](https://learn.microsoft.com/azure/sre-agent/api-reference)) | Documents routes, the token audience, request bodies, status codes and a streaming hub. It doesn't document paging, filters or most response shapes. |
 | The [Azure MCP Server](https://github.com/microsoft/mcp)'s SRE Agent tools (`tools/Azure.Mcp.Tools.SreAgent`) | Thread, approval and memory routes and bodies. |
 | The built-in SRE Agent role definitions | Read from ARM with `az role definition list`. |
-| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` commands against five more test agents. |
+| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` commands against seven more test agents. |
 
 The agent's API has no machine-readable description, so each route below was called on a running
 agent before it was planned. Details marked "to confirm live" haven't been seen on a running agent
@@ -169,8 +169,8 @@ List threads, most recently active first.
 REST:
 - `GET /api/v1/threads?orderby=&top=&skip=&filter=` returns 200 `{"value": [thread]}`. Without
   `orderby` threads come oldest first, so the CLI sends `--orderby`'s default. `orderby` also
-  worked on `createdTimestamp` and `title`. An `orderby` the agent can't run returns 500 with the
-  web page, like a bad filter (to confirm live).
+  worked on `createdTimestamp`, ascending and descending, and on `title`. An `orderby` the agent
+  can't run returns 500 with the web page, like a bad filter.
 - Thread fields include `id`, `title`, `source` (`Conversation`, `Incident` or `ScheduledTask`),
   `createdTimestamp`, `modifiedTimestamp`, `status` (an object with `actionsStatus` and
   `incidentStatus`), `incidentDetails`, `agentMode`, `activatedHooks` and `deactivatedHooks`.

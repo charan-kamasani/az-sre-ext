@@ -50,6 +50,44 @@ hard part, creating a useful agent is.
 
 ## Implementation progress
 
+- Review changes (2026-12-03): the PR #98 review's six suggestions.
+  `orderby` on the thread list is optional in `main.tsp`, as the service
+  takes it; `thread list --orderby` defaults to `modifiedTimestamp desc`,
+  set in the generator, and the messages list sends no `orderby`, since
+  messages come oldest first without it. The generator no longer patches
+  aaz-dev's private `_CommandGenerator`, and `data_plane.py` no longer
+  patches the generated client's class methods or AAZ's private argument
+  action. `--agent-url`, the one part AAZ has no hook for, is a subclass of
+  the generated client registered under its own name.
+  `_AgentDataPlaneCommand` points the generated operations at it with
+  per-call options (no redirects, none of azure-core's status retries, a
+  hook that refuses a web page) and checks the endpoint in
+  `pre_operations`, before a token is sent. `azext_sre/agent_api.py` holds
+  one set of rules for every call to the agent's API, shared with
+  custom.py's `_data_plane_request`: a GET, PUT or DELETE is sent again
+  after a 429, 502, 503 or 504, a POST only when the service sends
+  `Retry-After`, and a 500 never; it also parses the five error shapes and
+  words the errors, including the roles a 403 needs. For the extension's
+  other calls to the agent's API, this adds retries of a 429 and of a POST
+  the service asks to have sent again, honors `Retry-After`, and makes
+  their errors readable, keeping each error's type, response and exit code.
+  `--message`, `--filter` and `--title-contains` read a value that starts
+  with `'`, or is exactly `null` or `??`, as AAZ shorthand syntax, like
+  other string options; their help says to wrap such a value in single
+  quotes and write each single quote in it as `'/`. The role tables are in
+  `azext_sre/roles.py`, which imports nothing, so the generator reads them
+  too. Text the agent wrote shows its characters that aren't printable as
+  escapes in `thread send`'s question and `thread wait`'s hints and errors.
+  Checked offline against a fake agent API, and on a disposable agent in
+  swedencentral: the six commands; `--orderby`, newest first by default
+  where the API alone lists the oldest first, `createdTimestamp` ascending
+  and descending, and a field it can't sort on answered with the 500 page
+  and named in the error; messages listed in the same order as with
+  `orderby=timeStamp`; values passed the documented way stored as written,
+  while an unwrapped `'yes' please` failed before any request; the approval
+  question and hints; the stopped-agent 404 from a thread command and from
+  `response-plan list --agent-url`; and `--agent-url` with no ARM request.
+  The agent and its resource group were deleted.
 - Reasoning left out of the reply (2026-12-02): `thread create`, `send` and
   `wait` leave the agent's reasoning summaries, which the service marks with
   `messageType` `Reasoning`, out of `reply`; a live run had shown them at its
