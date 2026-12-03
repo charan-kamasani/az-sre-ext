@@ -8,7 +8,7 @@ using OpenAPI;
 // reference (https://sre.azure.com/docs/reference/api-reference), the Azure MCP Server (microsoft/mcp,
 // tools/Azure.Mcp.Tools.SreAgent) and calls to a running agent; the routes to cancel, rename and delete a thread,
 // search memory, run scheduled tasks and test connectors aren't in either. Paging, ordering, fields, status codes and
-// error bodies were checked against a running agent on 2026-11-30.
+// error bodies were checked against running agents on 2026-11-30, and for those routes again on 2026-12-02.
 // aaz-dev accepts only the {"error": {"code", "message"}} error shape, so every operation declares that one.
 // The @info version is a local snapshot label, not a wire api-version. It names the Swagger's version folder, and
 // DATA_PLANE_VERSION in scripts/generate_sre_extension.py must match it.
@@ -233,7 +233,7 @@ model OboScope {
 
 /** Documents in the agent's memory that match a search. */
 model MemorySearchResults {
-  /** The matching text, most relevant first. A small text file's match is the file's stored JSON document. */
+  /** The matching text, most relevant first. Each match is a piece of a document of up to about 4,000 characters; a small text file's match is the file's whole stored JSON document. */
   results?: string[];
 
   ...Record<unknown>;
@@ -263,6 +263,9 @@ model IndexerStatus {
 /** A scheduled task, as the agent's API lists it. */
 model ScheduledTask {
   @format("uuid") id?: string;
+
+  // A task created through Azure Resource Manager has its resource's name here, so the CLI finds a task's ID by that
+  // name.
   name?: string;
 
   /** For example Active or Paused. */
@@ -280,7 +283,10 @@ model TaskExecution {
   threadId?: string;
 
   success?: boolean;
+
+  /** False while the agent works on the run. */
   completed?: boolean;
+
   ...Record<unknown>;
 }
 
@@ -307,7 +313,7 @@ model ConnectionTestResult {
   /** The tools the connector offers. */
   tools?: unknown[];
 
-  /** When the test fails, the agent's connection log. */
+  /** When the test fails, why. For an MCP connector, it's the log of the connection, many lines long. */
   errorMessage?: string;
 
   ...Record<unknown>;
@@ -320,7 +326,7 @@ model ConnectorStatus {
   healthy?: boolean;
   message?: string;
 
-  /** For example Connecting. */
+  /** For example Connecting or Connected. */
   status?: string;
 
   ...Record<unknown>;
@@ -409,7 +415,7 @@ interface Threads {
   ): Thread | ErrorResponse;
 
   /**
-   * Delete a thread. A missing thread returns 404.
+   * Delete a thread, and the scheduled tasks whose threadId is that thread. A missing thread returns 404.
    * @errors An error. See the service description for the shapes the service really returns.
    */
   @route("/{threadId}")
