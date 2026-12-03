@@ -650,7 +650,7 @@ class ThreadCommandTests(unittest.TestCase):
         self.assertEqual(len(self._invoke("list-messages", "-t", THREAD, "--top", "150", "--skip", "2")), 150)
         self.assertEqual([call[2] for call in self._calls()], [
             {"top": ["100"], "skip": ["2"]},
-            {"top": ["50"], "skip": ["102"]},
+            {"top": ["51"], "skip": ["102"]},
         ])
 
     def test_list_messages_leaves_out_the_reply_being_written(self):
@@ -670,6 +670,23 @@ class ThreadCommandTests(unittest.TestCase):
         self.assertEqual(self._invoke("list-messages", "-t", THREAD), stored)
         self.assertEqual([call[2]["skip"] for call in self._calls()], [["0"], ["99"]])
 
+    def test_list_messages_top_lists_that_many_while_the_agent_writes(self):
+        # The reply being written, first on every page, doesn't make --top list fewer messages, whether or not the
+        # service counts it toward top.
+        stored = _conversation(10)
+        writing = _message("SREAgent", "Becau", isComplete=False)
+        for counts in (True, False):
+            with self.subTest(writing_counts_toward_top=counts):
+                self._route("GET", MESSAGES, _pages(stored, writing, counts, state="Processing"))
+                for top in (1, 4, 10):
+                    self.assertEqual(self._invoke("list-messages", "-t", THREAD, "--top", str(top)), stored[:top])
+                # Fewer than --top are left after --skip.
+                self.assertEqual(self._invoke("list-messages", "-t", THREAD, "--top", "3", "--skip", "8"), stored[8:])
+                # --top 0 still asks for none.
+                self.requests.clear()
+                self.assertEqual(self._invoke("list-messages", "-t", THREAD, "--top", "0"), [])
+                self.assertEqual([call[2]["top"] for call in self._calls()], [["0"]])
+
     def test_list_messages_reads_thousands_of_messages_once_each(self):
         # While the agent writes a reply, every page starts with it, whether or not the service counts it toward top.
         stored = _conversation(2500)
@@ -679,6 +696,8 @@ class ThreadCommandTests(unittest.TestCase):
                 self._route("GET", MESSAGES, _pages(stored, writing, counts, state="Processing"))
                 self._assert_same_items(self._invoke("list-messages", "-t", THREAD), stored)
                 self._assert_same_items(self._invoke("list-messages", "-t", THREAD, "--skip", "250"), stored[250:])
+                self._assert_same_items(self._invoke("list-messages", "-t", THREAD, "--skip", "100", "--top", "250"),
+                                        stored[100:350])
 
     def test_wait_points_to_pending_approvals(self):
         pending = _message("SREAgent", "", azCliExecution={"status": "Pending", "command": "az group update -n rg"})

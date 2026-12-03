@@ -293,11 +293,17 @@ class _MessagePages:
         The API returns no nextLink or total, so a short page means the end. While the agent is writing a reply,
         the service also puts that reply, marked isComplete false, first on every page; it's left out, and the next
         page starts after the complete messages read so far. Whether the service counts that reply toward top
-        isn't known, so a page is short only by its full length, which costs at most one more request, and a page
-        without a complete message ends the list too."""
+        isn't known. So with top, a page asks for one message more than is still needed, if that's no more than a
+        full page: whether or not the reply counts, that page then holds every message still needed, and the list is
+        trimmed to top. And a page is short only by its full length, which costs at most one more request, and a
+        page without a complete message ends the list too."""
         messages = []
         while True:
-            size = MESSAGES_PAGE_SIZE if top is None else min(MESSAGES_PAGE_SIZE, top - len(messages))
+            if top is None:
+                size = MESSAGES_PAGE_SIZE
+            else:
+                # --top 0 still asks for none.
+                size = min(MESSAGES_PAGE_SIZE, top - len(messages) + 1) if top else 0
             page, _ = self._messages_page(size, skip + len(messages))
             complete = [message for message in page if message.get("isComplete") is not False]
             messages.extend(complete)

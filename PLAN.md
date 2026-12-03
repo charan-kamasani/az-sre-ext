@@ -50,6 +50,16 @@ hard part, creating a useful agent is.
 
 ## Implementation progress
 
+- `list-messages --top` while the agent writes (2026-12-03): the service
+  puts a reply still being written first on every page, and whether it
+  counts toward `top` is to confirm live. If it does, `--top N` listed one
+  message fewer than N, and `--top 1` listed none. With `--top`, the CLI now
+  asks for one message more than it still needs, up to 100, and trims the
+  list, so it lists N either way; `--top 0` still asks for none. Checked
+  offline only, against a fake agent API with that reply counted toward
+  `top` and not: `--top` 1, 4 and 10, fewer left than `--top` after
+  `--skip`, `--top 0`, and `--top 250` across pages of a 2,500-message
+  thread.
 - Paging at scale (2026-12-03): the API returns no `nextLink` or total, so
   `thread list` asks for one thread more than `--top`, at most 2147483647.
   If that thread comes back, it's left out, and a warning says there are

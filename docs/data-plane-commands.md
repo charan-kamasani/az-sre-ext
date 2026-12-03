@@ -298,7 +298,9 @@ REST:
   `hookExecution` and `userQuestion` (the question, its `options` and its `status`).
 - The CLI asks for 100 messages at a time and stops at `--top`, or at a page shorter than it asked
   for. Whether the reply being written counts toward `top` is to confirm live, so a page counts as
-  short only by its full length, and each page starts after the complete messages read so far.
+  short only by its full length, each page starts after the complete messages read so far, and with
+  `--top` the CLI asks for one message more than it still needs, up to 100, so that the reply
+  doesn't make it list fewer. `--top 0` still asks for none.
 
 ### az sre thread wait (built)
 
