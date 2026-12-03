@@ -25,6 +25,9 @@ class Send(AAZCommand):
 
     :example: Ask a follow-up question and wait for the reply
         az sre thread send -g myrg --agent-name myagent --thread-id <thread-id> --message "Check the last deployment too."
+
+    :example: Send a message that starts with a single quote: 'yes', go ahead
+        az sre thread send -g myrg --agent-name myagent --thread-id <thread-id> --message "''/yes'/, go ahead'"
     """
 
     _aaz_info = {
@@ -72,7 +75,7 @@ class Send(AAZCommand):
         )
         _args_schema.message = AAZStrArg(
             options=["--message"],
-            help="The message to send.",
+            help="The message to send. A value that starts with a single quote, or is exactly null or ??, is read as shorthand syntax; to pass it as written, wrap it in single quotes and write each single quote in it as '/.",
             required=True,
             fmt=AAZStrArgFormat(
                 min_length=1,

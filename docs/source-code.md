@@ -26,6 +26,10 @@ src/sre/
                        # az sre thread -- where most edits go
     data_plane.py       # hand-written behavior of the preview data-plane
                        # commands (az sre thread)
+    agent_api.py        # rules every call to an agent's own API follows:
+                       # retries, error parsing and messages
+    roles.py            # the SRE Agent roles; imports nothing, so the
+                       # generator reads it too
     aaz/latest/sre/...  # generated recipes, DO NOT hand-edit
     tests/latest/
       test_sre.py       # generated scaffold test (left as-is)

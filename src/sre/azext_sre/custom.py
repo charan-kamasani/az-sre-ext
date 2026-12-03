@@ -107,6 +107,9 @@ from .aaz.latest.sre.identity import Assign as _GeneratedIdentityAssign
 from .aaz.latest.sre.identity import Remove as _GeneratedIdentityRemove
 from .aaz.latest.sre.identity import Show as _GeneratedIdentityShow
 from .aaz.latest.sre.identity import Wait as _GeneratedIdentityWait
+from . import agent_api
+from .agent_api import DataPlaneRouteUnavailableError
+from .roles import ROLES as _AGENT_ROLES
 
 logger = get_logger(__name__)
 
@@ -204,10 +207,6 @@ def _arm_request(cli_ctx, method, resource_id, api_version, body=None, missing_o
 
 
 DATA_PLANE_AUDIENCE = "https://azuresre.dev"
-# What the agent's API answers while its gateway can't reach the agent, as for
-# a minute or two after it starts, and the waits before each new try.
-_AGENT_API_GATEWAY_ERRORS = (502, 503, 504)
-_AGENT_API_RETRY_DELAYS = (5, 10, 20)
 
 
 def _missing_agent_endpoint_error(agent_name):
@@ -300,56 +299,41 @@ def _data_plane_request(cli_ctx, agent_name, resource_group, method, path, body=
                         missing_ok=False, agent_url=None, retry=True):
     """Call the agent endpoint using its data-plane OAuth audience.
 
-    Unless retry is off, a GET, PUT or DELETE is sent again after a gateway error
-    (502, 503 or 504), which the agent's API answers with for a while after the
-    agent starts. A gateway can answer an error for a delete the agent carried
-    out, so a retried DELETE that then gets 404 has succeeded.
+    Unless retry is off, a request is sent again as agent_api's rules say, the
+    same ones the generated data-plane commands follow. An error keeps its type
+    and response, which callers read, and its message is agent_api's readable
+    one.
     """
-    import time
-
     endpoint = agent_url or _resolve_agent_endpoint(cli_ctx, agent_name, resource_group)
     url = f"{endpoint.rstrip('/')}{path}"
-    retry_delays = list(_AGENT_API_RETRY_DELAYS) if retry and method in ("GET", "PUT", "DELETE") else []
-    gateway_error = None
-    while True:
-        try:
-            response = send_raw_request(
-                cli_ctx,
-                method,
-                url,
-                headers=["Content-Type=application/json"],
-                body=json.dumps(body) if body is not None else None,
-                resource=DATA_PLANE_AUDIENCE,
-            )
-            break
-        except Exception as ex:  # Azure CLI normalizes HTTP errors by command.
-            status_code = getattr(getattr(ex, "response", None), "status_code", None)
-            if status_code in _AGENT_API_GATEWAY_ERRORS and retry_delays:
-                gateway_error = status_code
-                delay = retry_delays.pop(0)
-                logger.warning("The agent's API answered %s; trying again in %s seconds.", status_code, delay)
-                time.sleep(delay)
-                continue
-            if status_code == 404 and method == "DELETE" and gateway_error:
-                logger.warning(
-                    "The agent's API answered %s to the delete, and the item was gone when the CLI tried "
-                    "again, so it's deleted.", gateway_error)
-                return {}
-            if missing_ok and status_code == 404:
-                return None
-            raise
+
+    def _send():
+        return send_raw_request(
+            cli_ctx,
+            method,
+            url,
+            headers=["Content-Type=application/json"],
+            body=json.dumps(body) if body is not None else None,
+            resource=DATA_PLANE_AUDIENCE,
+        )
+
+    try:
+        response = agent_api.send(_send, method, retry=retry)
+    except Exception as ex:  # Azure CLI normalizes HTTP errors by command.
+        error_response = getattr(ex, "response", None)
+        status_code = getattr(error_response, "status_code", None)
+        if missing_ok and status_code == 404:
+            return None
+        if isinstance(status_code, int):
+            status, message, page = agent_api.read_error(error_response)
+            ex.args = (agent_api.general_error(status, message, page, agent_url_given=bool(agent_url))[1],)
+        raise
+    if response is None:  # A DELETE whose retry found the item gone.
+        return {}
     if not response.content:
         return {}
-    content_type = (getattr(response, "headers", None) or {}).get("Content-Type")
-    if isinstance(content_type, str) and "html" in content_type.lower():
-        # Agents without this API route answer with their web app's HTML page and a 200.
-        raise DataPlaneRouteUnavailableError(
-            f"The agent doesn't support '{method} {path}' (it returned a web page, not data).")
+    agent_api.refuse_web_page((getattr(response, "headers", None) or {}).get("Content-Type"), method, path)
     return response.json()
-
-
-class DataPlaneRouteUnavailableError(CLIError):
-    """The agent endpoint does not serve the requested API route."""
 
 
 # Nested commands that take --subscription. 'ad ...' commands do not.
@@ -4254,7 +4238,7 @@ def _agent_api_answers(cli_ctx, endpoint, timeout):
         logger.debug("The agent's API didn't answer: %s", ex)
         return False
     logger.debug("The agent's API answered %s.", response.status_code)
-    return response.status_code not in (404, *_AGENT_API_GATEWAY_ERRORS)
+    return response.status_code not in (404, *agent_api.GATEWAY_STATUSES)
 
 
 def _wait_for_agent_api(cli_ctx, agent_id, agent_name):
@@ -4570,12 +4554,7 @@ class _RoleAssignmentScopeCommand(AAZCommand):
     # the latter grants ARM-level visibility only, NOT data-plane agent access; the
     # data-plane UI explicitly rejects Owner/Contributor/plain-Reader and requires one
     # of these SRE-Agent-specific roles.)
-    _ROLES = {
-        "admin": "SRE Agent Administrator",
-        "user": "SRE Agent Standard User",
-        "author": "SRE Agent Author",
-        "reader": "SRE Agent Reader",
-    }
+    _ROLES = {key: f"SRE Agent {name}" for key, name in _AGENT_ROLES.items()}
     _VERB = None  # set by subclasses: "grant" or "revoke"
 
     @classmethod
@@ -5877,11 +5856,7 @@ def _direct_extension_request(cli_ctx, agent_name, resource_group, method, path,
         return _data_plane_request(cli_ctx, agent_name, resource_group, method, path, **kwargs)
     except Exception as ex:
         if getattr(getattr(ex, "response", None), "status_code", None) == 403:
-            raise CLIError(
-                "The agent's own API refused this request (403). Your account may lack "
-                "permission on the agent; creating or changing items needs the "
-                "'SRE Agent Author' or 'SRE Agent Administrator' role."
-            ) from ex
+            raise CLIError(agent_api.forbidden_message(("author", "admin"), "Creating or changing items")) from ex
         raise
 
 

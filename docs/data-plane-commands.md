@@ -134,6 +134,19 @@ A 403 names the roles that can run the command. A 404 with an empty body says th
 stopped or still starting. Hints that would need the agent's ARM resource, such as
 `az sre agent start`, point a user of `--agent-url` to the agent's owner instead.
 
+A GET, PUT or DELETE that gets a 429, 502, 503 or 504 is sent again up to three times, after 5, 10
+and 20 seconds, with a warning each time. When the service sends `Retry-After`, the CLI waits that
+long instead, up to a minute. A POST, which could start the agent twice, is sent again only when the
+service asks with `Retry-After`, and a 500 never is, since the API answers bad OData with one.
+Redirects aren't followed. The extension's other calls to the agent's API, such as those of the
+`tool` and `response-plan` commands, follow the same rules (`azext_sre/agent_api.py`).
+
+Like any Azure CLI string option, an option that takes free text, such as `--message`, `--filter`
+or `--title-contains`, reads a value that starts with a single quote, or is exactly `null` or `??`,
+as shorthand syntax. To pass such a value as written, wrap it in single quotes and write each single
+quote in it as `'/`: `--message "''/yes'/, go ahead'"` sends `'yes', go ahead`, and
+`--message "'null'"` sends `null`. The options' help says so.
+
 ## thread
 
 Conversations with the agent, including incident investigations.
@@ -724,14 +737,19 @@ What the generator expresses and what `azext_sre/data_plane.py` adds:
 | Generated from the API description and generator settings | Added in `data_plane.py` |
 |---|---|
 | Command and option names, help, examples and the preview flag | `--agent-url`, which skips the ARM lookup, and the https `*.azuresre.ai` check on any endpoint |
-| The agent endpoint from ARM and the `https://azuresre.dev` token | A clear error for an agent without an endpoint yet. No redirects: azure-core keeps the token from a request redirected to another host, but some versions send it again when that request is retried. No retries of a 500 (bad OData) or of a POST, which could start the agent twice, unless the service asks with `Retry-After` |
-| Requests: paths, escaped IDs, query parameters including `--orderby` and its default, and JSON bodies with `--message` and `--subagent` | Readable errors for the five error shapes and the HTML pages, roles on a 403, and the stopped-agent 404 |
-| Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, and no empty message or subagent name | `--message`, `--filter` and `--title-contains` taken as typed, and `--title-contains` and `--needs-attention` on `thread list` |
+| The agent endpoint from ARM and the `https://azuresre.dev` token | A clear error for an agent without an endpoint yet. Per-call options: no redirects, since azure-core keeps the token from a request redirected to another host but some versions send it again when that request is retried; and none of azure-core's status retries, so that `agent_api.py`'s rules decide what's sent again |
+| Requests: paths, escaped IDs, query parameters including `--orderby` and its default, and JSON bodies with `--message` and `--subagent` | Readable errors for the five error shapes and the HTML pages, roles on a 403, and the stopped-agent 404, also from `agent_api.py` |
+| Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, and no empty message or subagent name | `--title-contains` and `--needs-attention` on `thread list` |
 | Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, the question `send` asks before it cancels pending approvals, and `thread wait` with its approval and question hints and a reply without the agent's reasoning summaries, which `create` and `send` run, saying how to keep waiting if it fails |
 
 The generator only accepts error responses shaped like `{"error": {"code", "message"}}`, so the
-other shapes can't be declared. It also has no hook for the endpoint or for options that change
-which route is called. Generated string options read their value as AAZ shorthand syntax, which
-drops the quotes around a value that starts with `'` (or fails when text follows them), refuses
-`null` and shows help for `??`, so options that take free text are switched to take it as typed,
-falling back to the usual Azure CLI rules if the private AAZ class this relies on is ever missing.
+other shapes can't be declared. It also has no hook for options that change which route is called.
+The generated client always reads the endpoint from ARM, and AAZ has no public way for a command to
+give a client its endpoint, so `--agent-url` is the one part that needs a subclass of the generated
+client, registered under its own name. Every data-plane command extends `_AgentDataPlaneCommand`,
+which points the generated operations at that client and gives them their per-call options, and
+checks the endpoint in `pre_operations`, before any request sends a token. `agent_api.py` holds the
+rules for sending a request again, the error parsing and the 403 role messages, which custom.py's
+other calls to the agent's API share. Generated string options read their value as AAZ shorthand
+syntax, so the help of those that take free text says how to pass a value that starts with `'`, or
+is exactly `null` or `??`, as written.

@@ -35,7 +35,7 @@ Usage::
 """
 
 import argparse
-import ast
+import importlib.util
 import json
 import os
 import shutil
@@ -155,11 +155,18 @@ DATA_PLANE_FLATTEN_ARGS = {
 # name. Help given here replaces the description in main.tsp, so give it only
 # where the command needs other words.
 _THREAD_ID_ARG = {"options": ["t", "thread-id"]}
+# AAZ reads a string option's value as shorthand syntax. data_plane.py's SHORTHAND_NOTE says the same for
+# --title-contains, which isn't generated.
+_SHORTHAND_NOTE = ("A value that starts with a single quote, or is exactly null or ??, is read as shorthand syntax; to "
+                   "pass it as written, wrap it in single quotes and write each single quote in it as '/.")
 DATA_PLANE_ARGS = {
     (("sre", "thread", "show"), "$Path.threadId"): _THREAD_ID_ARG,
     (("sre", "thread", "list-messages"), "$Path.threadId"): _THREAD_ID_ARG,
     (("sre", "thread", "send"), "$Path.threadId"): _THREAD_ID_ARG,
-    (("sre", "thread", "create"), "$body.startMessage.text"): {"group": ""},
+    (("sre", "thread", "create"), "$body.startMessage.text"): {
+        "group": "",
+        "help": {"short": f"The first message. {_SHORTHAND_NOTE}"},
+    },
     (("sre", "thread", "create"), "$body.startMessage.agent"): {
         "group": "",
         "help": {"short": "Send the first message to this subagent instead of the main agent."},
@@ -167,12 +174,13 @@ DATA_PLANE_ARGS = {
     (("sre", "thread", "send"), "$body.text"): {
         "options": ["message"],
         "group": "",
-        "help": {"short": "The message to send."},
+        "help": {"short": f"The message to send. {_SHORTHAND_NOTE}"},
     },
     (("sre", "thread", "list"), "$Query.top"): {"help": {"short": "Maximum number of threads to list."}},
     (("sre", "thread", "list"), "$Query.filter"): {
         "help": {
-            "short": "OData filter for anything the other options don't cover, such as \"source eq 'Incident'\".",
+            "short": "OData filter for anything the other options don't cover, such as \"source eq 'Incident'\". "
+                     + _SHORTHAND_NOTE,
         },
     },
     # Without orderby the service lists the oldest threads first. data_plane.py's DEFAULT_THREAD_ORDER must match.
@@ -186,22 +194,19 @@ DATA_PLANE_ARGS = {
 }
 
 
-def _data_plane_roles(name: str) -> str:
-    """Name the roles in READ_ROLES or WRITE_ROLES in data_plane.py, as "A, B or C".
-
-    data_plane.py names the same roles in a 403, so the help and the errors can't disagree. It's read as text
-    because importing it needs Azure CLI.
-    """
-    path = Path(__file__).resolve().parents[1] / "src" / EXTENSION_NAME / f"azext_{EXTENSION_NAME}" / "data_plane.py"
-    for node in ast.parse(path.read_text(encoding="utf-8")).body:
-        if isinstance(node, ast.Assign) and any(getattr(target, "id", None) == name for target in node.targets):
-            roles = [role for role, _ in ast.literal_eval(node.value)]
-            return roles[0] if len(roles) == 1 else f"{', '.join(roles[:-1])} or {roles[-1]}"
-    raise SystemExit(f"{name} not found in {path}")
+def _load_roles():
+    """The extension's roles module, loaded by path because importing the azext_sre package needs Azure CLI. It names
+    the roles in the commands' help, and data_plane.py names the same ones in a 403."""
+    path = Path(__file__).resolve().parents[1] / "src" / EXTENSION_NAME / f"azext_{EXTENSION_NAME}" / "roles.py"
+    spec = importlib.util.spec_from_file_location(f"azext_{EXTENSION_NAME}_roles", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
-_READ_ROLES = _data_plane_roles("READ_ROLES")
-_WRITE_ROLES = _data_plane_roles("WRITE_ROLES")
+_ROLES = _load_roles()
+_READ_ROLES = _ROLES.role_names(_ROLES.READ_ROLES)
+_WRITE_ROLES = _ROLES.role_names(_ROLES.WRITE_ROLES)
 _READ_ROLE_HELP = f"Needs a running agent and any SRE Agent role on it: {_READ_ROLES}."
 _WRITE_ROLE_HELP = f"Needs a running agent and the SRE Agent {_WRITE_ROLES} role on it."
 DATA_PLANE_GROUP_HELP = {
@@ -319,6 +324,13 @@ DATA_PLANE_EXAMPLES = {
             "commands": [
                 "sre thread send -g myrg --agent-name myagent --thread-id <thread-id> "
                 "--message \"Check the last deployment too.\"",
+            ],
+        },
+        {
+            "name": "Send a message that starts with a single quote: 'yes', go ahead",
+            "commands": [
+                "sre thread send -g myrg --agent-name myagent --thread-id <thread-id> "
+                "--message \"''/yes'/, go ahead'\"",
             ],
         },
     ],

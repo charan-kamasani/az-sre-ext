@@ -9,11 +9,12 @@
 #   - --agent-url instead of --resource-group and --agent-name, which skips
 #     the ARM lookup of the agent's endpoint, and an https *.azuresre.ai check
 #     on any endpoint before a token is sent to it;
+#   - per-call options that don't follow redirects, and agent_api.py's rules
+#     for when a request is sent again, which custom.py's _data_plane_request
+#     follows too;
 #   - readable errors for the agent API's five JSON error shapes, its HTML
 #     pages and an agent without an endpoint yet, including the roles a 403
-#     needs;
-#   - --message, --filter and --title-contains taken as typed, not as AAZ
-#     shorthand syntax;
+#     needs (also from agent_api.py);
 #   - 'thread list --title-contains' and '--needs-attention', paging in
 #     'thread list-messages', the subagent check in 'thread create', the
 #     question 'thread send' asks before it cancels pending approvals, and
@@ -25,20 +26,19 @@
 
 # pylint: disable=protected-access,too-few-public-methods
 
-import json
 import time
 from urllib.parse import urlparse
 
-from azure.cli.core.aaz import AAZBoolArg, AAZIntArg, AAZIntArgFormat, AAZStrArg, has_value, register_command
+from azure.cli.core.aaz import (
+    AAZBoolArg, AAZHttpOperation, AAZIntArg, AAZIntArgFormat, AAZStrArg, register_client, register_command)
 from azure.cli.core.aaz.exceptions import AAZUnknownFieldError
 from azure.cli.core.azclierror import (
-    AzCLIError, AzureInternalError, AzureResponseError, BadRequestError, CLIError, ForbiddenError,
-    InvalidArgumentValueError, ResourceNotFoundError, UnauthorizedError)
+    AzCLIError, AzureInternalError, CLIError, InvalidArgumentValueError, ResourceNotFoundError, UserFault)
 from azure.cli.core.util import user_confirmation
 from azure.core.exceptions import HttpResponseError
-from azure.core.pipeline.policies import RetryPolicy, SansIOHTTPPolicy
 from knack.log import get_logger
 
+from . import agent_api
 from .aaz.latest._clients import AAZMicrosoftAppDataPlaneClient
 from .aaz.latest.sre.thread import Create as _GeneratedThreadCreate
 from .aaz.latest.sre.thread import List as _GeneratedThreadList
@@ -47,30 +47,14 @@ from .aaz.latest.sre.thread import ListNeedsAttention as _GeneratedThreadListNee
 from .aaz.latest.sre.thread import Send as _GeneratedThreadSend
 from .aaz.latest.sre.thread import Show as _GeneratedThreadShow
 from .aaz.latest.sre.thread import ShowSubagent as _GeneratedThreadShowSubagent
-from .custom import (
-    DataPlaneRouteUnavailableError, _arg_value, _is_azuresre_https_url, _missing_agent_endpoint_error,
-    _validate_agent_url)
+from .custom import _arg_value, _is_azuresre_https_url, _missing_agent_endpoint_error, _validate_agent_url
+from .roles import READ_ROLES, WRITE_ROLES, role_names
 
 logger = get_logger(__name__)
 
-# AAZ has no public way to take an option's value as typed, so _TextArg overrides decode_str in a private AAZ class.
-# If a later Azure CLI moves or renames either, _TextArg falls back to AAZ's usual parsing, rather than a failed
-# import here breaking every 'az sre' command.
-try:
-    from azure.cli.core.aaz._arg_action import AAZSimpleTypeArgAction  # pylint: disable=ungrouped-imports
-    AAZSimpleTypeArgAction.decode_str  # pylint: disable=pointless-statement
-except (ImportError, AttributeError) as err:
-    AAZSimpleTypeArgAction = None
-    logger.debug("Options that take free text use AAZ's usual parsing: %s", err)
-
+# The generated client, and the subclass of it that the data-plane operations use instead (_AgentApiClient).
 DATA_PLANE_CLIENT = "AAZMicrosoftAppDataPlaneClient_sre"
-
-# The built-in roles that passed each route in the live checks. They aren't
-# nested, so each tuple names every role that works. 'az sre access grant
-# --role' takes the second value. A 403 names these roles, and
-# scripts/generate_sre_extension.py reads them for the commands' help.
-READ_ROLES = (("Reader", "reader"), ("Standard User", "user"), ("Author", "author"), ("Administrator", "admin"))
-WRITE_ROLES = (("Standard User", "user"), ("Administrator", "admin"))
+AGENT_API_CLIENT = "SreAgentApiClient_sre"
 
 WAIT_TIMEOUT_SECONDS = 3600
 WAIT_INTERVAL_SECONDS = 1
@@ -83,6 +67,10 @@ THREAD_FILTER_FIELDS = (
 # 'thread list --orderby': the default, which scripts/generate_sre_extension.py sets, and the fields seen to work.
 DEFAULT_THREAD_ORDER = "modifiedTimestamp desc"
 THREAD_ORDER_FIELDS = "modifiedTimestamp, createdTimestamp and title"
+# AAZ reads a string option's value as shorthand syntax. scripts/generate_sre_extension.py gives the generated options
+# that take free text the same note.
+SHORTHAND_NOTE = ("A value that starts with a single quote, or is exactly null or ??, is read as shorthand syntax; to "
+                  "pass it as written, wrap it in single quotes and write each single quote in it as '/.")
 # Message fields that hold an agent command waiting for approval.
 _EXECUTION_FIELDS = ("azCliExecution", "kubectlExecution", "psqlExecution")
 
@@ -95,115 +83,53 @@ def _optional_arg(args, name):
         return None
 
 
-class _TextArg(AAZStrArg):
-    """A string option whose value is used as typed.
+@register_client(AGENT_API_CLIENT)
+class _AgentApiClient(AAZMicrosoftAppDataPlaneClient):
+    """The generated data-plane client, except that --agent-url gives the agent's endpoint.
 
-    AAZ reads a string option's value as shorthand syntax: a value that starts with a single quote is a quoted
-    string, so the quotes are dropped, or the command fails when text follows the closing quote; 'null' is
-    refused; and '??' shows help without running the command. Chat text and OData filters can look like any of
-    these.
-    """
+    The generated client always reads the endpoint from the agent's ARM resource, and AAZ has no public way for a
+    command to give a client its endpoint, so this subclass is registered under its own name and _AgentApiOperation
+    points the generated operations at it. It's the one part that needs a hook from AAZ; the endpoint check and the
+    other rules are in _AgentDataPlaneCommand.pre_operations and _AgentApiOperation."""
 
-    def _build_cmd_action(self):
-        if AAZSimpleTypeArgAction is None:
-            return super()._build_cmd_action()
-
-        class Action(AAZSimpleTypeArgAction):
-            _schema = self
-
-            @classmethod
-            def decode_str(cls, value):
-                return value
-
-        return Action
-
-
-def _take_as_typed(arg):
-    """Make a generated string option a _TextArg, keeping its generated options, help and checks."""
-    arg.__class__ = _TextArg
-
-
-class _AgentApiRetryPolicy(RetryPolicy):
-    """azure-core's retries, except for a 500, and for a POST unless the service asks with Retry-After.
-
-    The agent's API answers bad OData with a 500, so retrying it only adds seconds, and a resent thread create
-    or send could start the agent twice.
-    """
-
-    def is_retry(self, settings, response):
-        if not response.http_response.headers.get("Retry-After") and (
-                response.http_response.status_code == 500 or response.http_request.method.upper() == "POST"):
-            return False
-        return super().is_retry(settings, response)
-
-
-class _RejectWebPage(SansIOHTTPPolicy):
-    """Fail on a successful answer that holds the agent web app's page instead of data, as the agent's API
-    gives for a GET on a route it doesn't have."""
-
-    def on_response(self, request, response):
-        http_response = response.http_response
-        content_type = (http_response.headers.get("Content-Type") or "").lower()
-        if 200 <= http_response.status_code < 300 and "html" in content_type:
-            http_request = request.http_request
-            raise DataPlaneRouteUnavailableError(
-                f"The agent doesn't support '{http_request.method} {urlparse(http_request.url).path}' "
-                "(it returned a web page, not data).")
-
-
-def _guard_data_plane_client():
-    """Resolve the generated client's endpoint from --agent-url when it's given, explain an agent without an
-    endpoint yet, send a token only to an https *.azuresre.ai endpoint, don't follow redirects, retry less, and
-    refuse a web page in place of data.
-
-    The generated client always reads the endpoint from the agent's ARM resource and trusts whatever it says.
-    azure-core removes the token from a request redirected to another host, but in older releases, such as the
-    1.35.1 that Azure CLI 2.81 bundles, a retry of that request gets it back, so redirects aren't followed. aaz-dev
-    has no hook for these changes, and register_client refuses a replacement class, so this wraps the generated
-    class methods. The endpoint is kept on the command context for follow-up commands.
-    """
-    client = AAZMicrosoftAppDataPlaneClient
-    build_base_url = client._build_base_url.__func__
-    fetch_endpoint = client._fetch_endpoint.__func__
-    build_configuration = client._build_configuration.__func__
-    build_per_call_policies = client._build_per_call_policies.__func__
-    if getattr(build_base_url, "_sre_guarded", False):
-        return
-
+    @classmethod
     def _build_base_url(cls, ctx, **kwargs):
         agent_url = _optional_arg(ctx.args, "agent_url")
         if agent_url:
-            endpoint = _validate_agent_url(agent_url)
-        else:
-            endpoint = build_base_url(cls, ctx, **kwargs)
-            if not _is_azuresre_https_url(endpoint):
-                raise CLIError(
-                    f"Refusing to call agent endpoint {endpoint!r}: "
-                    "it is not an https endpoint on *.azuresre.ai."
-                )
-        ctx.sre_agent_endpoint = endpoint
-        return endpoint
-
-    def _fetch_endpoint(cls, ctx, **kwargs):
-        fetch_endpoint(cls, ctx, **kwargs)
-        if not has_value(ctx.selectors.endpoint.get()):
-            raise _missing_agent_endpoint_error(_arg_value(ctx.args.agent_name))
-
-    def _build_configuration(cls, ctx, credential, **kwargs):
-        return build_configuration(cls, ctx, credential, **{
-            **kwargs, "permit_redirects": False, "retry_policy": _AgentApiRetryPolicy(**kwargs)})
-
-    def _build_per_call_policies(cls, ctx, **kwargs):
-        return [*build_per_call_policies(cls, ctx, **kwargs), _RejectWebPage()]
-
-    _build_base_url._sre_guarded = True
-    client._build_base_url = classmethod(_build_base_url)
-    client._fetch_endpoint = classmethod(_fetch_endpoint)
-    client._build_configuration = classmethod(_build_configuration)
-    client._build_per_call_policies = classmethod(_build_per_call_policies)
+            return _validate_agent_url(agent_url)
+        return super()._build_base_url(ctx, **kwargs)
 
 
-_guard_data_plane_client()
+def _reject_web_page(response):
+    """azure-core's raw_response_hook: fail on a successful answer that holds the agent web app's page instead of
+    data, as the agent's API gives for a GET on a route it doesn't have."""
+    http_response, http_request = response.http_response, response.http_request
+    if 200 <= http_response.status_code < 300:
+        agent_api.refuse_web_page(
+            http_response.headers.get("Content-Type"), http_request.method, urlparse(http_request.url).path)
+
+
+class _AgentApiOperation:
+    """What every generated operation on the agent's API gets: the client that takes --agent-url, per-call options,
+    and agent_api's rules for sending a request again. The generated commands call their operations without options,
+    so _AgentDataPlaneCommand puts this class first in the bases of each one."""
+
+    CLIENT_TYPE = AGENT_API_CLIENT
+
+    def __call__(self, *args, **kwargs):
+        options = {
+            **kwargs,
+            # azure-core removes the token from a request redirected to another host, but in older releases, such as
+            # the 1.35.1 that Azure CLI 2.81 bundles, a retry of that request gets it back.
+            "permit_redirects": False,
+            # azure-core would send a 500, which the agent's API answers bad OData with, again, and a POST after a
+            # 500, 503 or 504, which could start the agent twice. agent_api.send applies the shared rules instead.
+            "retry_status": 0,
+            "raw_response_hook": _reject_web_page,
+        }
+        call = super().__call__
+        return agent_api.send(lambda: call(*args, **options), self.method)
+
 
 _TARGET_OPTIONS = "Provide --resource-group and --agent-name, or --agent-url for an agent outside your subscription."
 
@@ -223,49 +149,6 @@ def _check_target(args):
         raise InvalidArgumentValueError(_TARGET_OPTIONS)
 
 
-def _or(names):
-    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} or {names[-1]}"
-
-
-def _role_names(roles):
-    return _or([f"SRE Agent {name}" for name, _ in roles])
-
-
-def _service_message(response):
-    """The agent API's own message from any of its five JSON error shapes, or None for an empty body or a page."""
-    content_type = (response.headers.get("Content-Type") or "").lower()
-    try:
-        text = (response.text() or "").strip()
-    except Exception:  # pylint: disable=broad-except
-        return None
-    if not text or "html" in content_type:
-        return None
-    try:
-        body = json.loads(text)
-    except ValueError:
-        return text[:500]
-    if isinstance(body, str):
-        return body
-    if not isinstance(body, dict):
-        return text[:500]
-    error = body.get("error")
-    if isinstance(error, str):
-        return error
-    if isinstance(error, dict) and isinstance(error.get("message"), str):
-        code = error.get("code")
-        return f"{code}: {error['message']}" if isinstance(code, str) and code else error["message"]
-    if isinstance(body.get("message"), str):
-        return body["message"]
-    # RFC 9457 problem details
-    parts = [part for part in (body.get("title"), body.get("detail")) if isinstance(part, str) and part]
-    errors = body.get("errors")
-    if isinstance(errors, dict):
-        for field, messages in errors.items():
-            for message in messages if isinstance(messages, list) else [messages]:
-                parts.append(f"{field}: {message}")
-    return " ".join(parts) or text[:500]
-
-
 def _is_agent_response(response):
     request = getattr(response, "request", None)
     hostname = urlparse(getattr(request, "url", "") or "").hostname or ""
@@ -273,7 +156,8 @@ def _is_agent_response(response):
 
 
 class _AgentDataPlaneCommand:
-    """What every data-plane command adds to the command it extends: --agent-url and readable errors.
+    """What every data-plane command adds to the command it extends: --agent-url, the endpoint check, the shared
+    rules for the agent's API in its operations, and readable errors.
 
     Put it before the generated command in the bases. Only mixins such as _WaitsForReply, whose methods call
     super(), go before it.
@@ -289,6 +173,12 @@ class _AgentDataPlaneCommand:
         # Build this class's arguments instead of reusing the generated command's cached ones.
         cls._args_schema = None
         cls._arguments_schema = None
+        # Run the generated operations, including those a subclass names as class attributes, through _AgentApiOperation.
+        for name in dir(cls):
+            operation = getattr(cls, name)
+            if (isinstance(operation, type) and issubclass(operation, AAZHttpOperation)
+                    and operation.CLIENT_TYPE == DATA_PLANE_CLIENT):
+                setattr(cls, name, type(name, (_AgentApiOperation, operation), {}))
 
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
@@ -317,7 +207,27 @@ class _AgentDataPlaneCommand:
 
     def pre_operations(self):
         _check_target(self.ctx.args)
+        self._check_endpoint()
         super().pre_operations()
+
+    def _check_endpoint(self):
+        """Find the agent's endpoint, from --agent-url or the agent's ARM resource, and refuse one that isn't https
+        *.azuresre.ai before any request sends a token to it. The operations reuse the client this builds, and
+        follow-up commands reuse the endpoint (see _call)."""
+        try:
+            client = self.ctx.get_http_client(AGENT_API_CLIENT)
+        except UserFault as ex:
+            # The generated client raises a plain UserFault when the agent's ARM resource has no agentEndpoint.
+            if type(ex) is not UserFault:  # pylint: disable=unidiomatic-typecheck
+                raise
+            raise _missing_agent_endpoint_error(_arg_value(self.ctx.args.agent_name)) from None
+        try:
+            endpoint = client.format_url("")
+        except (KeyError, IndexError, ValueError):
+            endpoint = None  # The endpoint has braces in it, so it can't be an agent's.
+        if not _is_azuresre_https_url(endpoint):
+            raise CLIError(f"Refusing to call agent endpoint {endpoint!r}: it is not an https endpoint on *.azuresre.ai.")
+        self.ctx.sre_agent_endpoint = endpoint
 
     def _agent_url_given(self):
         """Whether the user named the agent with --agent-url, and so may have no access to its ARM resource."""
@@ -330,42 +240,16 @@ class _AgentDataPlaneCommand:
         return without_resource if self._agent_url_given() else with_resource
 
     def _agent_api_error(self, response):
-        status = response.status_code
-        message = _service_message(response)
-        return self._explain(status, message) or self._general_error(response, status, message)
+        status, message, page = agent_api.read_error(response)
+        return self._explain(status, message) or self._general_error(status, message, page)
 
-    def _general_error(self, response, status, message):
-        if status == 401:
-            return UnauthorizedError(
-                "The agent's API didn't accept your sign-in (401). Run 'az login' and try again.")
-        if status == 403:
-            grant = self.ROLES[0][1]
-            return ForbiddenError(
-                f"The agent refused the request (403). This command needs one of these roles on the agent: "
-                f"{_role_names(self.ROLES)}. Someone who can assign roles on the agent can grant one, for example "
-                f"with 'az sre access grant -g <group> --agent-name <agent> --assignee <you> --role {grant}'. "
-                "A new role can take a few minutes to apply.")
-        if status == 404:
-            if message is None:
-                return CLIError(
-                    "The agent's API answered 404 with no details, which it does while the agent is stopped or "
-                    "still starting. " + self._hint(
-                        "Check its runningState with 'az sre agent show', start it with 'az sre agent start', or "
-                        "try again in a minute.",
-                        "Try again in a minute, or ask the agent's owner to start it."))
+    def _general_error(self, status, message, page):
+        if status == 404 and message is not None:
             return self._not_found(message)
-        detail = message or "no details"
-        if status in (502, 503, 504):
-            return AzureInternalError(
-                f"The agent's API isn't answering ({status}: {detail}). If the agent was just started, it can take a "
-                "minute or two to answer.")
-        if status == 500 and "html" in (response.headers.get("Content-Type") or "").lower():
+        if status == 500 and page:
             return AzureInternalError(self._page_message())
-        if status == 400:
-            return BadRequestError(f"The agent rejected the request (400): {detail}")
-        if status >= 500:
-            return AzureInternalError(f"The agent's API failed ({status}): {detail}")
-        return AzureResponseError(f"The agent's API answered {status}: {detail}")
+        error_type, text = agent_api.general_error(status, message, page, self.ROLES, self._agent_url_given())
+        return error_type(text)
 
     def _explain(self, status, message):  # pylint: disable=unused-argument
         """A command-specific error for this response, or None for the general one."""
@@ -379,9 +263,7 @@ class _AgentDataPlaneCommand:
 
     def _page_message(self):
         """The error for a 500 with the agent's web page instead of an error body."""
-        return ("The agent's API failed (500) and answered with its web page instead of an error. Try again, and if "
-                "it keeps failing, " + self._hint("check the agent with 'az sre agent show'.",
-                                                  "ask the agent's owner to check it."))
+        return agent_api.page_message(self._agent_url_given())
 
     def _call(self, command_cls, **command_args):
         """Run another data-plane command against the endpoint this one already resolved, without a second ARM
@@ -423,6 +305,8 @@ class _MessagePages:
 
 class ThreadList(_AgentDataPlaneCommand, _GeneratedThreadList):
 
+    # 'thread list --needs-attention' runs this operation of another generated command instead.
+    ThreadsListNeedsAttention = _GeneratedThreadListNeedsAttention.ThreadsListNeedsAttention
     # The --filter value as given, before --title-contains joins it.
     _given_filter = None
 
@@ -431,10 +315,9 @@ class ThreadList(_AgentDataPlaneCommand, _GeneratedThreadList):
         if cls._args_schema is not None:
             return cls._args_schema
         schema = super()._build_arguments_schema(*args, **kwargs)
-        _take_as_typed(schema.filter)
-        schema.title_contains = _TextArg(
+        schema.title_contains = AAZStrArg(
             options=["--title-contains"],
-            help="Only threads whose title contains this text, ignoring case.",
+            help="Only threads whose title contains this text, ignoring case. " + SHORTHAND_NOTE,
         )
         schema.needs_attention = AAZBoolArg(
             options=["--needs-attention"],
@@ -457,7 +340,7 @@ class ThreadList(_AgentDataPlaneCommand, _GeneratedThreadList):
             super()._execute_operations()
             return
         self.pre_operations()
-        _GeneratedThreadListNeedsAttention.ThreadsListNeedsAttention(ctx=self.ctx)()
+        self.ThreadsListNeedsAttention(ctx=self.ctx)()
         self.post_operations()
 
     def _page_message(self):
@@ -543,7 +426,7 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
     __doc__ = f"""Wait until the agent stops working on a thread.
 
     Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the command says so. The command fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message after 60 seconds.
-    Needs a running agent and any SRE Agent role on it: {_or([name for name, _ in READ_ROLES])}.
+    Needs a running agent and any SRE Agent role on it: {role_names(READ_ROLES)}.
 
     :example: Wait up to 10 minutes for the agent's reply
         az sre thread wait -g myrg --agent-name myagent --thread-id <thread-id> --timeout 600
@@ -650,8 +533,8 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
 
 
 class _WaitsForReply:
-    """For the commands that send the agent a message: the message as typed, --no-wait, and otherwise
-    'thread wait' after the request. Put it before _AgentDataPlaneCommand in the bases."""
+    """For the commands that send the agent a message: --no-wait, and otherwise 'thread wait' after the request. Put
+    it before _AgentDataPlaneCommand in the bases."""
 
     ROLES = WRITE_ROLES
     _reply = None
@@ -661,7 +544,6 @@ class _WaitsForReply:
         if cls._args_schema is not None:
             return cls._args_schema
         schema = super()._build_arguments_schema(*args, **kwargs)
-        _take_as_typed(schema.message)
         schema.no_wait = AAZBoolArg(
             options=["--no-wait"],
             help="Return as soon as the service accepts the message, without waiting for the agent's reply.",
@@ -736,8 +618,7 @@ class ThreadCreate(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadCreat
         super().pre_operations()
         subagent = _arg_value(self.ctx.args.subagent)
         if subagent:
-            # The service ignores an unknown subagent. Resolve the endpoint now so that both calls share it.
-            self.ctx.get_http_client(DATA_PLANE_CLIENT)
+            # The service ignores an unknown subagent. The check reuses the endpoint pre_operations found.
             self._call(_ThreadShowSubagent, subagent_name=subagent)
 
     def post_operations(self):
@@ -769,7 +650,6 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
     def _confirm(self, thread_id):
         """Ask first when the thread waits for an approval: the service cancels the pending approvals and the
         commands waiting on them, and runs the new message instead."""
-        self.ctx.get_http_client(DATA_PLANE_CLIENT)
         thread = self._call(_ThreadState, thread_id=thread_id)
         if thread["state"] == "PendingApproval":
             commands = "; ".join(thread["pendingCommands"])

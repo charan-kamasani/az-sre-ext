@@ -1,11 +1,9 @@
 """Data-plane `sre thread` commands, run through the real Azure CLI with a fake network."""
 
-import importlib
 import io
 import json
 import logging
 import os
-import sys
 import tempfile
 import time
 import types
@@ -21,7 +19,7 @@ from azure.core.credentials import AccessToken
 from knack.prompting import NoTTYException
 from requests import Response
 
-from azext_sre import data_plane
+from azext_sre import agent_api, data_plane
 
 
 SUBSCRIPTION = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
@@ -95,11 +93,14 @@ class ThreadCommandTests(unittest.TestCase):
             return_value=(_Credential(), SUBSCRIPTION, "tenant"),
         ))
         stack.enter_context(patch("requests.adapters.HTTPAdapter.send", side_effect=self._send))
-        # Replace only the time module the commands use, so their waits are counted and azure-core's clock is left
-        # alone, and skip azure-core's retry waits, which go through the transport.
+        # Replace only the time modules the commands use, so their waits are counted and azure-core's clock is left
+        # alone, and skip azure-core's retry waits, which go through the transport. agent_api's waits before sending
+        # a request again are counted apart from the commands' own.
         self.sleep = Mock()
         stack.enter_context(patch.object(
             data_plane, "time", types.SimpleNamespace(sleep=self.sleep, monotonic=time.monotonic)))
+        self.retry_waits = Mock()
+        stack.enter_context(patch.object(agent_api, "time", types.SimpleNamespace(sleep=self.retry_waits)))
         stack.enter_context(patch("azure.core.pipeline.transport.HttpTransport.sleep"))
         self.requests = []
         self.endpoint = ENDPOINT
@@ -197,6 +198,7 @@ class ThreadCommandTests(unittest.TestCase):
         self._route("GET", f"{THREADS}/needsAttention", (200, {"value": [item]}))
         self.assertEqual(self._invoke("list", "--needs-attention", "--title-contains", "x"), [item])
         self.assertEqual(self._calls(), [("GET", f"{THREADS}/needsAttention", {})])
+        self.assertEqual(self._arm_lookups(), 1)
 
     def test_bad_paging_values_are_rejected_before_sending(self):
         # The service answers these with 500 and a web page.
@@ -275,15 +277,24 @@ class ThreadCommandTests(unittest.TestCase):
         self._run("list", "--filter", "bogus eq 1")
         self._route("POST", THREADS, (503, {"error": "Service unavailable"}))
         self._run("create", "--message", "Why?")
-        self._route("GET", f"{THREADS}/{THREAD}", (503, None), (200, {"id": THREAD}))
-        self.assertEqual(self._invoke("show", "-t", THREAD), {"id": THREAD})
+        self.retry_waits.assert_not_called()
+        # A GET is sent again after throttling or a gateway error, waiting longer each time.
+        self._route("GET", f"{THREADS}/{THREAD}", (429, None), (503, None), (200, {"id": THREAD}))
+        code, output, errors = self._run("show", "-t", THREAD)
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(json.loads(output), {"id": THREAD})
+        self.assertIn("The agent's API answered 503; trying again in 10 seconds.", errors)
+        self.assertEqual([call.args for call in self.retry_waits.call_args_list], [(5,), (10,)])
         self.assertEqual([call[:2] for call in self._calls()], [
-            ("GET", THREADS), ("POST", THREADS), ("GET", f"{THREADS}/{THREAD}"), ("GET", f"{THREADS}/{THREAD}")])
+            ("GET", THREADS), ("POST", THREADS), *[("GET", f"{THREADS}/{THREAD}")] * 3])
 
     def test_a_post_is_retried_when_the_service_asks(self):
-        self._route("POST", THREADS, (503, {"error": "Busy"}, None, {"Retry-After": "1"}), (201, {"id": THREAD}))
+        self._route("POST", THREADS, (503, {"error": "Busy"}, None, {"Retry-After": "1"}),
+                    (429, {"error": "Busy"}, None, {"Retry-After": "3600"}), (201, {"id": THREAD}))
         self.assertEqual(self._invoke("create", "--message", "Why?", "--no-wait"), {"id": THREAD})
-        self.assertEqual([call[:2] for call in self._calls()], [("POST", THREADS), ("POST", THREADS)])
+        self.assertEqual([call[:2] for call in self._calls()], [("POST", THREADS)] * 3)
+        # It waits as long as the service asks, up to a minute.
+        self.assertEqual([call.args for call in self.retry_waits.call_args_list], [(1,), (60,)])
 
     def test_a_web_page_instead_of_data_is_explained(self):
         # The agent's API answers a GET on a route it doesn't have with its web app's page and a 200.
@@ -292,48 +303,21 @@ class ThreadCommandTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(f"The agent doesn't support 'GET {THREADS}/{THREAD}' (it returned a web page", errors)
 
-    def test_free_text_falls_back_to_the_usual_parsing_without_the_private_aaz_class(self):
-        # Taking free text as typed relies on a private AAZ class. If a later Azure CLI moves or renames it, the
-        # extension must still load, and the options must still take ordinary text.
-        self.addCleanup(importlib.reload, data_plane)
-        without_the_class = types.ModuleType("azure.cli.core.aaz._arg_action")
-        with patch.dict(sys.modules, {"azure.cli.core.aaz._arg_action": without_the_class}), \
-                self.assertLogs(data_plane.logger.name, "DEBUG") as logs:
-            importlib.reload(data_plane)
-        # Only --debug shows it.
-        self.assertEqual([record.levelno for record in logs.records], [logging.DEBUG])
-        self.assertIn("Options that take free text use AAZ's usual parsing", logs.output[0])
+    def test_shorthand_values_pass_as_written_the_documented_way(self):
+        # AAZ reads a value that starts with a single quote, or is exactly null or ??, as shorthand syntax. The help
+        # says to wrap such a value in single quotes and write each single quote in it as '/.
+        texts = {"''/kubectl get pods'/ returns nothing'": "'kubectl get pods' returns nothing",
+                 "''/yes'/'": "'yes'", "'null'": "null", "'??'": "??", "Why don't pods start?": "Why don't pods start?"}
         self._route("POST", THREADS, (201, {"id": THREAD}))
         self._route("POST", MESSAGES, (201, {"id": THREAD}))
         self._route("GET", MESSAGES, (200, {"value": [], "state": "Idle"}))
         self._route("GET", THREADS, (200, {"value": []}))
-
-        self._invoke("create", "--message", "Why do the pods restart?", "--no-wait")
-        self._invoke("send", "-t", THREAD, "--message", "And on which nodes?", "--no-wait")
-        self._invoke("list", "--filter", "source eq 'Incident'", "--title-contains", "Pod restarts")
-        # AAZ's usual parsing drops the quotes around a value, which taking it as typed keeps.
-        self._invoke("create", "--message", "'yes'", "--no-wait")
-
-        self.assertEqual([json.loads(r.body) for r in self.requests if r.method == "POST"], [
-            {"startMessage": {"text": "Why do the pods restart?"}}, {"text": "And on which nodes?"},
-            {"startMessage": {"text": "yes"}}])
-        lists = [query for method, path, query in self._calls() if (method, path) == ("GET", THREADS)]
-        self.assertEqual([query["filter"] for query in lists],
-                         [["(source eq 'Incident') and contains(tolower(title),'pod restarts')"]])
-
-    def test_free_text_is_sent_as_typed(self):
-        # AAZ would read a leading quote, null or ?? in a string option as shorthand syntax.
-        texts = ("'kubectl get pods' returns nothing", "'yes'", "null", "??")
-        self._route("POST", THREADS, (201, {"id": THREAD}))
-        self._route("POST", MESSAGES, (201, {"id": THREAD}))
-        self._route("GET", MESSAGES, (200, {"value": [], "state": "Idle"}))
-        self._route("GET", THREADS, (200, {"value": []}))
-        for text in texts:
-            self._invoke("create", "--message", text, "--no-wait")
-            self._invoke("send", "-t", THREAD, "--message", text, "--no-wait")
-        self._invoke("list", "--filter", "'Incident' eq source", "--title-contains", "'quoted'")
+        for typed in texts:
+            self._invoke("create", "--message", typed, "--no-wait")
+            self._invoke("send", "-t", THREAD, "--message", typed, "--no-wait")
+        self._invoke("list", "--filter", "''/Incident'/ eq source'", "--title-contains", "''/quoted'/'")
         self.assertEqual([json.loads(r.body) for r in self.requests if r.method == "POST"],
-                         [body for text in texts for body in ({"startMessage": {"text": text}}, {"text": text})])
+                         [body for text in texts.values() for body in ({"startMessage": {"text": text}}, {"text": text})])
         self.assertEqual(self._calls()[-1][2]["filter"],
                          ["('Incident' eq source) and contains(tolower(title),'''quoted''')"])
 

@@ -2062,7 +2062,7 @@ Prints the thread's ID, the agent's state and its reply. With --no-wait it print
 | `--agent-name` | String | No |  |  | Name of the SRE Agent. |
 | `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
 | `--subagent` | String | No |  |  | Send the first message to this subagent instead of the main agent. |
-| `--message` | String | Yes |  |  | The first message. |
+| `--message` | String | Yes |  |  | The first message. A value that starts with a single quote, or is exactly null or ??, is read as shorthand syntax; to pass it as written, wrap it in single quotes and write each single quote in it as '/. |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
 | `--no-wait` | Flag | No |  |  | Return as soon as the service accepts the message, without waiting for the agent's reply. |
 
@@ -2098,12 +2098,12 @@ List threads, most recently active first.
 | --- | --- | --- | --- | --- | --- |
 | `--agent-name` | String | No |  |  | Name of the SRE Agent. |
 | `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
-| `--filter` | String | No |  |  | OData filter for anything the other options don't cover, such as "source eq 'Incident'". |
+| `--filter` | String | No |  |  | OData filter for anything the other options don't cover, such as "source eq 'Incident'". A value that starts with a single quote, or is exactly null or ??, is read as shorthand syntax; to pass it as written, wrap it in single quotes and write each single quote in it as '/. |
 | `--orderby` | String | No | modifiedTimestamp desc |  | OData sort order, such as "createdTimestamp desc" or "title". |
 | `--skip` | Integer | No |  |  | Number of threads to skip, for paging. |
 | `--top` | Integer | No | 25 |  | Maximum number of threads to list. |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
-| `--title-contains` | String | No |  |  | Only threads whose title contains this text, ignoring case. |
+| `--title-contains` | String | No |  |  | Only threads whose title contains this text, ignoring case. A value that starts with a single quote, or is exactly null or ??, is read as shorthand syntax; to pass it as written, wrap it in single quotes and write each single quote in it as '/. |
 | `--needs-attention` | Boolean | No |  | `false`, `true` | List what's waiting on you across the agent instead of threads, such as agent commands that need approval. Ignores the other options. |
 
 **Examples**
@@ -2171,7 +2171,7 @@ The agent takes one message at a time. While it's still working on the thread, r
 | `--agent-name` | String | No |  |  | Name of the SRE Agent. |
 | `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
 | `-t`, `--thread-id` | String | Yes |  |  | The thread's ID, a GUID. |
-| `--message` | String | Yes |  |  | The message to send. |
+| `--message` | String | Yes |  |  | The message to send. A value that starts with a single quote, or is exactly null or ??, is read as shorthand syntax; to pass it as written, wrap it in single quotes and write each single quote in it as '/. |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
 | `--no-wait` | Flag | No |  |  | Return as soon as the service accepts the message, without waiting for the agent's reply. |
 | `--yes`, `-y` | Boolean | No |  | `false`, `true` | Send without asking first when the agent is waiting for an approval, which the message cancels. |
@@ -2182,6 +2182,11 @@ The agent takes one message at a time. While it's still working on the thread, r
 
   ```bash
   az sre thread send -g myrg --agent-name myagent --thread-id <thread-id> --message "Check the last deployment too."
+  ```
+- Send a message that starts with a single quote: 'yes', go ahead
+
+  ```bash
+  az sre thread send -g myrg --agent-name myagent --thread-id <thread-id> --message "''/yes'/, go ahead'"
   ```
 
 ### `az sre thread show`

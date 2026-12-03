@@ -79,7 +79,7 @@ class Create(AAZCommand):
         )
         _args_schema.message = AAZStrArg(
             options=["--message"],
-            help="The first message.",
+            help="The first message. A value that starts with a single quote, or is exactly null or ??, is read as shorthand syntax; to pass it as written, wrap it in single quotes and write each single quote in it as '/.",
             required=True,
             fmt=AAZStrArgFormat(
                 min_length=1,

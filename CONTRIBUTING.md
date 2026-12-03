@@ -111,11 +111,14 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    map the route and method to its name in `DATA_PLANE_COMMANDS`, then add its
    help to `DATA_PLANE_COMMAND_HELP`, ending with `_READ_ROLE_HELP` or
    `_WRITE_ROLE_HELP`, which name the roles in `READ_ROLES` or `WRITE_ROLES`
-   in `data_plane.py`. Add its examples to `DATA_PLANE_EXAMPLES`, option
+   in `src/sre/azext_sre/roles.py`. Add its examples to `DATA_PLANE_EXAMPLES`, option
    names and groups to `DATA_PLANE_ARGS`, and body objects to flatten to
    `DATA_PLANE_FLATTEN_ARGS`. An option's help comes from its description in
    `main.tsp`; help in `DATA_PLANE_ARGS` replaces it, so add it there only
-   where the command needs other words.
+   where the command needs other words. An option that takes free text, such
+   as a message or a filter, ends its help with `_SHORTHAND_NOTE`: AAZ reads a
+   value that starts with `'`, or is exactly `null` or `??`, as shorthand
+   syntax, and the note says how to pass one as written.
    az shows only an option's short help, so anything longer about an option
    goes in the command's help.
    A new group also needs `DATA_PLANE_GROUP_HELP` and
@@ -128,19 +131,20 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
 4. **Customize.** In `data_plane.py`, subclass the generated command with
    `_AgentDataPlaneCommand` before it in the bases; only mixins such as
    `_WaitsForReply`, whose methods call `super()`, go before
-   `_AgentDataPlaneCommand`. That adds `--agent-url` and
-   readable errors. Without `@register_command`, the subclass keeps the
+   `_AgentDataPlaneCommand`. That adds `--agent-url`, the https
+   `*.azuresre.ai` check on the endpoint before a token is sent, and readable
+   errors, and it runs the generated operations through `_AgentApiOperation`:
+   the client that takes `--agent-url`, no redirects, and `agent_api.py`'s
+   rules for sending a request again. An operation of another generated
+   command that the subclass runs must be a class attribute of the subclass,
+   as `ThreadList.ThreadsListNeedsAttention` is, so that it gets the same.
+   Without `@register_command`, the subclass keeps the
    generated name, help, examples and preview flag, and `commands.py`
-   registers it. Set `ROLES` to `READ_ROLES`, `WRITE_ROLES` or a new tuple of
-   the roles that passed in a live check, and add
+   registers it. Set `ROLES` to `READ_ROLES`, `WRITE_ROLES` or a new tuple in
+   `roles.py` of the roles that passed in a live check, and add
    only what the generator can't express: extra options in
    `_build_arguments_schema`, command-specific errors in `_explain`, and
    follow-up calls with `_call`, which reuses the endpoint already found.
-   Pass a generated option that takes free text, such as a message or a
-   filter, to `_take_as_typed`; otherwise AAZ reads its value as shorthand
-   syntax and mishandles a value that starts with `'`, `null` or `??`. It
-   falls back to the usual Azure CLI rules if the private AAZ class it relies
-   on is ever missing.
 5. **Test.** Add offline tests next to
    [`test_generated_thread.py`](src/sre/azext_sre/tests/latest/test_generated_thread.py),
    which runs the real CLI against a fake agent API at
