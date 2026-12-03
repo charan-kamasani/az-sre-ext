@@ -933,21 +933,18 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertEqual(self._arm_lookups(), 1)
 
     def test_cancel_rename_and_delete_name_the_roles_that_can_run_them(self):
-        for arguments, refused, roles, grant in (
-                (("cancel", "-t", THREAD), ("POST", f"{THREADS}/{THREAD}/cancel"), ("Standard User", "Administrator"),
-                 "user"),
-                (("rename", "-t", THREAD, "--title", "New"), ("POST", f"{THREADS}/{THREAD}/title"),
-                 ("Standard User", "Administrator"), "user"),
-                (("delete", "-t", THREAD, "--yes"), ("DELETE", f"{THREADS}/{THREAD}"), ("Administrator",), "admin")):
+        two_roles = "needs one of these roles on the agent: SRE Agent Standard User or SRE Agent Administrator."
+        for arguments, refused, needs, grant in (
+                (("cancel", "-t", THREAD), ("POST", f"{THREADS}/{THREAD}/cancel"), two_roles, "user"),
+                (("rename", "-t", THREAD, "--title", "New"), ("POST", f"{THREADS}/{THREAD}/title"), two_roles, "user"),
+                (("delete", "-t", THREAD, "--yes"), ("DELETE", f"{THREADS}/{THREAD}"),
+                 "needs the SRE Agent Administrator role on the agent. Someone who can assign roles on the agent can "
+                 "grant it", "admin")):
             with self.subTest(command=arguments[0]):
                 self._route(*refused, (403, None))
                 code, _, errors = self._run(*arguments)
                 self.assertNotEqual(code, 0)
-                for role in ("Reader", "Standard User", "Author", "Administrator"):
-                    if role in roles:
-                        self.assertIn(f"SRE Agent {role}", errors)
-                    else:
-                        self.assertNotIn(f"SRE Agent {role}", errors)
+                self.assertIn(f"This command {needs}", errors)
                 self.assertIn(f"--role {grant}", errors)
 
     def test_wait_leaves_a_scheduled_tasks_prompt_out_of_the_reply(self):
