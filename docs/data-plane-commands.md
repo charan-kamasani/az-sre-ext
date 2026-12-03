@@ -23,7 +23,7 @@ explains how to add the rest.
 | The [Azure MCP Server](https://github.com/microsoft/mcp)'s SRE Agent tools (`tools/Azure.Mcp.Tools.SreAgent`) | Thread, approval and memory routes and bodies. |
 | [Agent permissions](https://learn.microsoft.com/azure/sre-agent/permissions) on Learn | The agent acts with its own identity, and asks for the user's permissions (on-behalf-of) when that identity lacks them. Only an SRE Agent Administrator can authorize that, and the agent doesn't keep the permissions. |
 | The built-in SRE Agent role definitions | Read from ARM with `az role definition list`. |
-| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` commands against seven more test agents, the built `incident` and `approval` commands and the phase 2 commands against one more each on 2026-12-02, and the `incident` and `approval` commands' changes since then against another on 2026-12-03. |
+| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` commands against seven more test agents, the built `incident` and `approval` commands and the phase 2 commands against one more each on 2026-12-02, and the changes to phase 1's and phase 2's commands since then, `incident create` among them, against one more each on 2026-12-03. |
 
 The agent's API has no machine-readable description, so each route below was called on a running
 agent before it was planned. Details marked "to confirm live" haven't been seen on a running agent
@@ -539,8 +539,9 @@ REST:
 - With an incident ID, the thread keeps it as `status.incidentStatus.incidentId`, with an empty
   incident status, so `incident show --incident-id` finds it, and the title becomes
   `#<id>: <title>`. The service accepted a second incident with an ID another one had, as its own
-  thread. Which IDs it accepts, such as their length and characters, is to confirm live; the live
-  check used IDs such as `dppoc-inc-1`.
+  thread. It also accepted IDs with spaces, with a single quote and of 1,000 characters, kept each
+  as sent, and `incident show --incident-id` found each. Longer IDs and other characters are to
+  confirm live.
 - Without one, the thread keeps the title as sent, and its `status` and `incidentDetails` are
   null, so `incident show` can't find it; `incident list` lists it.
 - The thread opens with a "New Incident Reported" message containing the title, the description
@@ -549,10 +550,10 @@ REST:
   part of the reply. The CLI leaves it there: unlike a scheduled task's prompt it has no markers,
   only its heading, and whether the threads an incident platform opens start the same way is to
   confirm live.
-- These facts come from creating incident threads with the route itself: on 2026-11-30 without an
-  incident ID, and in phase 1's live check on 2026-12-02 with one, where the agent answered each
-  within seconds. The built command hasn't run against an agent yet, and whether a title has a
-  length limit is unknown (both to confirm live).
+- These facts come from creating incident threads with the route itself, on 2026-11-30 without an
+  incident ID and in phase 1's live check on 2026-12-02 with one, where the agent answered each
+  within seconds, and from the built command on 2026-12-03, with and without `--incident-id`.
+  Whether a title has a length limit is to confirm live.
 
 ## approval
 
@@ -753,7 +754,8 @@ REST:
   `author` and `messageType` as the agent's own messages; only those markers tell it apart. With no
   user message in the thread, `thread wait` returned that message as part of the reply in the live
   check. So the CLI treats it like a user's message: the reply is the agent's answer to it, and
-  `thread list-messages` still lists it.
+  `thread list-messages` still lists it. On 2026-12-03, `thread wait` right after `run` replied
+  with only the agent's answer, and `list-messages` listed the prompt first.
 
 ### az sre automation scheduled-task list-runs (built)
 
@@ -885,10 +887,11 @@ the earlier commands at tag `data-plane-thread-incident`.
    was seen), an agent whose `oboScope` isn't null, and whether a command can ask for another
    scope after it ran with the caller's permissions. A command that ends `Cancelled` after it was
    approved is covered offline only.
-5. **Phase 2 details marked "to confirm live" above:** `incident create` itself, the incident IDs
-   it takes and whether a title has a length limit; whether a scheduled task's run that fails
-   shows `success` false, what PDF and Office files' search matches look like, newer connector
-   types for `connector test`, and what `connector show-status` adds when the user must act.
+5. **Phase 2 details marked "to confirm live" above:** incident IDs longer than 1,000 characters or
+   with other characters, and whether an incident's title has a length limit; whether a scheduled
+   task's run that fails shows `success` false, what PDF and Office files' search matches look
+   like, newer connector types for `connector test`, and what `connector show-status` adds when the
+   user must act.
 6. **Kusto connectors and `connector test`:** in the phase 2 live check, a Kusto connector made
    with `az sre connector create --data-source` couldn't be tested, because the test route wants
    `extendedProperties.kustoConnectors`.
