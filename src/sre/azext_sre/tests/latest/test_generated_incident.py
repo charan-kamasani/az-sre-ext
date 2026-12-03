@@ -3,7 +3,7 @@
 import json
 import unittest
 
-from .test_generated_thread import NOT_FOUND, THREAD, THREADS, AgentApiTestCase
+from .test_generated_thread import NOT_FOUND, THREAD, THREADS, AgentApiTestCase, _numbered_id, _pages
 
 OTHER_THREAD = "22222222-3333-4444-5555-666666666666"
 ALERT = "33333333-4444-5555-6666-777777777777"
@@ -34,7 +34,24 @@ class IncidentCommandTests(AgentApiTestCase):
                 self.requests.clear()
                 self.assertEqual(self._invoke("list", *options, group="incident"), [_incident(THREAD, "12345")])
                 self.assertEqual(self._calls(), [("GET", THREADS, {
-                    "orderby": ["modifiedTimestamp desc"], "top": ["25"], "filter": [expected]})])
+                    "orderby": ["modifiedTimestamp desc"], "top": ["26"], "filter": [expected]})])
+
+    def test_list_warns_when_there_are_more_incidents_than_top(self):
+        # As thread list does, it asks for one incident more than --top, since the API gives no nextLink or total.
+        incidents = [_incident(_numbered_id(number), str(number)) for number in range(3)]
+        self._route("GET", THREADS, _pages(incidents))
+        code, output, errors = self._run("list", "--top", "1", "--skip", "1", group="incident")
+        self.assertEqual((code, json.loads(output)), (0, incidents[1:2]), errors)
+        self.assertIn("There are more incidents than the 1 listed. Run the same command with --skip 2 to list the "
+                      "next ones, or with a larger --top.", errors)
+        # No warning when the incidents end at exactly --top, when the request is capped at the largest top, or for
+        # --top 0, which still asks for none.
+        for top, listed in (("3", incidents), ("2147483647", incidents), ("0", [])):
+            with self.subTest(top=top):
+                code, output, errors = self._run("list", "--top", top, group="incident")
+                self.assertEqual((code, json.loads(output)), (0, listed), errors)
+                self.assertNotIn("more incidents", errors)
+        self.assertEqual([call[2]["top"] for call in self._calls()], [["2"], ["4"], ["2147483647"], ["0"]])
 
     def test_list_and_show_set_the_order_so_they_take_no_orderby(self):
         for arguments in (("list",), ("show", "--incident-id", "12345")):
