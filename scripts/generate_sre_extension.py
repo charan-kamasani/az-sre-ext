@@ -253,6 +253,13 @@ DATA_PLANE_ARGS = {
         "group": "",
         "help": {"short": f"What's wrong, for the agent to investigate. {_TEXT.TEXT_VALUES_NOTE}"},
     },
+    (("sre", "incident", "create"), "$body.incidentId"): {
+        "group": "",
+        "help": {
+            "short": "The incident's ID, such as its number on your incident platform. 'az sre incident show "
+                     "--incident-id' finds the incident by it.",
+        },
+    },
     # The service's own default page size isn't known, so the CLI sends 25.
     (("sre", "thread", "list"), "$Query.top"): {
         "default": {"value": 25},
@@ -508,10 +515,13 @@ DATA_PLANE_COMMAND_HELP = {
         "short": "Open an incident for the agent to investigate.",
         "lines": [
             "Opens a thread with source Incident, which the agent starts on right away, and prints the thread. Its "
-            "first message is the agent's, with the title and description. 'az sre thread wait' waits for the "
-            "agent's reply, and 'az sre thread send' tells it more.",
-            "The incident has no ID on an incident platform, so 'az sre incident show' doesn't find it; 'az sre "
-            "incident list' lists it.",
+            "first message is the agent's, with the title, the description and any incident ID. 'az sre thread "
+            "wait' waits for the agent's reply, and 'az sre thread send' tells it more.",
+            "--incident-id gives the incident an ID, such as its number on your incident platform, which 'az sre "
+            "incident show --incident-id' finds it by; the service then starts the thread's title with it, as in "
+            "'#INC0012345: Disk full on web-1'. An ID that another incident has isn't refused, and the new incident "
+            "gets its own thread. Without --incident-id, 'az sre incident list' lists the incident, but 'az sre "
+            "incident show' can't find it.",
             _WRITE_ROLE_HELP,
         ],
     },
@@ -735,6 +745,14 @@ DATA_PLANE_EXAMPLES = {
                 "--description \"p95 latency of the checkout API doubled after the 14:00 deployment.\" "
                 "--query id -o tsv",
                 "sre thread wait -g myrg --agent-name myagent --thread-id <thread-id>",
+            ],
+        },
+        {
+            "name": "Open an incident with its number on your incident platform, then show it by that number",
+            "commands": [
+                "sre incident create -g myrg --agent-name myagent --incident-id INC0012345 "
+                "--title \"Disk full on web-1\" --description \"The /var volume on web-1 is almost full.\"",
+                "sre incident show -g myrg --agent-name myagent --incident-id INC0012345",
             ],
         },
     ],

@@ -151,6 +151,14 @@ class IncidentCommandTests(AgentApiTestCase):
         self.assertEqual(json.loads(self.requests[-1].body),
                          {"title": "Checkout latency", "description": "p95 latency of checkout-api doubled"})
 
+    def test_create_sends_the_incident_id(self):
+        # The service keeps it as status.incidentStatus.incidentId, which 'incident show' filters on.
+        self._route("POST", INCIDENTS, (201, _incident(THREAD, "INC0012345")))
+        self._invoke("create", "--title", "Disk full", "--description", "web-1", "--incident-id", "INC0012345",
+                     group="incident")
+        self.assertEqual(json.loads(self.requests[-1].body),
+                         {"title": "Disk full", "description": "web-1", "incidentId": "INC0012345"})
+
     def test_create_names_the_roles_that_can_open_an_incident(self):
         self._route("POST", INCIDENTS, (403, None))
         code, _, errors = self._run("create", "--title", "Disk full", "--description", "web-1", group="incident")

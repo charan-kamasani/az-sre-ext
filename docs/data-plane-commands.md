@@ -111,7 +111,7 @@ in bold.
 | `incident` | `list` | `--status`, `--title-contains`, `--top` (25), `--skip` | `GET /api/v1/threads?filter=source eq 'Incident' ...` | All four roles | 1 | **Built** |
 | | `show` | **`--incident-id`** | `GET /api/v1/threads?filter=source eq 'Incident' and incidentId eq '<id>'`; for an Azure Monitor alert that nothing matches, `GET /api/v1/threads/byAlertId/{id}` | All four roles | 1 | **Built** |
 | | `count` | `--status`, `--title-contains` | `GET /api/v1/threads/threadsCountByStatus?filter=` | All four roles | 1 | **Built** |
-| | `create` | **`--title`**, **`--description`** | `POST /api/v1/threads/incidents` | Standard User | 2 | **Built** |
+| | `create` | **`--title`**, **`--description`**, `--incident-id` | `POST /api/v1/threads/incidents` | Standard User | 2 | **Built** |
 | `approval` | `list` | `--thread-id` | `GET /api/v1/threads/needsAttention`, then each thread's messages | All four roles | 1 | **Built** |
 | | `approve`, `reject` | **`--thread-id`**, **`--approval-id`**, `--yes` and `--use-my-permissions` (approve only) | The thread's messages, then `POST /api/v1/{executionType}/{threadId}/{executionId}/action` and `GET .../status` | Administrator only | 1 | **Built** |
 | `knowledge` (existing) | `search` | **`--text`**, `--top` (10) | `GET /api/v1/agentmemory/documents?query=` | Reader, Standard User | 2 | **Built** |
@@ -598,24 +598,30 @@ Open an incident for the agent to investigate.
 |---|---|---|---|---|
 | `--title` | Yes | | The incident's title | `title` |
 | `--description` | Yes | | What's wrong. The service requires it | `description` |
+| `--incident-id` | No | | The incident's ID, such as its number on your incident platform, which `incident show --incident-id` finds it by. | `incidentId` |
 
 REST:
-- `POST /api/v1/threads/incidents` with `{"title": "...", "description": "..."}` returns 201 with
-  the new thread, whose `source` is `Incident`; the `Location` header has an internal address. A
-  missing title or description returns 400 with problem details naming the field. Output: the
-  thread.
-- Without an incident ID, the thread keeps the title as sent, and its `status` and
-  `incidentDetails` are null, so `incident show` doesn't find it; `incident list` lists it. The
-  service also takes an `incidentId`, which becomes `status.incidentStatus.incidentId`, and the
-  title then becomes `#<id>: <title>`. The command doesn't send one.
-- The thread opens with a "New Incident Reported" message containing the title and description
-  (and the incident ID, when sent), written as the agent's (`role: SREAgent`), and the agent then
-  starts on it. With no user message in the thread, `thread wait` returns that message as part of
-  the reply.
-- These facts come from creating incident threads with the route itself: on 2026-11-30 with the
-  body above, and in phase 1's live check on 2026-12-02 with an `incidentId` too, where the agent
-  answered each within seconds. The built command hasn't run against an agent yet, and whether a
-  title has a length limit is unknown (both to confirm live).
+- `POST /api/v1/threads/incidents` with `{"title": "...", "description": "..."}`, and
+  `"incidentId": "..."` with `--incident-id`, returns 201 with the new thread, whose `source` is
+  `Incident`; the `Location` header has an internal address. A missing title or description
+  returns 400 with problem details naming the field. Output: the thread.
+- With an incident ID, the thread keeps it as `status.incidentStatus.incidentId`, with an empty
+  incident status, so `incident show --incident-id` finds it, and the title becomes
+  `#<id>: <title>`. The service accepted a second incident with an ID another one had, as its own
+  thread. Which IDs it accepts, such as their length and characters, is to confirm live; the live
+  check used IDs such as `dppoc-inc-1`.
+- Without one, the thread keeps the title as sent, and its `status` and `incidentDetails` are
+  null, so `incident show` can't find it; `incident list` lists it.
+- The thread opens with a "New Incident Reported" message containing the title, the description
+  and any incident ID, written as the agent's (`role: SREAgent`, no `messageType`), and the agent
+  then starts on it. With no user message in the thread, `thread wait` returns that message as
+  part of the reply. The CLI leaves it there: unlike a scheduled task's prompt it has no markers,
+  only its heading, and whether the threads an incident platform opens start the same way is to
+  confirm live.
+- These facts come from creating incident threads with the route itself: on 2026-11-30 without an
+  incident ID, and in phase 1's live check on 2026-12-02 with one, where the agent answered each
+  within seconds. The built command hasn't run against an agent yet, and whether a title has a
+  length limit is unknown (both to confirm live).
 
 ## approval
 
@@ -1066,7 +1072,8 @@ the earlier commands at tag `data-plane-thread-incident`.
      an answer of `Running`, and a rejection without an answer, since the service answered each
      cancel within about 2 seconds;
    - `incident show` with an alert's resource ID under a resource inside a group.
-7. **Phase 2 details marked "to confirm live" above:** whether a scheduled task's run that fails
+7. **Phase 2 details marked "to confirm live" above:** `incident create` itself, the incident IDs
+   it takes and whether a title has a length limit; whether a scheduled task's run that fails
    shows `success` false, what PDF and Office files' search matches look like, newer connector
    types for `connector test`, and what `connector show-status` adds when the user must act.
 8. **Kusto connectors and `connector test`:** in the phase 2 live check, a Kusto connector made
@@ -1089,8 +1096,8 @@ What the generator expresses and what `azext_sre/data_plane.py` adds:
 |---|---|
 | Command and option names, help, examples, the preview flag, and the question `thread delete` asks | `--agent-url`, which skips the ARM lookup, and the https `*.azuresre.ai` check on any endpoint |
 | The agent endpoint from ARM and the `https://azuresre.dev` token | A clear error for an agent without an endpoint yet. Per-call options: no redirects, since azure-core keeps the token from a request redirected to another host but some versions send it again when that request is retried; and none of azure-core's status retries, so that `agent_api.py`'s rules decide what's sent again |
-| Requests: paths, escaped IDs, query parameters including `--orderby` and its default, and JSON bodies with `--message`, `--subagent`, `--title` and `--description` | Readable errors for the five error shapes and the HTML pages, roles on a 403, and the stopped-agent 404, also from `agent_api.py` |
-| Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, no empty message, subagent name, title, description or search text, and thread titles up to 500 characters | `--title-contains`, and the warning when there are more threads than `--top`, on `thread list` |
+| Requests: paths, escaped IDs, query parameters including `--orderby` and its default, and JSON bodies with `--message`, `--subagent`, `--title`, `--description` and `--incident-id` | Readable errors for the five error shapes and the HTML pages, roles on a 403, and the stopped-agent 404, also from `agent_api.py` |
+| Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, no empty message, subagent name, title, description, incident ID or search text, and thread titles up to 500 characters | `--title-contains`, and the warning when there are more threads than `--top`, on `thread list` |
 | Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, the question `send` asks before it cancels pending approvals, and `thread wait` with its approval and question hints and a reply without the agent's reasoning summaries or a scheduled task's prompt, which `create` and `send` run, saying how to keep waiting if it fails. Text the agent wrote shows its characters that aren't printable as escapes |
 | Operations only the CLI commands written by hand call: the lookup by alert ID, an agent command's status, and the scope for a run with the caller's permissions | The incident filter from `--status` and `--title-contains`, and the newest-first order, which `incident list` and `show` send without taking `--orderby`; the warning when there are more incidents than `--top`, as on `thread list`; `incident show`'s pick among several threads and its lookup by alert ID; `approval list` from the attention list and each thread's messages; and for `approve` and `reject`, the agent command found in its thread, the caller's object ID, the question with the agent command's text, its characters that aren't printable shown as escapes, the authorization scope, the long wait and the status they print |
 | | The state check after `thread cancel`, the 204 `thread rename` gets for a missing thread, `knowledge search --top` and its JSON matches, the indexer in `knowledge show-status`, the scheduled task's ID that `run` and `list-runs` look up by `--name`, the connector names refused before sending, and the definition `connector test` sends and the failed test it reports, with the log's characters that aren't printable shown as escapes |
