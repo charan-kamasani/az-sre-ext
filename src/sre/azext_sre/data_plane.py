@@ -1077,7 +1077,9 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
 
     def _prepare(self, thread_id, execution):
         """Find the scope a command waiting for authorization runs with, then ask first unless --yes."""
-        command = execution.get("command") or "(the agent gave no command text)"
+        text = str(execution.get("command") or "(the agent gave no command text)")
+        command = _shown(text)
+        note = "" if command == text else " The command contains invisible or control characters, shown as escapes."
         if execution.get("status") == "PendingAuthorization":
             scope = (self._call(_ApprovalShowOboScope) or {}).get("scope") or execution.get("requiredScopes")
             if not scope:
@@ -1085,11 +1087,11 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
                     f"The agent didn't name the permission that agent command '{execution.get('id')}' needs, so the "
                     "CLI can't approve it with yours. Approve it in the SRE Agent portal.")
             self.ctx.args.x_sreagent_obo_scope = scope
-            question = (f"The agent's own identity can't run this command in thread '{thread_id}': {command}. "
-                        f"Approving runs it once with your own Azure permissions, for {scope}. Approve it?")
+            question = (f"The agent's own identity can't run this command in thread '{thread_id}': {command}.{note} "
+                        f"Approving runs it once with your own Azure permissions, for {_shown(scope)}. Approve it?")
         else:
-            question = (f"The agent is waiting for approval to run this command in thread '{thread_id}': {command}. "
-                        "Approving runs it with the agent's own identity. Approve it?")
+            question = (f"The agent is waiting for approval to run this command in thread '{thread_id}': {command}."
+                        f"{note} Approving runs it with the agent's own identity. Approve it?")
         if not _arg_value(self.ctx.args.yes):
             user_confirmation(question)
 
@@ -1115,11 +1117,12 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
             logger.warning(
                 "The command is waiting for approval again, because the agent's identity lacks a permission it needs: "
                 "%s. Approving it again runs it with your own permissions: 'az sre approval approve --thread-id %s "
-                "--approval-id %s' with the same agent options.", execution.get("requiredScopes") or "not named",
-                _arg_value(self.ctx.args.thread_id), _arg_value(self.ctx.args.approval_id))
+                "--approval-id %s' with the same agent options.",
+                _shown(execution.get("requiredScopes") or "not named"), _arg_value(self.ctx.args.thread_id),
+                _arg_value(self.ctx.args.approval_id))
         elif status != "Completed":
             logger.warning("The command ended with status %s%s", status,
-                           f": {execution['error']}" if execution.get("error") else ".")
+                           f": {_shown_lines(execution['error'])}" if execution.get("error") else ".")
         return execution
 
 

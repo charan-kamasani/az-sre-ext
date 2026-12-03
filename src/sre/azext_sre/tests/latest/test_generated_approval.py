@@ -126,6 +126,38 @@ class ApprovalCommandTests(AgentApiTestCase):
             self._invoke(*APPROVE, "--yes", group="approval")
         prompt.assert_not_called()
 
+    def test_approve_shows_hidden_characters_in_the_agents_text_escaped(self):
+        # On a terminal, the carriage return and the escape sequence would erase the start of the line, so the line
+        # would show only the text after them, not the command that runs.
+        command = "az group delete -n prod --yes #\r\x1b[2Kaz group show -n prod \u202eon\n tag=caf\u00e9"
+        shown = "az group delete -n prod --yes #\\r\\x1b[2Kaz group show -n prod \\u202eon\\n tag=caf\u00e9"
+        note = "The command contains invisible or control characters, shown as escapes."
+        self._waiting(_execution(COMMAND, "Pending", command))
+        with patch("knack.prompting.prompt_y_n", return_value=False) as prompt:
+            self._run(*APPROVE, group="approval")
+        self.assertIn(f"in thread '{THREAD}': {shown}. {note} Approving runs it with the agent's own identity.",
+                      prompt.call_args.args[0])
+        self._waiting(_execution(COMMAND, "PendingAuthorization", command, requiredScopes=f"{ARM}\r\x1b[2K"))
+        self._route("GET", OBO_SCOPE, (200, {"scope": None}))
+        with patch("knack.prompting.prompt_y_n", return_value=False) as prompt:
+            self._run(*APPROVE, group="approval")
+        self.assertIn(f"in thread '{THREAD}': {shown}. {note} Approving runs it once with your own Azure permissions, "
+                      f"for {ARM}\\r\\x1b[2K. Approve it?", prompt.call_args.args[0])
+        self.assertNotIn("POST", [call[0] for call in self._calls()])
+
+    def test_approve_warns_with_hidden_characters_in_the_agents_text_escaped(self):
+        self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
+        self._route("POST", _command_route("action"), (200, {"status": "Running"}))
+        for result, said in (
+                ({"status": "PendingAuthorization", "requiredScopes": f"{ARM}\x1b[2K"},
+                 f"lacks a permission it needs: {ARM}\\x1b[2K. Approving it again"),
+                ({"status": "Failed", "error": "Forbidden\r\x1b[2KDone\n\tby policy"},
+                 "ended with status Failed: Forbidden\\r\\x1b[2KDone\n\tby policy")):
+            with self.subTest(status=result["status"]):
+                self._route("GET", _command_route("status"), (200, {"id": COMMAND, **result}))
+                _, _, errors = self._run(*APPROVE, "--yes", group="approval")
+                self.assertIn(said, errors)
+
     def test_approve_runs_a_command_waiting_for_authorization_with_your_permissions(self):
         command = "az group update -n rg --set tags.a=2"
         self._waiting(_execution(COMMAND, "PendingAuthorization", command, requiredScopes=ARM))
