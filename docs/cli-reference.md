@@ -2651,7 +2651,7 @@ Needs a running agent and any SRE Agent role on it: Reader, Standard User, Autho
 
 Wait until the agent stops working on a thread.
 
-Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the command says so. The command fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message after 60 seconds. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message, or, in a thread a scheduled task's run started, to the task's prompt. When the agent is waiting for an approval or for your answer to a question, the command says so. The command fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message after 60 seconds. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
 **Syntax**
 
