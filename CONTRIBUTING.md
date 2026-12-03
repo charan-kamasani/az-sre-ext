@@ -162,6 +162,9 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    `_general_error` that calls `super()` for the rest, and
    follow-up calls with `_call`, which reuses the endpoint already found, and
    gives the options left out their defaults, as the command line does.
+   A list paged with `--top` and `--skip` also takes the `_PagedList` mixin,
+   which warns when there are more items than `--top`, since the API
+   returns no next-page link.
 5. **Test.** Add offline tests in a `test_generated_<group>.py` next to
    [`test_generated_thread.py`](src/sre/azext_sre/tests/latest/test_generated_thread.py),
    in a subclass of its `AgentApiTestCase`, which runs the real CLI against a

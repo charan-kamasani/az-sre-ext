@@ -52,6 +52,14 @@ hard part, creating a useful agent is.
 
 ## Implementation progress
 
+- Incident paging (2026-12-03): `incident list` is now paged as `thread list`
+  is (see Paging at scale, below): it asks for one incident more than
+  `--top`, and when that one comes back, leaves it out and warns that there
+  are more incidents, naming the `--skip` value that lists the next ones.
+  The two commands share the code, `_PagedList` in `data_plane.py`.
+  Checked offline only, against a fake agent API: the warning and its
+  `--skip` value, and none when the incidents end at exactly `--top`, at
+  the cap, or for `--top 0`.
 - Approval decisions (2026-12-03): a command waiting for authorization runs
   with the approver's own permissions, so `--yes` alone no longer approves
   it: `approve` fails and names `--use-my-permissions`, which approves it
