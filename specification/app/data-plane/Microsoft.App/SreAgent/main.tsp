@@ -82,7 +82,6 @@ model RenameThreadRequest {
   title: string;
 }
 
-// The service also takes an incidentId, which it keeps as the thread's status.incidentStatus.incidentId.
 /** An incident to open as a thread. */
 model CreateIncidentRequest {
   /** The incident's title. */
@@ -92,6 +91,10 @@ model CreateIncidentRequest {
   /** What's wrong, for the agent to investigate. */
   @minLength(1)
   description: string;
+
+  /** The incident's ID, such as its number on an incident platform. The thread keeps it as status.incidentStatus.incidentId, which the thread list's incidentId filter matches, and its title starts with "#<id>: ". An ID another incident has isn't refused; the new incident gets its own thread. */
+  @minLength(1)
+  incidentId?: string;
 }
 
 /** A conversation with the agent, including incident investigations. The service fills in the author. */
@@ -463,7 +466,7 @@ interface Threads {
   ): Thread | NoContentResponse | ErrorResponse;
 
   /**
-   * Open an incident as a thread with source Incident. It opens with the agent's message giving the title and description, and the agent starts on it. A missing title or description returns 400 with problem details. The Location header holds an internal address; use the body's id.
+   * Open an incident as a thread with source Incident. It opens with the agent's message giving the title, the description and any incident ID, and the agent starts on it. A missing title or description returns 400 with problem details. The Location header holds an internal address; use the body's id.
    * @returns The new thread.
    * @errors An error. See the service description for the shapes the service really returns.
    */

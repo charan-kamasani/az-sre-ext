@@ -697,7 +697,7 @@
     "/api/v1/threads/incidents": {
       "post": {
         "operationId": "Threads_CreateIncident",
-        "description": "Open an incident as a thread with source Incident. It opens with the agent's message giving the title and description, and the agent starts on it. A missing title or description returns 400 with problem details. The Location header holds an internal address; use the body's id.",
+        "description": "Open an incident as a thread with source Incident. It opens with the agent's message giving the title, the description and any incident ID, and the agent starts on it. A missing title or description returns 400 with problem details. The Location header holds an internal address; use the body's id.",
         "parameters": [
           {
             "name": "body",
@@ -1031,6 +1031,11 @@
         "description": {
           "type": "string",
           "description": "What's wrong, for the agent to investigate.",
+          "minLength": 1
+        },
+        "incidentId": {
+          "type": "string",
+          "description": "The incident's ID, such as its number on an incident platform. The thread keeps it as status.incidentStatus.incidentId, which the thread list's incidentId filter matches, and its title starts with \"#<id>: \". An ID another incident has isn't refused; the new incident gets its own thread.",
           "minLength": 1
         }
       },

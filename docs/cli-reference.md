@@ -1194,7 +1194,7 @@ An incident is a thread with source Incident, which the agent opens for an incid
 | Verb | Exact syntax |
 | --- | --- |
 | `count` | `az sre incident count [--agent-name <value>] [--resource-group <value>] [--agent-url <value>] [--status <value>] [--title-contains <value>]` |
-| `create` | `az sre incident create [--agent-name <value>] [--resource-group <value>] --description <value> --title <value> [--agent-url <value>]` |
+| `create` | `az sre incident create [--agent-name <value>] [--resource-group <value>] --description <value> [--incident-id <value>] --title <value> [--agent-url <value>]` |
 | `list` | `az sre incident list [--agent-name <value>] [--resource-group <value>] [--skip <integer>] [--top <integer>] [--agent-url <value>] [--status <value>] [--title-contains <value>]` |
 | `show` | `az sre incident show [--agent-name <value>] [--resource-group <value>] [--agent-url <value>] --incident-id <value>` |
 
@@ -1233,17 +1233,18 @@ Count incidents by incident status and by investigation status.
 
 Open an incident for the agent to investigate.
 
-Opens a thread with source Incident, which the agent starts on right away, and prints the thread. Its first message is the agent's, with the title and description. 'az sre thread wait' waits for the agent's reply, and 'az sre thread send' tells it more. The incident has no ID on an incident platform, so 'az sre incident show' doesn't find it; 'az sre incident list' lists it. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
+Opens a thread with source Incident, which the agent starts on right away, and prints the thread. Its first message is the agent's, with the title, the description and any incident ID. 'az sre thread wait' waits for the agent's reply, and 'az sre thread send' tells it more. --incident-id gives the incident an ID, such as its number on your incident platform, which 'az sre incident show --incident-id' finds it by; the service then starts the thread's title with it, as in '#INC0012345: Disk full on web-1'. An ID that another incident has isn't refused, and the new incident gets its own thread. Without --incident-id, 'az sre incident list' lists the incident, but 'az sre incident show' can't find it. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
 **Syntax**
 
-`az sre incident create [--agent-name <value>] [--resource-group <value>] --description <value> --title <value> [--agent-url <value>]`
+`az sre incident create [--agent-name <value>] [--resource-group <value>] --description <value> [--incident-id <value>] --title <value> [--agent-url <value>]`
 
 | Option / aliases | Type | Required | Default | Allowed values | Description |
 | --- | --- | --- | --- | --- | --- |
 | `--agent-name` | String | No |  |  | Name of the SRE Agent. |
 | `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
 | `--description` | String | Yes |  |  | What's wrong, for the agent to investigate. A value that starts with a single quote, or is exactly null or ??, is read as shorthand syntax; to pass it as written, wrap it in single quotes and write each single quote in it as '/. |
+| `--incident-id` | String | No |  |  | The incident's ID, such as its number on your incident platform. 'az sre incident show --incident-id' finds the incident by it. |
 | `--title` | String | Yes |  |  | The incident's title. A value that starts with a single quote, or is exactly null or ??, is read as shorthand syntax; to pass it as written, wrap it in single quotes and write each single quote in it as '/. |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
 
@@ -1254,6 +1255,12 @@ Opens a thread with source Incident, which the agent starts on right away, and p
   ```bash
   az sre incident create -g myrg --agent-name myagent --title "Checkout latency" --description "p95 latency of the checkout API doubled after the 14:00 deployment." --query id -o tsv
   az sre thread wait -g myrg --agent-name myagent --thread-id <thread-id>
+  ```
+- Open an incident with its number on your incident platform, then show it by that number
+
+  ```bash
+  az sre incident create -g myrg --agent-name myagent --incident-id INC0012345 --title "Disk full on web-1" --description "The /var volume on web-1 is almost full."
+  az sre incident show -g myrg --agent-name myagent --incident-id INC0012345
   ```
 
 ### `az sre incident list`
