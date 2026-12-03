@@ -3,8 +3,12 @@
 Status: Control-plane prerequisites (agent lifecycle, identity, RBAC,
 connectors, networking, runbook-extension mechanics) are built, unit-tested,
 and live-verified. Priority 1 — making threads/incidents actually usable from
-a terminal — has not started; it is blocked on two open design decisions, not
-on missing access or code (see Decisions below).
+a terminal — has started: the data plane is part of `az sre` (see
+[docs/shape-design.md](docs/shape-design.md#decision-3-one-cli-az-sre-for-both-planes)),
+the 27 planned commands are in
+[docs/data-plane-commands.md](docs/data-plane-commands.md), and six preview
+`az sre thread` commands are built and live-verified: five generated, and
+`thread wait` written by hand.
 
 ## Scope: control plane vs. data plane
 
@@ -34,11 +38,11 @@ hard part, creating a useful agent is.
 | Stale generic `Reader` role assignment cleanup | Done | None | Checked live against `mytestagent`'s scope and the `ckamasani-publishtest` resource group: no generic ARM `Reader` assignment remains, only the correct `SRE Agent Standard User` assignment. Nothing to clean up. |
 | Repo + CI/CD infrastructure | Done | None | Code lives in `charan-kamasani/az-sre-ext` (private). Minimal GitHub Actions CI (install deps → run unit tests → build wheel) runs green on every push. 188+ unit tests, offline/mocked. |
 
-### Data plane (`sre.azure.com` — agent runtime, NOT touched by `az sre`)
+### Data plane (the agent's own API — preview commands in `az sre`)
 
 | Feature | Status | Blocker | Next step |
 |---|---|---|---|
-| Threads & Incidents chat UI (Priority 1 — the actual job) | Not started | Depends on all control-plane prerequisites above (done). Open design decision: **read-write vs. read-only access model per role**, gated by client-authorization checks | Needs a decision from Paul before building starts — not an access or code problem. |
+| Threads & Incidents chat UI (Priority 1 — the actual job) | In progress: `az sre thread list`, `show`, `create`, `send` and `list-messages` (preview) are generated from a provisional API description, `thread wait` is written by hand on the generated message list, and all six are live-verified | The service publishes no API description yet; incident routes need an agent with an incident platform | Build the rest of phase 1 (`incident`, `approval`) from [docs/data-plane-commands.md](docs/data-plane-commands.md). The access model per role is the built-in SRE Agent roles, measured per route there. |
 | Connector consent flow (first-time auth) | Investigated, closed as not CLI-fixable | The control plane has no public ARM action to initiate/complete OAuth consent (confirmed: no `getLoginLinks`-style operation exists anywhere in the SRE Agent control-plane source) | CLI now detects `consentStatus=PendingConsent` and surfaces a direct Azure Portal deep link via `connector show`/`list`/`create`/`update`. No further CLI work possible until the service adds a public consent-initiation action. |
 | Per-extension-type payload schema (field-level shapes for all 15 types) | 15 of 15 confirmed (`subagents` from live round trips on 2026-11-05); 13 of 15 live-verified end-to-end (PUT+GET round trip) against a real agent | None | None. |
 | Repo (code context for investigations) | Confirmed data-plane only, not something this CLI builds | N/A — architectural, not a gap | Confirmed via spec: `PUT /api/v2/repos/{repoName}` lives entirely on the agent's own data-plane endpoint. |
@@ -46,11 +50,185 @@ hard part, creating a useful agent is.
 
 ## Implementation progress
 
+- `list-messages --top` while the agent writes (2026-12-03): the service
+  puts a reply still being written first on every page, and whether it
+  counts toward `top` is to confirm live. If it does, `--top N` listed one
+  message fewer than N, and `--top 1` listed none. With `--top`, the CLI now
+  asks for one message more than it still needs, up to 100, and trims the
+  list, so it lists N either way; `--top 0` still asks for none. Checked
+  offline only, against a fake agent API with that reply counted toward
+  `top` and not: `--top` 1, 4 and 10, fewer left than `--top` after
+  `--skip`, `--top 0`, and `--top 250` across pages of a 2,500-message
+  thread.
+- Paging at scale (2026-12-03): the API returns no `nextLink` or total, so
+  `thread list` asks for one thread more than `--top`, at most 2147483647.
+  If that thread comes back, it's left out, and a warning says there are
+  more threads and names the `--skip` value that lists the next ones
+  (`--skip` plus `--top`), or suggests a larger `--top`. `--top 0` and
+  `--needs-attention` are unchanged. `--top` and `--skip` stay the paging
+  options, which Event Hubs' and Service Bus's list commands also expose.
+  The commands don't emulate `--max-items` and `--next-token`, which AAZ
+  adds to list commands whose API returns a next-page link. Checked
+  offline only, against a fake agent API: the warning, none when the
+  threads end at exactly `--top`, the cap; 2,500 threads listed a thousand
+  at a time by following the warnings; `list-messages` returning 2,500
+  messages once each and in order while a reply being written heads every
+  page, whether or not it counts toward `top`; and `thread wait` on a
+  2,500-message thread, which reads the whole thread once to find the last
+  user message, since the API gives no total and messages come oldest
+  first, and after that reads only from there.
+- Review changes (2026-12-03): the PR #98 review's six suggestions.
+  `orderby` on the thread list is optional in `main.tsp`, as the service
+  takes it; `thread list --orderby` defaults to `modifiedTimestamp desc`,
+  set in the generator, and the messages list sends no `orderby`, since
+  messages come oldest first without it. The generator no longer patches
+  aaz-dev's private `_CommandGenerator`, and `data_plane.py` no longer
+  patches the generated client's class methods or AAZ's private argument
+  action. `--agent-url`, the one part AAZ has no hook for, is a subclass of
+  the generated client registered under its own name.
+  `_AgentDataPlaneCommand` points the generated operations at it with
+  per-call options (no redirects, none of azure-core's status retries, a
+  hook that refuses a web page) and checks the endpoint in
+  `pre_operations`, before a token is sent. `azext_sre/agent_api.py` holds
+  one set of rules for every call to the agent's API, shared with
+  custom.py's `_data_plane_request`: a GET, PUT or DELETE is sent again
+  after a 429, 502, 503 or 504, a POST only when the service sends
+  `Retry-After`, and a 500 never; it also parses the five error shapes and
+  words the errors, including the roles a 403 needs. For the extension's
+  other calls to the agent's API, this adds retries of a 429 and of a POST
+  the service asks to have sent again, honors `Retry-After`, and makes
+  their errors readable, keeping each error's type, response and exit code.
+  `--message`, `--filter` and `--title-contains` read a value that starts
+  with `'`, or is exactly `null` or `??`, as AAZ shorthand syntax, like
+  other string options; their help says to wrap such a value in single
+  quotes and write each single quote in it as `'/`. The role tables are in
+  `azext_sre/roles.py`, which imports nothing, so the generator reads them
+  too. Text the agent wrote shows its characters that aren't printable as
+  escapes in `thread send`'s question and `thread wait`'s hints and errors.
+  Checked offline against a fake agent API, and on a disposable agent in
+  swedencentral: the six commands; `--orderby`, newest first by default
+  where the API alone lists the oldest first, `createdTimestamp` ascending
+  and descending, and a field it can't sort on answered with the 500 page
+  and named in the error; messages listed in the same order as with
+  `orderby=timeStamp`; values passed the documented way stored as written,
+  while an unwrapped `'yes' please` failed before any request; the approval
+  question and hints; the stopped-agent 404 from a thread command and from
+  `response-plan list --agent-url`; and `--agent-url` with no ARM request.
+  The agent and its resource group were deleted.
+- Reasoning left out of the reply (2026-12-02): `thread create`, `send` and
+  `wait` leave the agent's reasoning summaries, which the service marks with
+  `messageType` `Reasoning`, out of `reply`; a live run had shown them at its
+  start. `thread list-messages` still returns them, and the checks for
+  pending approvals and questions still read them. Checked offline against a
+  fake agent API returning the message shape that live run captured; no new
+  live run.
+- Review fixes (2026-12-02): when `thread create` or `send` can't wait for
+  the reply, because the wait fails or is interrupted, the error says the
+  thread was started or the message sent, with the thread's ID and the
+  `thread wait` command that keeps waiting, since running the command again
+  would send the message again. An agent without an endpoint yet gets the
+  ARM commands' error, a web page in place of data gets a clear error
+  instead of a traceback, `--subagent ""` is refused before anything is
+  sent, and the target checks raise one error type. Hints that need the
+  agent's ARM resource point `--agent-url` users to the agent's owner.
+  `thread list-messages` ends paging on a page's full length, in case the
+  service counts the reply being written toward `top`. `thread wait` still
+  fails when the service reports `Failed`, which the API reference lists,
+  and its help now says so. Details known only from outside the live checks
+  are marked to confirm live in the plan. The compile script refuses a
+  Node.js version a locked package doesn't support, CI runs its tests where
+  the TypeSpec compiler is installed, and the generator fails if
+  `DATA_PLANE_VERSION` doesn't match the `@info` version in `main.tsp`. The
+  commands' help takes its roles from `data_plane.py`, so the help and the
+  403s name the same ones. These were checked offline against a fake agent
+  API; no new live run.
+- Client-generator customizations (2026-12-01): `client.tsp`, next to
+  `main.tsp` in `specification/app/data-plane/Microsoft.App/SreAgent`,
+  imports it and renames the model `Thread` to `AgentThread` in generated
+  client code only, so the next-generation Azure CLI preview's generated C#
+  no longer clashes with `System.Threading.Thread`; a trial `ace compile` of
+  `client.tsp` builds. The rename is unscoped because that generator ignores
+  `"csharp"`-scoped renames. The Swagger is still compiled from `main.tsp`
+  alone, so the names on the wire and the generated commands don't change.
+  `scripts/compile_data_plane_spec.py` also compiles `client.tsp`, emitting
+  nothing, and fails if it doesn't compile.
+- Data-plane description in TypeSpec (2026-12-01): the agent's API is now
+  described in TypeSpec,
+  `specification/app/data-plane/Microsoft.App/SreAgent/main.tsp`, which
+  both generators can use: aaz-dev, which generates this extension, reads
+  the Swagger compiled from it, and the next-generation Azure CLI preview's
+  generator (Azure/azclips `ace compile`) reads only TypeSpec.
+  `scripts/compile_data_plane_spec.py` compiles it with the pinned
+  `@azure-tools/typespec-autorest` emitter (exact versions in `package.json`
+  and `package-lock.json`, installed with `npm ci`) into the Swagger the
+  generator reads. The generator runs it first, and CI rejects a Swagger that
+  doesn't match the TypeSpec. The generated commands are byte-identical to
+  those generated from the hand-written Swagger. A trial `ace compile`
+  accepted the description and generated a model per schema and a processor
+  per operation. Its C# builds once the model `Thread`, which clashes with
+  `System.Threading.Thread`, is renamed, but its requests add
+  `api-version=unknown` and leave out the fixed sort orders, so it isn't
+  usable as generated yet.
+- Agent data plane in `az sre` (2026-11-30): the data plane is part of this
+  extension (one CLI for both planes, decided 2026-11-19; see
+  [docs/shape-design.md](docs/shape-design.md#decision-3-one-cli-az-sre-for-both-planes)),
+  replacing the 2026-11-06 scope decision below. The 27 planned commands,
+  with their options, routes, roles and phases, are in
+  [docs/data-plane-commands.md](docs/data-plane-commands.md); their routes,
+  paging, error bodies and roles were checked against a test agent first.
+  Five of the six phase-1 `thread` commands are generated by
+  `scripts/generate_sre_extension.py` from a provisional API description
+  (`specification/app/data-plane`), in a second aaz-dev workspace whose
+  client reads the agent endpoint from ARM; `thread wait` is written by hand
+  on the generated message list. The generator produces the names,
+  help, preview flag, requests, the fixed sort order, and client-side checks
+  of GUIDs, paging values and empty messages. `azext_sre/data_plane.py` adds
+  `--agent-url`, the https `*.azuresre.ai` endpoint check, no redirects
+  (azure-core keeps the token from a request redirected to another host,
+  but some versions send it again when that request is retried), no
+  retries of a 500 or a POST (azure-core's
+  defaults retry both, so a bad filter took seconds longer and a failed
+  create could be sent twice), readable errors for the API's five error
+  shapes, its HTML 500 page and 403s, `--title-contains`,
+  `--needs-attention`, message paging, the subagent check, `thread wait`,
+  which `create` and `send` run unless `--no-wait`, and free-text options
+  (`--message`, `--filter`, `--title-contains`) that take their value as
+  typed rather than as AAZ shorthand syntax. `thread wait` checks every
+  second, and counts a run as over only once the agent has started on the
+  last message or answered it, so it never returns the state from before
+  the message. `thread send` asks before it cancels approvals the agent is
+  waiting for (`--yes` skips the question).
+  Offline tests run the real CLI against a fake agent API. Every command and
+  option passed against a disposable agent in swedencentral, including
+  review-mode approvals, a stopped agent, and 403s as Reader and with no
+  role; the agent and its resource group were then deleted. A second
+  disposable agent confirmed the later fixes: free text sent as typed, a bad
+  filter failing in about 4 seconds instead of 9, the reply still being
+  written left out of `list-messages`, `--subagent` reaching only the first
+  message, and the hint that says how to answer when the agent asks a
+  question (state `Waiting`); it was deleted too. A third confirmed
+  `create`, `send`, and `send --no-wait` followed at once by `wait`, each
+  returning the new reply, and `send` to a thread waiting for an approval:
+  without `--yes` it asked, and sent nothing when refused or without a
+  terminal; when confirmed, or with `--yes`, the pending command was
+  cancelled and the agent answered the new message. It was deleted too.
+  A later review of all 27 commands refined the plan with points that are
+  still to confirm live: whether nested filter fields such as
+  `incidentDetails/investigationStatus` match, whether one incident can have
+  several threads, whether deleting a thread also deletes scheduled tasks
+  bound to it, and whether hook `disable` also turns off always-on hooks.
+  What no live check has reached yet (incident platforms, tool approvals,
+  newer connector features) is marked to confirm live too. A fourth
+  disposable agent confirmed
+  the filter points: nested fields are accepted, `--title-contains` ignored
+  case and matched a `'`, and an `or` in `--filter` stayed inside its
+  parentheses. It was deleted too.
 - Scope decision (2026-11-06): `az sre` is control-plane only. The data-plane
   `thread` and `incident` groups were removed; the last version is preserved at
   git tag `data-plane-thread-incident`. `response-plan` stays ARM-first and
   replays on the data plane only to surface the real error. Threads & Incidents
-  (Priority 1) would need a separate data-plane extension.
+  (Priority 1) would need a separate data-plane extension. Replaced on
+  2026-11-19 (see the entry above).
 - Incident response API correction (2026-11-06): the `response-plan` group
   (replaced the unreleased `incident-filter`/`incident-handler` commands) uses the agent's
   data-plane endpoints with audience `https://azuresre.dev`. Direct
@@ -186,11 +364,18 @@ hard part, creating a useful agent is.
   CI immediately (GitHub Actions is disabled by policy on the EMU account);
   migrate to a shared org (`devdiv-microsoft`/`coreai-microsoft`) once the
   team is ready to collaborate on it.
+- Add the agent's data plane to `az sre` as preview groups instead of a
+  separate CLI, and generate its commands with aaz-dev from a provisional API
+  description until the service publishes one. See
+  [docs/shape-design.md](docs/shape-design.md#decision-3-one-cli-az-sre-for-both-planes).
 
 ## Open decisions needed from Paul
 
-1. **Read-write vs. read-only access model per role**, specifically for
-   threads/incidents — blocks the start of Priority 1 work.
+1. ~~**Read-write vs. read-only access model per role**, specifically for
+   threads/incidents~~ — resolved by the service: the built-in SRE Agent
+   roles decide what each caller can do, and each data-plane command's help
+   and 403 error name the roles that can run it (measured per route in
+   [docs/data-plane-commands.md](docs/data-plane-commands.md#roles)).
 2. ~~Connector consent flow design~~ — investigated and closed without
    needing Paul's input: the control plane has no public ARM action to
    initiate/complete OAuth consent at all, so there is no CLI-side design

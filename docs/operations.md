@@ -22,10 +22,12 @@ az sre agent delete -g myrg -n myagent -y
 
 `agent start` waits until the agent's own API answers, which took one to two
 minutes in testing. Until then that API answers 404 or 502, so commands that
-use it reported items as not found; they also retry a 502, 503 or 504 a few
-times, with a warning each time. A delete whose retry finds the item gone
-counts as done, since the first try can have gone through. `--no-wait` skips
-the wait.
+use it reported items as not found; they also send a GET, PUT or DELETE again
+after a 429, 502, 503 or 504 a few times, with a warning each time, and a POST
+only when the service asks with `Retry-After` (see
+[data-plane-commands.md](data-plane-commands.md#options-every-command-takes)).
+A delete whose retry finds the item gone counts as done, since the first try
+can have gone through. `--no-wait` skips the wait.
 
 At least one managed identity is required at create time:
 

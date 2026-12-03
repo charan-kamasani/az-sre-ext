@@ -8,7 +8,7 @@ what we picked. Written in response to Paul's shape-review feedback (points
 alternatives/tradeoffs rather than just the final answer.
 
 See [docs/cli-reference.md](cli-reference.md) for the generated, exhaustive
-listing of the resulting shape (23 groups, 69 commands).
+listing of the resulting shape (25 groups, 90 commands).
 
 ## Decision 1: Is `agent` a useful top-level group for everything?
 
@@ -211,40 +211,88 @@ principle. This also leaves room for a future `az sre incident` noun to
 cover the portal's separate read-only "Incidents" list without conflating
 the two concepts.
 
-## Decision 3: Control plane and data plane are two separate CLI deliverables
+## Decision 3: One CLI, `az sre`, for both planes
 
-The agent exposes two fundamentally different surfaces:
+The agent exposes two different surfaces:
 
 - **Control plane**: ARM resource lifecycle (`Microsoft.App/agents` and its
   extension sub-resources) -- idempotent PUT/GET/DELETE against
-  `management.azure.com`. This is what `az sre` covers today.
-- **Data plane**: the agent's own live runtime, reached at the endpoint
-  `az sre endpoint show` resolves -- chat/threads, investigations, actual
-  incident instances (not filters), live reports, session insights. This is
-  stateful and often long-running/streaming, not resource CRUD.
+  `management.azure.com`.
+- **Data plane**: the running agent's own API, at the endpoint
+  `az sre endpoint show` prints -- chat threads, incidents, approvals,
+  memory and run history. It's stateful and often long-running, takes a
+  token for its own audience (`https://azuresre.dev`), and is authorized by
+  the built-in SRE Agent roles rather than ARM roles.
 
-Because the shapes, auth model, and lifecycle semantics are genuinely
-different, these are **two separate CLI deliverables**, not one CLI with a
-`--data-plane` mode:
+**First decision (2026-10-31), since replaced:** two separate deliverables,
+`az sre` for the control plane and a separate data-plane CLI (Rust or .NET
+candidates), because the shapes, sign-in and lifecycle differ.
 
-1. `az sre` (this repo) -- Python, Azure CLI extension, control plane only,
-   talks to ARM.
-2. A separate data-plane CLI -- language TBD (Rust or .NET candidates),
-   talks directly to the agent runtime's own API.
+**Decision (2026-11-19): add the data plane to `az sre`.** The data-plane
+commands are new groups and commands in this extension: `thread`,
+`incident` and `approval`, plus additions to `knowledge`,
+`automation scheduled-task`, `connector` and `response-plan` (see
+[data-plane-commands.md](data-plane-commands.md)). They're marked preview,
+are developed on the `feature/dataplane` branch and ship once merged to
+master, and say in their help that they need an SRE Agent role and a running
+agent.
 
-**Neither deliverable uses a generated SDK.** Both call the well-known
-ARM/data-plane REST APIs directly (same approach `az sre` already uses via
-its own `_arm_request()`-style helpers, not the `azure-mgmt-app` SDK).
-Rationale: avoids SDK version coupling/lag behind the service, avoids
-pulling in SDK dependency weight, and gives direct control over request
-shape when the service's preview APIs move faster than SDKs are cut --
-the same tradeoff already validated empirically this session (raw
-`API_VERSION` calls vs. the generated AAZ commands).
+### Alternative A: a separate, natively compiled CLI
 
-Note: Microsoft already ships `srectl` (`sreagent.cli`, .NET global tool),
-which is data-plane and covers agent-definition authoring/deploy (YAML
-apply, EV2 Bicep/ARM) plus some triggers (e.g. `ReleaseTriggerController`
-via `Agent.Cli`'s `CommandBuilder.ReleaseTrigger.cs`). The new data-plane
-CLI's ops-focused scope (threads/chat, incidents, live reports) needs to be
-reconciled against `srectl`'s existing scope before committing to a
-language -- see open question below.
+**Pros:**
+- Starts faster than Azure CLI, especially with its own sign-in or a
+  managed identity.
+- Room for an interactive chat mode and streaming.
+
+**Cons:**
+- Its own packaging, sign-in, update story and release pipeline.
+- On a developer machine it would still get tokens through `az`, which
+  gives back much of the startup gain.
+
+### Alternative B: a second Azure CLI extension
+
+No gain over adding groups to this one. An extension can't declare a
+dependency on another, so it would copy the sign-in and agent-API code, and
+it would need its own release. Groups in this extension can be marked
+preview on their own (`register_command_group` takes `is_preview`).
+
+### Alternative C (chosen): new groups in `az sre`
+
+**Pros:**
+- Azure CLI already ships data-plane groups next to control-plane ones
+  (`az keyvault secret`, `az storage blob`, `az appconfig kv`), and Azure CLI
+  extensions add chat-like commands (`az communication chat`,
+  `az webpubsub client`).
+- `az sre` already calls the agent's API (response-plan instructions,
+  `automation http-trigger invoke`, `--agent-url` on `response-plan show`
+  and `list`).
+- Reuses Azure CLI's sign-in and token cache, the agent endpoint lookup,
+  `--agent-url`, the test harnesses and the release pipeline, with no new
+  dependencies.
+
+**Cons:**
+- Every command pays Azure CLI's startup cost, about 1.3 to 1.6 seconds on
+  Windows and less on Linux.
+- No interactive chat mode yet: commands poll for the agent's reply instead
+  of streaming it.
+
+If Azure CLI and Python turn out to be too slow for large agents and long
+lists, revisit a separate natively compiled CLI.
+
+### Generated from an API description
+
+The data-plane commands are generated with the same aaz-dev pipeline as the
+ARM commands, from a provisional API description under
+[`specification/app/data-plane`](../specification/README.md#agent-data-plane-provisional)
+that will be replaced by the service's own once it's published. The
+description is TypeSpec, compiled to the Swagger aaz-dev reads. TypeSpec is
+also the only input of the next-generation Azure CLI preview's generator
+([Azure/azclips](https://github.com/Azure/azclips)), so the same description
+can serve both CLIs.
+`azext_sre/data_plane.py` adds what the description can't express, such as
+`--agent-url`, the `thread wait` command, waiting for the agent's reply and
+readable errors (see
+[data-plane-commands.md](data-plane-commands.md#how-the-commands-are-built)).
+Neither plane uses a generated SDK: the AAZ commands call the APIs
+directly, so there's no SDK version to lag behind the service and no SDK
+dependency to ship.

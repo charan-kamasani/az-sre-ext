@@ -162,6 +162,14 @@ GROUP_EXAMPLES = {
         {"name": "Show one custom tool.",
          "text": "az sre tool show -g myrg --agent-name myagent -n my-tool"},
     ],
+    "sre thread": [
+        {"name": "Ask the agent a question, then a follow-up in the same thread.",
+         "text": ('az sre thread create -g myrg --agent-name myagent --message "Why is checkout slow?"\n'
+                  'az sre thread send -g myrg --agent-name myagent --thread-id <thread-id> '
+                  '--message "Check the last deployment too."')},
+        {"name": "List what's waiting on you, such as agent commands to approve.",
+         "text": "az sre thread list -g myrg --agent-name myagent --needs-attention"},
+    ],
     "sre usage": [
         {"name": "List an agent's usage for the current month.",
          "text": "az sre usage list -g myrg --agent-name myagent"},

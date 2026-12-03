@@ -1,0 +1,537 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "SRE Agent data plane (provisional)",
+    "version": "2026-11-20-preview",
+    "description": "The SRE Agent's own API. Lists have no nextLink or total. Invalid OData (an unknown or unsupported filter field,\na syntax error, or a negative or non-numeric top or skip) returns 500 with the agent web app's HTML page instead\nof a 400. Error bodies come in five shapes: RFC 9457 problem details, {\"error\": \"...\"}, {\"error\": {\"code\",\n\"message\"}}, {\"message\": \"...\"} and a bare JSON string. Threads, messages, attention items and subagents are\nopen-ended objects, so fields the service adds are kept.",
+    "x-typespec-generated": [
+      {
+        "emitter": "@azure-tools/typespec-autorest"
+      }
+    ]
+  },
+  "schemes": [
+    "https"
+  ],
+  "x-ms-parameterized-host": {
+    "hostTemplate": "{agentEndpoint}",
+    "useSchemePrefix": false,
+    "parameters": [
+      {
+        "name": "agentEndpoint",
+        "in": "path",
+        "description": "The agent's endpoint: properties.agentEndpoint of its Microsoft.App/agents resource.",
+        "required": true,
+        "type": "string",
+        "format": "uri",
+        "x-ms-skip-url-encoding": true
+      }
+    ]
+  },
+  "produces": [
+    "application/json"
+  ],
+  "consumes": [
+    "application/json"
+  ],
+  "security": [
+    {
+      "OAuth2Auth": [
+        "https://azuresre.dev/.default"
+      ]
+    }
+  ],
+  "securityDefinitions": {
+    "OAuth2Auth": {
+      "type": "oauth2",
+      "flow": "implicit",
+      "authorizationUrl": "https://login.microsoftonline.com/common/oauth2/authorize",
+      "scopes": {
+        "https://azuresre.dev/.default": ""
+      }
+    }
+  },
+  "tags": [],
+  "paths": {
+    "/api/v1/threads": {
+      "get": {
+        "operationId": "Threads_List",
+        "description": "List threads, oldest first unless orderby gives another order.",
+        "parameters": [
+          {
+            "name": "orderby",
+            "in": "query",
+            "description": "Sort order, as an OData orderby clause such as \"modifiedTimestamp desc\". Without it the service returns the oldest threads first.",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "top",
+            "in": "query",
+            "description": "Maximum number of threads to return.",
+            "required": false,
+            "type": "integer",
+            "format": "int32",
+            "default": 25,
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "description": "Number of threads to skip, for paging.",
+            "required": false,
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "description": "OData filter. Filterable fields include source, title, id, incidentId, incidentStatus, threadOrigin, agentMode, favorite and modelTier, and nested fields such as incidentDetails/investigationStatus. Fields threads don't store, such as status, state, investigationStatus, type and waitReason, return 500.",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The threads.",
+            "schema": {
+              "$ref": "#/definitions/ThreadList"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        },
+        "x-ms-pageable": {
+          "nextLinkName": null
+        }
+      },
+      "post": {
+        "operationId": "Threads_Create",
+        "description": "Start a thread. The agent then starts on the first message, and the thread's messages report its state. The Location header holds an internal address; use the body's id.",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CreateThreadRequest"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The new thread.",
+            "schema": {
+              "$ref": "#/definitions/Thread"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/threads/{threadId}": {
+      "get": {
+        "operationId": "Threads_Get",
+        "description": "Get a thread. A missing thread returns 404 with problem details.",
+        "parameters": [
+          {
+            "name": "threadId",
+            "in": "path",
+            "description": "The thread's ID, a GUID.",
+            "required": true,
+            "type": "string",
+            "format": "uuid"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The thread.",
+            "schema": {
+              "$ref": "#/definitions/Thread"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/threads/{threadId}/messages": {
+      "get": {
+        "operationId": "ThreadMessages_List",
+        "description": "List a thread's messages, oldest first. The response's state says whether the agent is still working on the thread. top=0 returns the state without stored messages. While the agent is writing a reply, every page also starts with that reply, marked isComplete false.",
+        "parameters": [
+          {
+            "name": "threadId",
+            "in": "path",
+            "description": "The thread's ID, a GUID.",
+            "required": true,
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "name": "top",
+            "in": "query",
+            "description": "Maximum number of messages to return.",
+            "required": false,
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "description": "Number of messages to skip, for paging.",
+            "required": false,
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The messages and the thread's state.",
+            "schema": {
+              "$ref": "#/definitions/MessageList"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        },
+        "x-ms-pageable": {
+          "nextLinkName": null
+        }
+      },
+      "post": {
+        "operationId": "ThreadMessages_Send",
+        "description": "Send a message to a thread. While the agent is still working on the thread, the service returns 422 with {\"message\": \"...\"}. A message sent while the agent waits for an answer to its question (state Waiting) answers it. The returned message has an empty ID.",
+        "parameters": [
+          {
+            "name": "threadId",
+            "in": "path",
+            "description": "The thread's ID, a GUID.",
+            "required": true,
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SendMessageRequest"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The message.",
+            "schema": {
+              "$ref": "#/definitions/Message"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/threads/needsAttention": {
+      "get": {
+        "operationId": "Threads_ListNeedsAttention",
+        "description": "List items waiting on a user across the agent, such as agent commands that need approval. The items are not threads.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The items.",
+            "schema": {
+              "$ref": "#/definitions/AttentionItemList"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        },
+        "x-ms-pageable": {
+          "nextLinkName": null
+        }
+      }
+    },
+    "/api/v2/extendedAgent/agents/{subagentName}": {
+      "get": {
+        "operationId": "Subagents_Get",
+        "description": "Get a subagent. An unknown name returns 404.",
+        "parameters": [
+          {
+            "name": "subagentName",
+            "in": "path",
+            "description": "The subagent's name.",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The subagent.",
+            "schema": {
+              "$ref": "#/definitions/Subagent"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "AttentionItem": {
+      "type": "object",
+      "description": "An item waiting on a user, such as an agent command that needs approval.",
+      "properties": {
+        "threadId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "title": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "pendingOn": {
+          "type": "string",
+          "description": "For example \"Approval, CliExecution\", or \"Question\" when the agent asked a question."
+        },
+        "pendingSince": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "executionId": {
+          "type": "string"
+        },
+        "executionType": {
+          "type": "string",
+          "description": "For example azCliExecution."
+        }
+      },
+      "additionalProperties": {}
+    },
+    "AttentionItemList": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AttentionItem"
+          }
+        }
+      }
+    },
+    "CreateThreadRequest": {
+      "type": "object",
+      "properties": {
+        "startMessage": {
+          "$ref": "#/definitions/StartMessage"
+        }
+      },
+      "required": [
+        "startMessage"
+      ]
+    },
+    "ErrorDetail": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "$ref": "#/definitions/ErrorDetail"
+        }
+      }
+    },
+    "Message": {
+      "type": "object",
+      "description": "A message in a thread. Besides text, a message has one field per kind of content, such as approval, azCliExecution, kubectlExecution, psqlExecution, mcpToolExecution, hookExecution and userQuestion (a question the agent asked, with its options and status).",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "timeStamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "author": {
+          "type": "object",
+          "description": "role (User or SREAgent), userId and displayName.",
+          "additionalProperties": {}
+        },
+        "text": {
+          "type": "string"
+        },
+        "isComplete": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": {}
+    },
+    "MessageList": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Message"
+          }
+        },
+        "state": {
+          "type": "string",
+          "description": "Whether the agent is working on the thread. Seen: Processing, Idle, PendingApproval and Waiting (the agent asked a question). The API reference also lists Completed and Failed, which haven't been seen; a cancelled run ends Idle."
+        }
+      }
+    },
+    "SendMessageRequest": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "The message.",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "StartMessage": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "The first message.",
+          "minLength": 1
+        },
+        "agent": {
+          "type": "string",
+          "description": "Name of the subagent that answers this message. Later messages without it go to the main agent. The service ignores an unknown name and uses the main agent.",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "Subagent": {
+      "type": "object",
+      "description": "A subagent the main agent can hand work to.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": {}
+        }
+      },
+      "additionalProperties": {}
+    },
+    "Thread": {
+      "type": "object",
+      "description": "A conversation with the agent, including incident investigations. The service fills in the author.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "title": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string",
+          "description": "Where the thread came from, for example Conversation, Incident or ScheduledTask."
+        },
+        "createdTimestamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "modifiedTimestamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "threadOrigin": {
+          "type": "string"
+        },
+        "agentMode": {
+          "type": "string"
+        },
+        "incidentDetails": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "status": {
+          "type": "object",
+          "description": "Holds actionsStatus and incidentStatus. It isn't the run state.",
+          "additionalProperties": {}
+        }
+      },
+      "additionalProperties": {}
+    },
+    "ThreadList": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Thread"
+          }
+        }
+      }
+    }
+  },
+  "parameters": {}
+}
