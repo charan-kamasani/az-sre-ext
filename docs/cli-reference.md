@@ -10,7 +10,7 @@ Regenerate with: python3 scripts/generate_cli_reference.py
 > argument metadata. Do not edit it manually. Regenerate it with
 > `python3 scripts/generate_cli_reference.py`.
 
-Public surface: **27 groups** and **105 commands**.
+Public surface: **27 groups** and **106 commands**.
 
 ## Important caveats
 
@@ -52,7 +52,7 @@ In PowerShell, pass JSON with --value @file.json instead of inline.
 | `endpoint` | Resolve the URL used to actually talk to an SRE Agent's data plane. |
 | `hook` | Manage lifecycle hooks that run a prompt or script at a specific agent event. |
 | `identity` | Manage the agent's own managed identity. |
-| `incident` | Read the incidents an SRE Agent handles. |
+| `incident` | Open and read the incidents an SRE Agent handles. |
 | `instructions` | Manage named, reusable prompt snippets ('commonPrompts'). |
 | `knowledge` | Add files or web pages the agent can read and reason over, and search the agent's memory. |
 | `managed-resource` | Let the agent monitor resources outside its resource group. |
@@ -1187,13 +1187,14 @@ Wait for an agent's identity update to finish.
 
 ## `az sre incident`
 
-Read the incidents an SRE Agent handles.
+Open and read the incidents an SRE Agent handles.
 
-An incident is a thread the agent opened for an incident, with source Incident; 'az sre thread' commands read and continue it like any thread. These commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it; any role can read incidents. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
+An incident is a thread with source Incident, which the agent opens for an incident from its incident platform and 'az sre incident create' opens; 'az sre thread' commands read and continue it like any thread. These commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it; any role can read incidents, and opening one takes Standard User or Administrator. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
 
 | Verb | Exact syntax |
 | --- | --- |
 | `count` | `az sre incident count [--agent-name <value>] [--resource-group <value>] [--agent-url <value>] [--status <value>] [--title-contains <value>]` |
+| `create` | `az sre incident create [--agent-name <value>] [--resource-group <value>] --description <value> --title <value> [--agent-url <value>]` |
 | `list` | `az sre incident list [--agent-name <value>] [--resource-group <value>] [--skip <integer>] [--top <integer>] [--agent-url <value>] [--status <value>] [--title-contains <value>]` |
 | `show` | `az sre incident show [--agent-name <value>] [--resource-group <value>] [--agent-url <value>] --incident-id <value>` |
 
@@ -1226,6 +1227,33 @@ Count incidents by incident status and by investigation status.
 
   ```bash
   az sre incident count -g myrg --agent-name myagent --status active --title-contains checkout
+  ```
+
+### `az sre incident create`
+
+Open an incident for the agent to investigate.
+
+Opens a thread with source Incident, which the agent starts on right away, and prints the thread. Its first message is the agent's, with the title and description. 'az sre thread wait' waits for the agent's reply, and 'az sre thread send' tells it more. The incident has no ID on an incident platform, so 'az sre incident show' doesn't find it; 'az sre incident list' lists it. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
+
+**Syntax**
+
+`az sre incident create [--agent-name <value>] [--resource-group <value>] --description <value> --title <value> [--agent-url <value>]`
+
+| Option / aliases | Type | Required | Default | Allowed values | Description |
+| --- | --- | --- | --- | --- | --- |
+| `--agent-name` | String | No |  |  | Name of the SRE Agent. |
+| `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
+| `--description` | String | Yes |  |  | What's wrong, for the agent to investigate. A value that starts with a single quote, or is exactly null or ??, is read as shorthand syntax; to pass it as written, wrap it in single quotes and write each single quote in it as '/. |
+| `--title` | String | Yes |  |  | The incident's title. A value that starts with a single quote, or is exactly null or ??, is read as shorthand syntax; to pass it as written, wrap it in single quotes and write each single quote in it as '/. |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+
+**Examples**
+
+- Open an incident, then wait for the agent's reply in the thread it prints
+
+  ```bash
+  az sre incident create -g myrg --agent-name myagent --title "Checkout latency" --description "p95 latency of the checkout API doubled after the 14:00 deployment." --query id -o tsv
+  az sre thread wait -g myrg --agent-name myagent --thread-id <thread-id>
   ```
 
 ### `az sre incident list`
