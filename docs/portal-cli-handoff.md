@@ -25,8 +25,9 @@ Each tutorial step has one of these labels:
 | External | The step happens in another service, such as GitHub, PagerDuty or Azure DevOps. |
 
 Steps in the agent's chat, such as asking a question, approving an action or watching an
-investigation, are Portal steps: `az sre` has no chat command. Parts of a tutorial that only
-describe behavior are left out.
+investigation, are Portal steps. In preview, the `az sre thread`, `incident` and `approval`
+commands can do some of them from a terminal; see [data-plane-commands.md](data-plane-commands.md).
+Parts of a tutorial that only describe behavior are left out.
 
 Set these variables once. The commands below use them:
 
@@ -284,7 +285,7 @@ az sre response-plan delete -g "$RG" --agent-name "$AGENT" \
 
 | Step | Label | How |
 | --- | --- | --- |
-| Watch the agent investigate and read its findings | Portal | Incidents (`/views/incidents`), then the incident's thread. `az sre` can't list incidents or threads. |
+| Watch the agent investigate and read its findings | Portal | Incidents (`/views/incidents`), then the incident's thread. In preview, `az sre incident list` and `incident show` find the incident's thread, and `az sre thread list-messages` reads it. |
 
 ### Troubleshooting
 
