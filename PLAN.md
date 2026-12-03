@@ -117,6 +117,14 @@ hard part, creating a useful agent is.
   recently active of an incident's threads, and its option stays
   `--incident-id`. Checked offline against a fake agent API; no new live
   run.
+- Scheduled task's prompt left out of the reply (2026-12-02): a scheduled
+  task's run starts its thread with the task's prompt, which the service
+  writes as the agent's message, so `thread wait` returned the prompt as
+  part of the reply in the phase 2 live check. `thread wait` now treats it
+  like a user's message: the reply is the agent's answer to it, and
+  `thread list-messages` still lists it. Checked offline against a fake
+  agent API returning the message shape that live check captured; no new
+  live run.
 - `incident create` (2026-12-02): opens an incident thread for the agent to
   investigate, with `--title` and `--description`, through
   `POST /api/v1/threads/incidents`. It's generated like the other phase 2

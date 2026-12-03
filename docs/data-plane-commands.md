@@ -331,7 +331,9 @@ Wait until the agent stops working on a thread.
 
 REST:
 - Polls `GET /api/v1/threads/{threadId}/messages?top=0` until `state` isn't `Processing` and the
-  agent has answered the last user message, then reads the messages for the reply.
+  agent has answered the last user message, then reads the messages for the reply. In a thread a
+  scheduled task's run started, the task's prompt counts as that message, though the service
+  writes it as the agent's (see `automation scheduled-task run`).
 - Until the agent starts on a message just sent, a thread may still read `Idle`, or the `Waiting`
   or `PendingApproval` it had before (to confirm live). On the test agents the agent always started
   within 0.1 s, but the CLI doesn't count on that: it counts the run as over only after it has seen
@@ -750,8 +752,11 @@ REST:
   `completed` true and its `durationMs` once the agent had finished. `success` was still true then;
   whether it turns false for a run that fails is to confirm live.
 - The run's thread has `source: "ScheduledTask"` and the title "Scheduled Task: <name>", and opens
-  with the task's prompt as the agent's message, `[SCHEDULED_TASK_EXECUTION]{...}`. With no user
-  message in the thread, `thread wait` returns that message as part of the reply.
+  with the task's prompt as the agent's message, `[SCHEDULED_TASK_EXECUTION]{...}`, with the same
+  `author` and `messageType` as the agent's own messages; only those markers tell it apart. With no
+  user message in the thread, `thread wait` returned that message as part of the reply in the live
+  check. So the CLI treats it like a user's message: the reply is the agent's answer to it, and
+  `thread list-messages` still lists it.
 
 ### az sre automation scheduled-task list-runs (built)
 
@@ -885,12 +890,9 @@ the earlier commands at tag `data-plane-thread-incident`.
 5. **Phase 2 details marked "to confirm live" above:** whether a scheduled task's run that fails
    shows `success` false, what PDF and Office files' search matches look like, newer connector
    types for `connector test`, and what `connector show-status` adds when the user must act.
-6. **Two findings from the phase 2 live check:**
-   - `thread wait` on a scheduled task's thread returns the task's prompt message,
-     `[SCHEDULED_TASK_EXECUTION]{...}`, as part of the reply, since the agent writes it and the
-     thread has no user message.
-   - A Kusto connector made with `az sre connector create --data-source` can't be tested, because
-     the test route wants `extendedProperties.kustoConnectors`.
+6. **Kusto connectors and `connector test`:** in the phase 2 live check, a Kusto connector made
+   with `az sre connector create --data-source` couldn't be tested, because the test route wants
+   `extendedProperties.kustoConnectors`.
 
 ## How the commands are built
 
@@ -910,7 +912,7 @@ What the generator expresses and what `azext_sre/data_plane.py` adds:
 | The agent endpoint from ARM and the `https://azuresre.dev` token | A clear error for an agent without an endpoint yet. Per-call options: no redirects, since azure-core keeps the token from a request redirected to another host but some versions send it again when that request is retried; and none of azure-core's status retries, so that `agent_api.py`'s rules decide what's sent again |
 | Requests: paths, escaped IDs, query parameters including `--orderby` and its default, and JSON bodies with `--message`, `--subagent`, `--title` and `--description` | Readable errors for the five error shapes and the HTML pages, roles on a 403, and the stopped-agent 404, also from `agent_api.py` |
 | Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, no empty message, subagent name, title, description or search text, and thread titles up to 500 characters | `--title-contains`, and the warning when there are more threads than `--top`, on `thread list` |
-| Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, the question `send` asks before it cancels pending approvals, and `thread wait` with its approval and question hints and a reply without the agent's reasoning summaries, which `create` and `send` run, saying how to keep waiting if it fails. Text the agent wrote shows its characters that aren't printable as escapes |
+| Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, the question `send` asks before it cancels pending approvals, and `thread wait` with its approval and question hints and a reply without the agent's reasoning summaries or a scheduled task's prompt, which `create` and `send` run, saying how to keep waiting if it fails. Text the agent wrote shows its characters that aren't printable as escapes |
 | Operations only the commands written by hand call: the lookup by alert ID, an agent command's status, and the scope for a run with the caller's permissions | The incident filter from `--status` and `--title-contains`, and the newest-first order, which `incident list` and `show` send without taking `--orderby`; the warning when there are more incidents than `--top`, as on `thread list`; `incident show`'s pick among several threads and its lookup by alert ID; `approval list` from the attention list and each thread's messages; and for `approve` and `reject`, the command found in its thread, the caller's object ID, the question with the command's text, its characters that aren't printable shown as escapes, the authorization scope, the long wait and the status they print |
 | | The state check after `thread cancel`, the 204 `thread rename` gets for a missing thread, `knowledge search --top` and its JSON matches, the indexer in `knowledge show-status`, the scheduled task's ID that `run` and `list-runs` look up by `--name`, the connector names refused before sending, and the definition `connector test` sends and the failed test it reports, with the log's characters that aren't printable shown as escapes |
 

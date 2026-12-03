@@ -950,6 +950,21 @@ class ThreadCommandTests(AgentApiTestCase):
                         self.assertNotIn(f"SRE Agent {role}", errors)
                 self.assertIn(f"--role {grant}", errors)
 
+    def test_wait_leaves_a_scheduled_tasks_prompt_out_of_the_reply(self):
+        # A scheduled task's run starts its thread with the task's prompt, written as the agent's message, as in a
+        # live run. Until the agent starts, the thread reads Idle with only that message.
+        prompt = _live_message(1, "SREAgent", '[SCHEDULED_TASK_EXECUTION]{"taskName":"daily-digest","agentPrompt":'
+                               '"Reply with exactly the word TASKOK."}[/SCHEDULED_TASK_EXECUTION]')
+        answer = _live_message(2, "SREAgent", "TASKOK")
+        self._route("GET", MESSAGES,
+                    (200, {"value": [], "state": "Idle"}),
+                    (200, {"value": [prompt], "state": "Idle"}),
+                    (200, {"value": [], "state": "Processing"}),
+                    (200, {"value": [], "state": "Idle"}),
+                    (200, {"value": [prompt, answer], "state": "Idle"}))
+        self.assertEqual(self._invoke("wait", "-t", THREAD), {"threadId": THREAD, "state": "Idle", "reply": "TASKOK"})
+        self.assertEqual(self._invoke("list-messages", "-t", THREAD), [prompt, answer])
+
 
 if __name__ == "__main__":
     unittest.main()
