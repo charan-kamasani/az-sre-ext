@@ -626,8 +626,10 @@ REST for agent commands (confirmed):
   - If the command ends with a status other than `Completed` or `PendingAuthorization`, such as
     `Cancelled` or `Failed` (to confirm live), it didn't complete, so `approve` exits with an
     error that gives the status and the command's `error`.
-- If the decision's call gets no answer, or is interrupted, the CLI says the decision may have taken
-  effect and which command shows the command's status.
+- The decision may have taken effect when its call gets no answer, gets a gateway error (502, 503 or
+  504) instead, or is interrupted, so the CLI then says so and which command shows the command's
+  status. A gateway may give up on the long call that runs a command with the caller's permissions
+  before the command finishes (to confirm live).
 - In the live check, Reader got 403 from both `approve` and `reject`, the command stayed
   `Pending`, and `approval list` worked.
 
@@ -815,9 +817,9 @@ the earlier commands at tag `data-plane-thread-incident`.
    and what hook `disable` turns off. The next disposable agent can check them.
 4. **Approval details marked "to confirm live" above:** whether a thread can wait on several
    agent commands at once, how a failed command ends, `kubectlExecution` and `psqlExecution`
-   commands (only `azCliExecution` was seen), an agent whose `oboScope` isn't null, and
-   whether a command can ask
-   for another scope after it ran with the caller's permissions.
+   commands (only `azCliExecution` was seen), an agent whose `oboScope` isn't null, whether a
+   command can ask for another scope after it ran with the caller's permissions, and whether a
+   gateway gives up on the long call that runs it.
 
 ## How the commands are built
 

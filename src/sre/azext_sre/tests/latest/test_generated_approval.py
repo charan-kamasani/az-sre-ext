@@ -315,12 +315,16 @@ class ApprovalCommandTests(AgentApiTestCase):
     def test_approve_says_the_decision_may_have_taken_effect_when_the_agent_doesnt_answer(self):
         self._waiting(_execution(COMMAND, "PendingAuthorization", "az group update -n rg", requiredScopes=ARM))
         self._route("GET", OBO_SCOPE, (200, {"scope": None}))
-        self._route("POST", _command_route("action"), requests.exceptions.ReadTimeout("Read timed out."))
-        code, _, errors = self._run(*APPROVE, "--yes", "--use-my-permissions", group="approval")
-        self.assertEqual(code, 1)
-        self.assertIn(f"The agent didn't answer the decision on agent command '{COMMAND}'", errors)
-        self.assertIn(f"It may have taken effect: 'az sre thread list-messages --thread-id {THREAD}'", errors)
-        self.assertEqual([call[0] for call in self._calls()].count("POST"), 1)
+        # No answer in time, or a gateway in front of the agent that gave up first.
+        for answer in (requests.exceptions.ReadTimeout("Read timed out."), (504, b"stream timeout", "text/plain")):
+            with self.subTest(answer=answer):
+                self.requests.clear()
+                self._route("POST", _command_route("action"), answer)
+                code, _, errors = self._run(*APPROVE, "--yes", "--use-my-permissions", group="approval")
+                self.assertEqual(code, 1)
+                self.assertIn(f"The agent didn't answer the decision on agent command '{COMMAND}'", errors)
+                self.assertIn(f"It may have taken effect: 'az sre thread list-messages --thread-id {THREAD}'", errors)
+                self.assertEqual([call[0] for call in self._calls()].count("POST"), 1)
 
     def test_approve_says_it_approved_when_checking_on_the_command_fails(self):
         self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))

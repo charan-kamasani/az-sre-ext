@@ -1026,6 +1026,16 @@ class _DecidesOnCommand:
             raise CLIError(
                 f"The agent didn't answer the decision on agent command '{approval_id}' ({ex}). It may have taken "
                 f"effect: {self._see_status()}") from ex
+        except HttpResponseError as ex:
+            status = getattr(ex.response, "status_code", None)
+            if status not in agent_api.GATEWAY_STATUSES:
+                raise
+            # The gateway in front of the agent gave up, which can happen after the agent got the decision, as
+            # agent_api.send says of a delete.
+            _, message, _ = agent_api.read_error(ex.response)
+            raise CLIError(
+                f"The agent didn't answer the decision on agent command '{approval_id}' ({status}: "
+                f"{message or 'no details'}). It may have taken effect: {self._see_status()}") from ex
         self.post_operations()
 
     def post_operations(self):
