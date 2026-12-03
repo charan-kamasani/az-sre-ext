@@ -357,14 +357,45 @@ class _MessagePages:
                 return messages if top is None else messages[:top]
 
 
-class ThreadList(_AgentDataPlaneCommand, _GeneratedThreadList):
+class _PagedList:
+    """A list paged with --top and --skip. The API returns no nextLink or total, so the request asks for one item more
+    than --top; when that one comes back, it's left out, and a warning gives the --skip value that lists the next
+    ones. Put it before _AgentDataPlaneCommand in the bases."""
 
+    # What the list holds, as the warning names it, such as "threads".
+    ITEMS = None
+    # The --top value as given, when the request asks for one more item to find out whether there are more.
+    _given_top = None
+
+    def _paged(self):
+        """Whether this run lists a page with --top and --skip."""
+        return True
+
+    def pre_operations(self):
+        super().pre_operations()
+        self._given_top = None
+        top = _arg_value(self.ctx.args.top)
+        if top and self._paged():
+            self._given_top = top
+            self.ctx.args.top = min(top + 1, MAX_PAGING_VALUE)
+
+    def _output(self, *args, **kwargs):
+        items = super()._output(*args, **kwargs)
+        if self._given_top is None or not isinstance(items, list) or len(items) <= self._given_top:
+            return items
+        logger.warning(
+            "There are more %s than the %s listed. Run the same command with --skip %s to list the next ones, or with "
+            "a larger --top.", self.ITEMS, self._given_top, (_arg_value(self.ctx.args.skip) or 0) + self._given_top)
+        return items[:self._given_top]
+
+
+class ThreadList(_PagedList, _AgentDataPlaneCommand, _GeneratedThreadList):
+
+    ITEMS = "threads"
     # 'thread list --needs-attention' runs this operation of another generated command instead.
     ThreadsListNeedsAttention = _GeneratedThreadListNeedsAttention.ThreadsListNeedsAttention
     # The --filter value as given, before --title-contains joins it.
     _given_filter = None
-    # The --top value as given, when the request asks for one more thread to find out whether there are more.
-    _given_top = None
 
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
@@ -389,21 +420,10 @@ class ThreadList(_AgentDataPlaneCommand, _GeneratedThreadList):
         if title:
             clause = _title_clause(title)
             self.ctx.args.filter = f"({self._given_filter}) and {clause}" if self._given_filter else clause
-        self._given_top = None
-        top = _arg_value(self.ctx.args.top)
-        if top and not _arg_value(self.ctx.args.needs_attention):
-            # The API returns no nextLink or total, so one thread more than --top says whether there are more.
-            self._given_top = top
-            self.ctx.args.top = min(top + 1, MAX_PAGING_VALUE)
 
-    def _output(self, *args, **kwargs):
-        threads = super()._output(*args, **kwargs)
-        if self._given_top is None or not isinstance(threads, list) or len(threads) <= self._given_top:
-            return threads
-        logger.warning(
-            "There are more threads than the %s listed. Run the same command with --skip %s to list the next ones, "
-            "or with a larger --top.", self._given_top, (_arg_value(self.ctx.args.skip) or 0) + self._given_top)
-        return threads[:self._given_top]
+    def _paged(self):
+        # What's waiting on you is listed whole.
+        return not _arg_value(self.ctx.args.needs_attention)
 
     def _execute_operations(self):
         if not _arg_value(self.ctx.args.needs_attention):
@@ -796,7 +816,7 @@ class _IncidentFilters:
 
 
 @register_command("sre incident list", is_preview=True)
-class IncidentList(_IncidentFilters, _AgentDataPlaneCommand, _GeneratedThreadList):
+class IncidentList(_PagedList, _IncidentFilters, _AgentDataPlaneCommand, _GeneratedThreadList):
     __doc__ = f"""List incidents, most recently active first.
 
     An incident is a thread whose source is Incident, such as one the agent opened for an alert from its incident platform. --status matches the incident's status from that platform, status.incidentStatus.status in the output, ignoring case; active, new and triggered also match an incident without a status.
@@ -808,6 +828,8 @@ class IncidentList(_IncidentFilters, _AgentDataPlaneCommand, _GeneratedThreadLis
         az sre incident list -g myrg --agent-name myagent --status active --title-contains checkout
     """
 
+    ITEMS = "incidents"
+
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
         if cls._args_schema is not None:
@@ -815,7 +837,9 @@ class IncidentList(_IncidentFilters, _AgentDataPlaneCommand, _GeneratedThreadLis
         schema = super()._build_arguments_schema(*args, **kwargs)
         # The command sets the order. An unregistered option's default isn't sent.
         schema.orderby._registered = False
-        schema.top._help["short-summary"] = "Maximum number of incidents to list."
+        schema.top._help["short-summary"] = (
+            "Maximum number of incidents to list. If there are more, a warning gives the --skip value that lists the "
+            "next ones.")
         schema.skip._help["short-summary"] = "Number of incidents to skip, for paging."
         return schema
 

@@ -1191,7 +1191,7 @@ An incident is a thread whose source is Incident, such as one the agent opened f
 | `--agent-name` | String | No |  |  | Name of the SRE Agent. |
 | `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
 | `--skip` | Integer | No |  |  | Number of incidents to skip, for paging. |
-| `--top` | Integer | No | 25 |  | Maximum number of incidents to list. |
+| `--top` | Integer | No | 25 |  | Maximum number of incidents to list. If there are more, a warning gives the --skip value that lists the next ones. |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
 | `--status` | String | No |  |  | Only incidents with this status, such as active or resolved, ignoring case. |
 | `--title-contains` | String | No |  |  | Only incidents whose title contains this text, ignoring case. A value that starts with a single quote, or is exactly null or ??, is read as shorthand syntax; to pass it as written, wrap it in single quotes and write each single quote in it as '/. |

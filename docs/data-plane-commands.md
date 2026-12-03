@@ -442,13 +442,16 @@ List incident threads, most recently active first.
 |---|---|---|---|---|
 | `--status` | No | | The incident's status, ignoring case, such as `active`, `acknowledged`, `mitigated` or `resolved`. Which values occur depends on the platform (to confirm live). `active`, `new` and `triggered` also match an empty status, which the test incidents had | `tolower(incidentStatus) eq '<status>'`, lowercased with each `'` doubled; for those three, `(tolower(incidentStatus) eq '<status>' or incidentStatus eq '')` |
 | `--title-contains` | No | | Only incidents whose title contains this text, ignoring case | `contains(tolower(title),'<text>')`, with the text lowercased and each `'` doubled |
-| `--top` | No | 25 | Maximum number of incidents | `top` |
+| `--top` | No | 25 | Maximum number of incidents, 0 to 2147483647. If there are more, a warning gives the `--skip` value that lists the next ones | `top`, plus one, as for `thread list` |
 | `--skip` | No | 0 | Incidents to skip, for paging | `skip` |
 
 REST:
 - `GET /api/v1/threads?orderby=modifiedTimestamp desc&filter=source eq 'Incident' and ...`, the
   `thread list` route, with the clauses joined by `and`. Output: the threads, as `thread list`
   prints them.
+- Paged as `thread list` is: the CLI asks for one incident more than `--top`, and if it comes back,
+  leaves it out and warns that there are more incidents, naming the `--skip` value that lists the
+  next ones. `--top 0` still asks for none. The two commands share this code.
 - In the live check, three incident threads came back newest first; `--top 1`, `--skip 1`,
   `--title-contains "o'BRIEN"`, `--status NEW` (all three) and `--status resolved` (none) gave
   what the table says.
@@ -827,7 +830,7 @@ What the generator expresses and what `azext_sre/data_plane.py` adds:
 | Requests: paths, escaped IDs, query parameters including `--orderby` and its default, and JSON bodies with `--message` and `--subagent` | Readable errors for the five error shapes and the HTML pages, roles on a 403, and the stopped-agent 404, also from `agent_api.py` |
 | Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, and no empty message or subagent name | `--title-contains`, `--needs-attention`, and the warning when there are more threads than `--top`, on `thread list` |
 | Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, the question `send` asks before it cancels pending approvals, and `thread wait` with its approval and question hints and a reply without the agent's reasoning summaries, which `create` and `send` run, saying how to keep waiting if it fails. Text the agent wrote shows its characters that aren't printable as escapes |
-| Operations only the commands written by hand call: the lookup by alert ID, an agent command's status, and the scope for a run with the caller's permissions | The incident filter from `--status` and `--title-contains`, and the newest-first order, which `incident list` and `show` send without taking `--orderby`; `incident show`'s pick among several threads and its lookup by alert ID; `approval list` from the attention list and each thread's messages; and for `approve` and `reject`, the command found in its thread, the caller's object ID, the question with the command's text, its characters that aren't printable shown as escapes, the authorization scope, the long wait and the status they print |
+| Operations only the commands written by hand call: the lookup by alert ID, an agent command's status, and the scope for a run with the caller's permissions | The incident filter from `--status` and `--title-contains`, and the newest-first order, which `incident list` and `show` send without taking `--orderby`; the warning when there are more incidents than `--top`, as on `thread list`; `incident show`'s pick among several threads and its lookup by alert ID; `approval list` from the attention list and each thread's messages; and for `approve` and `reject`, the command found in its thread, the caller's object ID, the question with the command's text, its characters that aren't printable shown as escapes, the authorization scope, the long wait and the status they print |
 
 The generator only accepts error responses shaped like `{"error": {"code", "message"}}`, so the
 other shapes can't be declared. It also has no hook for options that change which route is called.
