@@ -151,7 +151,7 @@ az group delete \
 | `repo` | `connect` | Connect a GitHub or Azure DevOps repository with automatic authentication configuration. |
 | `skill` | `create, show, list, delete` | Create and manage custom SKILL.md-based skills. |
 | `subagent` | `create, show, list, delete` | Manage named subagents the main agent hands work to (portal: Agent Canvas). |
-| `thread` (preview) | `create, send, wait, list, show, list-messages` | Start and continue conversations with a running agent and read its replies. Needs an SRE Agent role on the agent; see the [data-plane plan](docs/data-plane-commands.md). |
+| `thread` (preview) | `create, send, wait, list, show, list-messages, list-needs-attention` | Start and continue conversations with a running agent, read its replies, and list what's waiting on you, such as agent commands to approve. Needs an SRE Agent role on the agent; see the [data-plane plan](docs/data-plane-commands.md). |
 | `tool` | `create, show, list, delete` | Manage custom tools the agent can invoke. |
 | `usage` | `list` | View agent usage and billing statistics. |
 | `automation` | **scheduled-task:** `create, show, list, delete, pause, resume`<br>**http-trigger:** `create, show, list, delete, invoke` | Manage scheduled runs and inbound webhook triggers. |

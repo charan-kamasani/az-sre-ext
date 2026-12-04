@@ -55,6 +55,8 @@ hard part, creating a useful agent is.
   `--needs-attention` is gone from `thread list`, since it listed items
   that aren't threads and ignored the other options: the generated
   `thread list-needs-attention` is registered as its own preview command.
+  The plan now counts 28 commands, 13 of them in phase 1, and the
+  extension has 91.
   `thread list`'s `top` has no default in `main.tsp`; the generator gives
   `--top` its 25, as it gives `--orderby` its order. Text and values that
   the generator and `data_plane.py` share have one copy each, in
