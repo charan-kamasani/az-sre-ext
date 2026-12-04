@@ -50,6 +50,21 @@ hard part, creating a useful agent is.
 
 ## Implementation progress
 
+- Second PR review (2026-12-03): six suggestions from the review's second
+  round. A test builds the command table the extension's loader gives az
+  and fails if a command whose operations call the agent's API isn't an
+  `_AgentDataPlaneCommand`, so a new route can't be exposed without the
+  endpoint check, the refused redirects and the shared retry rules.
+  `thread list --needs-attention` runs the generated list-needs-attention
+  command, unregistered, through `_call`, as `thread create` runs the
+  subagent lookup, instead of borrowing its request class.
+  `_AgentApiClient._build_base_url` raises the missing-endpoint error itself
+  when the agent's ARM resource has no `agentEndpoint`, which now also
+  covers a null or empty one, instead of recognizing AAZ's error by its
+  type. A comment in `_data_plane_request` says why its error is changed in
+  place. The data-plane section of `specification/README.md` is rewritten
+  for people who edit the description. Checked offline only, against a
+  fake agent API; no new live run.
 - `list-messages --top` while the agent writes (2026-12-03): the service
   puts a reply still being written first on every page, and whether it
   counts toward `top` is to confirm live. If it does, `--top N` listed one
