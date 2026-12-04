@@ -43,8 +43,9 @@ To regenerate the commands, install the pinned TypeSpec compiler with
 the full command and the tool versions, and explains
 [how to add a route](../CONTRIBUTING.md#adding-an-agent-data-plane-command).
 To compile without generating, run
-`python scripts/compile_data_plane_spec.py`. With `--check`, it only
-reports whether the committed Swagger is stale. CI runs it that way.
+`python scripts/compile_data_plane_spec.py`. It also deletes a Swagger file
+`main.tsp` no longer emits. With `--check`, it only reports whether the
+committed Swagger is stale. CI runs it that way.
 
 Why TypeSpec: aaz-dev, which generates this extension, reads the Swagger
 compiled from it. The next-generation Azure CLI preview's generator,

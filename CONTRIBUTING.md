@@ -43,10 +43,11 @@ names in the aaz-dev workspace before generating, and then regenerates
 `docs/cli-reference.md`. Run it from the repository root with a virtual
 environment that has `aaz-dev==4.7.1` (plus `azure-cli-core` for the
 reference docs), a clone of [Azure/aaz](https://github.com/Azure/aaz) that
-contains the pinned commit (its working tree is not modified), and Node.js
-22.18 or a later 22 release, or 24.11 or later, with the TypeSpec compiler
-installed by `npm ci` (versions pinned in `package.json` and
-`package-lock.json`, whose packages need those Node.js versions):
+contains the pinned commit (its working tree is not modified), and a Node.js
+version in the range that `engines` in `package.json` gives, with the
+TypeSpec compiler installed by `npm ci` (versions pinned in `package.json`
+and `package-lock.json`). The compile script checks the Node.js version
+against that range:
 
 ```bash
 npm ci
@@ -97,8 +98,8 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
      needs a workaround, are `//` comments. `/** */` doc comments end up in
      the Swagger and the generated help.
    - The `@info` version names the Swagger's folder. If it changes,
-     `DATA_PLANE_VERSION` in the generator must change with it, and the old
-     folder must be deleted; the generator fails otherwise.
+     `DATA_PLANE_VERSION` in the generator must change with it; the
+     generator fails otherwise. The compile script deletes the old folder.
    - Renames that only generated client code needs, such as a model whose
      name clashes with a .NET type in C#, go in
      [`client.tsp`](specification/app/data-plane/Microsoft.App/SreAgent/client.tsp),

@@ -633,8 +633,7 @@ def _generate_data_plane_command_models(workspace_path: str) -> list:
         if versions != [DATA_PLANE_VERSION]:
             raise SystemExit(
                 f"Unexpected data-plane API versions for {resource_id}: {[str(v) for v in versions]}. "
-                f"DATA_PLANE_VERSION ({DATA_PLANE_VERSION}) must match the @info version in main.tsp, and the "
-                "Swagger folder of any other version must be deleted."
+                f"DATA_PLANE_VERSION ({DATA_PLANE_VERSION}) must match the @info version in main.tsp."
             )
 
     ws = WorkspaceManager.new(

@@ -9,7 +9,7 @@ from unittest import mock
 
 from scripts.compile_data_plane_spec import (
     CLIENT_ENTRYPOINT, OUTPUT_ROOT, SWAGGER_ENTRYPOINT, compile_client_customizations, compile_spec,
-    repository_root, stale_files, tsp_command,
+    repository_root, stale_files, tsp_command, update_swagger,
 )
 
 
@@ -53,14 +53,35 @@ class StaleFilesTests(unittest.TestCase):
             ["preview/v1/threads.json", "preview/v2/other.json", "preview/v2/threads.json"],
         )
 
+    def test_update_writes_what_changed_and_deletes_what_is_no_longer_emitted(self):
+        self.write(self.emitted, "preview/v2/threads.json", '{"a": 2}\n')
+        self.write(self.emitted, "preview/v2/same.json", '{\n}\n')
+        self.write(self.committed, "preview/v1/threads.json", '{"a": 1}\n')
+        self.write(self.committed, "preview/v2/same.json", '{\r\n}\r\n')
+        self.write(self.committed, "SreAgent/main.tsp", "namespace SreAgent;\n")
+
+        update_swagger(self.emitted, self.committed, stale_files(self.emitted, self.committed))
+
+        self.assertEqual(
+            sorted(path.relative_to(self.committed).as_posix() for path in self.committed.rglob("*")),
+            ["SreAgent", "SreAgent/main.tsp", "preview", "preview/v2", "preview/v2/same.json",
+             "preview/v2/threads.json"],
+        )
+        self.assertEqual((self.committed / "preview/v2/threads.json").read_bytes(), b'{"a": 2}\n')
+        # A file that differs only in line endings is left as it is.
+        self.assertEqual((self.committed / "preview/v2/same.json").read_bytes(), b'{\r\n}\r\n')
+
 
 class TspCommandTests(unittest.TestCase):
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
+        self.write_package("^22.18.0 || >=24.11.0")
+
+    def write_package(self, node_range):
         (self.root / "package.json").write_text(
-            json.dumps({"devDependencies": {
+            json.dumps({"engines": {"node": node_range}, "devDependencies": {
                 "@typespec/compiler": "1.0.0", "@typespec/http": "1.0.0", "@typespec/openapi": "1.0.0",
                 "@azure-tools/typespec-client-generator-core": "0.1.0", "@azure-tools/typespec-autorest": "0.1.0",
             }}),
@@ -83,13 +104,17 @@ class TspCommandTests(unittest.TestCase):
         manifest.write_text(json.dumps({"version": "1.1.0"}), encoding="utf-8")
         self.assertIn("@typespec/compiler 1.0.0 isn't installed (found 1.1.0). Run 'npm ci'", self.tsp_command_error())
 
-    def test_node_versions_a_locked_package_doesnt_support_are_refused(self):
-        # package.json's engines field: ^22.18.0 || >=24.11.0.
-        for version, refused in (("v20.19.5", True), ("v22.17.1", True), ("v22.18.0", False), ("v23.11.0", True),
-                                 ("v24.10.0", True), ("v24.11.0", False), ("v26.13.0", False), ("", True)):
-            with self.subTest(version=version):
+    def test_node_versions_outside_package_jsons_engines_are_refused(self):
+        for node_range, version, refused in (
+                ("^22.18.0 || >=24.11.0", "v20.19.5", True), ("^22.18.0 || >=24.11.0", "v22.17.1", True),
+                ("^22.18.0 || >=24.11.0", "v22.18.0", False), ("^22.18.0 || >=24.11.0", "v23.11.0", True),
+                ("^22.18.0 || >=24.11.0", "v24.10.0", True), ("^22.18.0 || >=24.11.0", "v24.11.0", False),
+                ("^22.18.0 || >=24.11.0", "v26.13.0", False), ("^22.18.0 || >=24.11.0", "", True),
+                (">=20.19.0 <21.0.0", "v20.19.5", False), (">=20.19.0 <21.0.0", "v22.18.0", True)):
+            with self.subTest(engines=node_range, version=version):
+                self.write_package(node_range)
                 error = self.tsp_command_error(version)
-                self.assertEqual("needs Node.js 22.18" in error, refused, error)
+                self.assertEqual(f"needs Node.js {node_range}, which" in error, refused, error)
                 self.assertEqual("Run 'npm ci'" in error, not refused, error)
 
 
