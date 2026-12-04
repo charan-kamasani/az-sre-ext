@@ -957,7 +957,21 @@ class _ApprovalShowOboScope(_AgentDataPlaneCommand, _GeneratedApprovalShowOboSco
     """Not registered: 'approval approve' runs it for a command waiting for authorization."""
 
 
-class _DecidesOnCommand:
+class _OnAgentCommand:
+    """For the routes of one agent command, which take --thread-id and --approval-id: a 404 names the command and its
+    thread. Put it before _AgentDataPlaneCommand in the bases."""
+
+    def _not_found(self, message):  # pylint: disable=unused-argument
+        return ResourceNotFoundError(
+            f"Agent command '{_arg_value(self.ctx.args.approval_id)}' wasn't found in thread "
+            f"'{_arg_value(self.ctx.args.thread_id)}'.")
+
+
+class _ApprovalShowCommand(_OnAgentCommand, _AgentDataPlaneCommand, _GeneratedApprovalShowCommand):
+    """Not registered: 'approval approve' and 'reject' run it for the agent command's status after the decision."""
+
+
+class _DecidesOnCommand(_OnAgentCommand):
     """What 'approval approve' and 'reject' share: they find the agent command in its thread's messages, send the
     decision with the signed-in account's object ID, and print the command's status. Put it before
     _AgentDataPlaneCommand in the bases."""
@@ -966,8 +980,6 @@ class _DecidesOnCommand:
     # The decision's action, and what the command says it did.
     ACTION = None
     DONE = None
-    # Reads the agent command's status, an operation of another generated command.
-    ExecutionsGetStatus = _GeneratedApprovalShowCommand.ExecutionsGetStatus
     _result = None
 
     @classmethod
@@ -1069,11 +1081,10 @@ class _DecidesOnCommand:
         self._report(done)
 
     def _command_status(self):
-        try:
-            self.ExecutionsGetStatus(ctx=self.ctx)()
-        except HttpResponseError as ex:
-            raise self._agent_api_error(ex.response) from ex
-        return self.ctx.vars.instance.to_serialized_data() or {}
+        return self._call(
+            _ApprovalShowCommand, thread_id=_arg_value(self.ctx.args.thread_id),
+            approval_id=_arg_value(self.ctx.args.approval_id),
+            execution_type=_arg_value(self.ctx.args.execution_type)) or {}
 
     def _outcome(self):
         """The command's status after the decision."""
@@ -1081,11 +1092,6 @@ class _DecidesOnCommand:
 
     def _report(self, done):
         """What to say about the command's status, which the command prints. done says what the decision was."""
-
-    def _not_found(self, message):  # pylint: disable=unused-argument
-        return ResourceNotFoundError(
-            f"Agent command '{_arg_value(self.ctx.args.approval_id)}' wasn't found in thread "
-            f"'{_arg_value(self.ctx.args.thread_id)}'.")
 
     def _output(self, *args, **kwargs):  # pylint: disable=unused-argument
         return self._result
