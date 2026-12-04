@@ -204,7 +204,7 @@ pip install azure-cli-core azure-cli-testsdk msrest azure-common build setuptool
 Most commands are generated from the `Microsoft.App/agents` API spec under
 `azext_sre/aaz/latest/`. Don't edit those by hand. Hand-written behavior lives in
 `azext_sre/custom.py`, and in `azext_sre/data_plane.py` for the `thread` commands.
-Five of those are generated from a provisional description of the agent's own API,
+Six of those are generated from a provisional description of the agent's own API,
 and `thread wait` is written by hand. See the
 [development guide](docs/development.md) and
 [CONTRIBUTING.md](CONTRIBUTING.md#adding-an-agent-data-plane-command).

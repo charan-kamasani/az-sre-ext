@@ -19,7 +19,6 @@ class List(AAZCommand):
     """List threads, most recently active first.
 
     --filter takes an OData filter on fields such as source, title, id, incidentId, incidentStatus, threadOrigin, agentMode, favorite and modelTier, or on nested fields such as incidentDetails/investigationStatus. With --title-contains too, a thread must match both.
-    --needs-attention lists what's waiting on you across the agent instead, such as agent commands that need approval. It returns those items, not threads, and ignores the other options.
     Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
     :example: List the 10 most recently active threads
@@ -27,9 +26,6 @@ class List(AAZCommand):
 
     :example: List incident threads whose title mentions checkout
         az sre thread list -g myrg --agent-name myagent --filter "source eq 'Incident'" --title-contains checkout
-
-    :example: List what's waiting on you, such as agent commands to approve
-        az sre thread list -g myrg --agent-name myagent --needs-attention
     """
 
     _aaz_info = {

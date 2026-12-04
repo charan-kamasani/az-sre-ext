@@ -131,10 +131,9 @@ DATA_PLANE_COMMANDS = {
     ("/api/v1/threads/{}/messages", "post"): ("sre", "thread", "send"),
     ("/api/v2/extendedagent/agents/{}", "get"): ("sre", "thread", "show-subagent"),
 }
-# Commands generated without @register_command: data_plane.py calls them for
-# 'thread list --needs-attention' and to check 'thread create --subagent'.
+# Commands generated without @register_command: data_plane.py calls them, such
+# as to check 'thread create --subagent'.
 DATA_PLANE_UNREGISTERED_COMMANDS = (
-    ("sre", "thread", "list-needs-attention"),
     ("sre", "thread", "show-subagent"),
 )
 DATA_PLANE_PREVIEW_GROUPS = (
@@ -233,8 +232,14 @@ DATA_PLANE_COMMAND_HELP = {
             "--filter takes an OData filter on fields such as source, title, id, incidentId, incidentStatus, "
             "threadOrigin, agentMode, favorite and modelTier, or on nested fields such as "
             "incidentDetails/investigationStatus. With --title-contains too, a thread must match both.",
-            "--needs-attention lists what's waiting on you across the agent instead, such as agent commands "
-            "that need approval. It returns those items, not threads, and ignores the other options.",
+            _READ_ROLE_HELP,
+        ],
+    },
+    ("sre", "thread", "list-needs-attention"): {
+        "short": "List what's waiting on you across the agent.",
+        "lines": [
+            "Lists items such as agent commands that need approval and questions the agent asked, each with the ID "
+            "of its thread. pendingOn says what an item waits for. The items aren't threads.",
             _READ_ROLE_HELP,
         ],
     },
@@ -270,9 +275,6 @@ DATA_PLANE_COMMAND_HELP = {
             _READ_ROLE_HELP,
         ],
     },
-    ("sre", "thread", "list-needs-attention"): {
-        "short": "List the items waiting on you across the agent. Called by 'sre thread list --needs-attention'.",
-    },
     ("sre", "thread", "show-subagent"): {
         "short": "Show a subagent through the agent's API. Called by 'sre thread create --subagent'.",
     },
@@ -290,9 +292,11 @@ DATA_PLANE_EXAMPLES = {
                 "--title-contains checkout",
             ],
         },
+    ],
+    ("sre", "thread", "list-needs-attention"): [
         {
             "name": "List what's waiting on you, such as agent commands to approve",
-            "commands": ["sre thread list -g myrg --agent-name myagent --needs-attention"],
+            "commands": ["sre thread list-needs-attention -g myrg --agent-name myagent"],
         },
     ],
     ("sre", "thread", "show"): [
@@ -352,7 +356,6 @@ DATA_PLANE_EXAMPLES = {
             ],
         },
     ],
-    ("sre", "thread", "list-needs-attention"): [],
     ("sre", "thread", "show-subagent"): [],
 }
 

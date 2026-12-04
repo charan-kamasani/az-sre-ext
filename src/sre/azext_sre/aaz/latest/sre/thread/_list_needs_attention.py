@@ -11,8 +11,18 @@
 from azure.cli.core.aaz import *
 
 
+@register_command(
+    "sre thread list-needs-attention",
+    is_preview=True,
+)
 class ListNeedsAttention(AAZCommand):
-    """List the items waiting on you across the agent. Called by 'sre thread list --needs-attention'.
+    """List what's waiting on you across the agent.
+
+    Lists items such as agent commands that need approval and questions the agent asked, each with the ID of its thread. pendingOn says what an item waits for. The items aren't threads.
+    Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+
+    :example: List what's waiting on you, such as agent commands to approve
+        az sre thread list-needs-attention -g myrg --agent-name myagent
     """
 
     _aaz_info = {

@@ -5,10 +5,11 @@ connectors, networking, runbook-extension mechanics) are built, unit-tested,
 and live-verified. Priority 1 — making threads/incidents actually usable from
 a terminal — has started: the data plane is part of `az sre` (see
 [docs/shape-design.md](docs/shape-design.md#decision-3-one-cli-az-sre-for-both-planes)),
-the 27 planned commands are in
-[docs/data-plane-commands.md](docs/data-plane-commands.md), and six preview
-`az sre thread` commands are built and live-verified: five generated, and
-`thread wait` written by hand.
+the 28 planned commands are in
+[docs/data-plane-commands.md](docs/data-plane-commands.md), and seven preview
+`az sre thread` commands are built: six generated, and `thread wait` written
+by hand. All seven were checked against a live agent, `thread
+list-needs-attention` while it was `thread list --needs-attention`.
 
 ## Scope: control plane vs. data plane
 
@@ -42,7 +43,7 @@ hard part, creating a useful agent is.
 
 | Feature | Status | Blocker | Next step |
 |---|---|---|---|
-| Threads & Incidents chat UI (Priority 1 — the actual job) | In progress: `az sre thread list`, `show`, `create`, `send` and `list-messages` (preview) are generated from a provisional API description, `thread wait` is written by hand on the generated message list, and all six are live-verified | The service publishes no API description yet; incident routes need an agent with an incident platform | Build the rest of phase 1 (`incident`, `approval`) from [docs/data-plane-commands.md](docs/data-plane-commands.md). The access model per role is the built-in SRE Agent roles, measured per route there. |
+| Threads & Incidents chat UI (Priority 1 — the actual job) | In progress: `az sre thread list`, `list-needs-attention`, `show`, `create`, `send` and `list-messages` (preview) are generated from a provisional API description, `thread wait` is written by hand on the generated message list, and all seven are live-verified (`list-needs-attention` as `thread list --needs-attention`) | The service publishes no API description yet; incident routes need an agent with an incident platform | Build the rest of phase 1 (`incident`, `approval`) from [docs/data-plane-commands.md](docs/data-plane-commands.md). The access model per role is the built-in SRE Agent roles, measured per route there. |
 | Connector consent flow (first-time auth) | Investigated, closed as not CLI-fixable | The control plane has no public ARM action to initiate/complete OAuth consent (confirmed: no `getLoginLinks`-style operation exists anywhere in the SRE Agent control-plane source) | CLI now detects `consentStatus=PendingConsent` and surfaces a direct Azure Portal deep link via `connector show`/`list`/`create`/`update`. No further CLI work possible until the service adds a public consent-initiation action. |
 | Per-extension-type payload schema (field-level shapes for all 15 types) | 15 of 15 confirmed (`subagents` from live round trips on 2026-11-05); 13 of 15 live-verified end-to-end (PUT+GET round trip) against a real agent | None | None. |
 | Repo (code context for investigations) | Confirmed data-plane only, not something this CLI builds | N/A — architectural, not a gap | Confirmed via spec: `PUT /api/v2/repos/{repoName}` lives entirely on the agent's own data-plane endpoint. |

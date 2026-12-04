@@ -271,16 +271,13 @@ class ThreadCommandTests(unittest.TestCase):
         # The last page doesn't warn: a warning there would send one more, empty, request and still list the same.
         self.assertEqual(skips, ["0", "1000", "2000"])
 
-    def test_list_needs_attention_uses_its_own_route(self):
-        # It isn't paged, so it returns every item, however many --top would list.
+    def test_list_needs_attention_lists_every_item_waiting(self):
+        # The items aren't paged, so every one is listed.
         items = [{"threadId": THREAD, "pendingOn": "Approval, CliExecution", "executionId": str(number)}
                  for number in range(30)]
         self._route("GET", f"{THREADS}/needsAttention", (200, {"value": items}))
-        code, output, errors = self._run("list", "--needs-attention", "--title-contains", "x")
-        self.assertEqual((code, json.loads(output)), (0, items), errors)
-        self.assertNotIn("more threads", errors)
+        self.assertEqual(self._invoke("list-needs-attention"), items)
         self.assertEqual(self._calls(), [("GET", f"{THREADS}/needsAttention", {})])
-        self.assertEqual(self._arm_lookups(), 1)
 
     def test_bad_paging_values_are_rejected_before_sending(self):
         # The service answers these with 500 and a web page.
@@ -355,7 +352,7 @@ class ThreadCommandTests(unittest.TestCase):
         with_checks = data_plane._AgentDataPlaneCommand  # pylint: disable=protected-access
         table = COMMAND_LOADER_CLS(cli_ctx=get_default_cli()).load_command_table(None)
         on_agent_api = sorted(name for name, command in table.items() if _sends_to_agent_api(type(command)))
-        self.assertIn("sre thread show", on_agent_api)  # The scan finds the agent's commands.
+        self.assertIn("sre thread list-needs-attention", on_agent_api)  # The scan finds the agent's commands.
         self.assertEqual([name for name in on_agent_api if not isinstance(table[name], with_checks)], [])
 
     def test_redirects_are_not_followed(self):
@@ -731,7 +728,7 @@ class ThreadCommandTests(unittest.TestCase):
         self.assertEqual(code, 0, errors)
         self.assertEqual(json.loads(output)["state"], "PendingApproval")
         self.assertIn("before it runs: az group update -n rg; kubectl rollout restart deployment/web", errors)
-        self.assertIn("az sre thread list --needs-attention", errors)
+        self.assertIn("az sre thread list-needs-attention", errors)
 
     def test_wait_says_how_to_answer_a_question(self):
         question = _message("SREAgent", "Question: Red or blue?", userQuestion={
@@ -802,7 +799,7 @@ class ThreadCommandTests(unittest.TestCase):
             self._run("send", "-t", THREAD, "--message", "Stop", "--no-wait")
         self.assertIn(f"before it runs: {shown}. Sending a message", prompt.call_args.args[0])
         _, _, errors = self._run("wait", "-t", THREAD)
-        self.assertIn(f"before it runs: {shown}. 'az sre thread list", errors)
+        self.assertIn(f"before it runs: {shown}. 'az sre thread list-needs-attention'", errors)
 
         question = _message("SREAgent", "", userQuestion={
             "question": "Which one?\n\tred\x1b[8m or blue", "status": "Pending", "options": [{"label": "Red\r"}]})

@@ -15,10 +15,10 @@
 #   - readable errors for the agent API's five JSON error shapes, its HTML
 #     pages and an agent without an endpoint yet, including the roles a 403
 #     needs (also from agent_api.py);
-#   - 'thread list --title-contains' and '--needs-attention', paging in
-#     'thread list-messages', the subagent check in 'thread create', the
-#     question 'thread send' asks before it cancels pending approvals, and
-#     'thread wait', which 'thread create' and 'send' run unless --no-wait.
+#   - 'thread list --title-contains', paging in 'thread list-messages', the
+#     subagent check in 'thread create', the question 'thread send' asks
+#     before it cancels pending approvals, and 'thread wait', which
+#     'thread create' and 'send' run unless --no-wait.
 # Classes without @register_command keep the generated command's name, help,
 # examples and preview flag, which scripts/generate_sre_extension.py sets.
 # commands.py registers the commands defined here like those in custom.py.
@@ -314,9 +314,8 @@ class _MessagePages:
                 return messages if top is None else messages[:top]
 
 
-class _ThreadListNeedsAttention(_AgentDataPlaneCommand, _GeneratedThreadListNeedsAttention):
-    """Not registered: returns the items waiting on the user across the agent, such as agent commands that need
-    approval, to a command that runs it with _call, as 'thread list --needs-attention' does."""
+class ThreadListNeedsAttention(_AgentDataPlaneCommand, _GeneratedThreadListNeedsAttention):
+    pass
 
 
 class ThreadList(_AgentDataPlaneCommand, _GeneratedThreadList):
@@ -325,8 +324,6 @@ class ThreadList(_AgentDataPlaneCommand, _GeneratedThreadList):
     _given_filter = None
     # The --top value as given, when the request asks for one more thread to find out whether there are more.
     _given_top = None
-    # What --needs-attention lists instead of threads.
-    _needs_attention = None
 
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
@@ -336,11 +333,6 @@ class ThreadList(_AgentDataPlaneCommand, _GeneratedThreadList):
         schema.title_contains = AAZStrArg(
             options=["--title-contains"],
             help="Only threads whose title contains this text, ignoring case. " + SHORTHAND_NOTE,
-        )
-        schema.needs_attention = AAZBoolArg(
-            options=["--needs-attention"],
-            help="List what's waiting on you across the agent instead of threads, such as agent commands that "
-                 "need approval. Ignores the other options.",
         )
         return schema
 
@@ -360,9 +352,6 @@ class ThreadList(_AgentDataPlaneCommand, _GeneratedThreadList):
             self.ctx.args.top = min(top + 1, MAX_PAGING_VALUE)
 
     def _output(self, *args, **kwargs):
-        if _arg_value(self.ctx.args.needs_attention):
-            # What's waiting on you isn't paged: it's listed whole, without the warning about more threads.
-            return self._needs_attention
         threads = super()._output(*args, **kwargs)
         if self._given_top is None or not isinstance(threads, list) or len(threads) <= self._given_top:
             return threads
@@ -370,14 +359,6 @@ class ThreadList(_AgentDataPlaneCommand, _GeneratedThreadList):
             "There are more threads than the %s listed. Run the same command with --skip %s to list the next ones, "
             "or with a larger --top.", self._given_top, (_arg_value(self.ctx.args.skip) or 0) + self._given_top)
         return threads[:self._given_top]
-
-    def _execute_operations(self):
-        if not _arg_value(self.ctx.args.needs_attention):
-            super()._execute_operations()
-            return
-        self.pre_operations()
-        self._needs_attention = self._call(_ThreadListNeedsAttention)
-        self.post_operations()
 
     def _page_message(self):
         # The clause --title-contains adds can't be what the agent couldn't run, and neither can the default order.
@@ -571,7 +552,7 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
         if state == "PendingApproval":
             pending = "; ".join(sorted(set(filter(None, _pending_commands(replies)))))
             logger.warning(
-                "The agent is waiting for an approval on thread '%s'%s. 'az sre thread list --needs-attention' "
+                "The agent is waiting for an approval on thread '%s'%s. 'az sre thread list-needs-attention' "
                 "lists what's waiting; approve or reject it in the SRE Agent portal.",
                 thread_id, f" before it runs: {pending}" if pending else "")
         if state == "Waiting":

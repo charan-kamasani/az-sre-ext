@@ -168,7 +168,7 @@ GROUP_EXAMPLES = {
                   'az sre thread send -g myrg --agent-name myagent --thread-id <thread-id> '
                   '--message "Check the last deployment too."')},
         {"name": "List what's waiting on you, such as agent commands to approve.",
-         "text": "az sre thread list -g myrg --agent-name myagent --needs-attention"},
+         "text": "az sre thread list-needs-attention -g myrg --agent-name myagent"},
     ],
     "sre usage": [
         {"name": "List an agent's usage for the current month.",

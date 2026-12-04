@@ -6,8 +6,8 @@ memory and run history. They ship in the same `az sre` extension (see
 [shape-design.md](shape-design.md#decision-3-one-cli-az-sre-for-both-planes)), are marked
 preview, and need an SRE Agent role on the agent.
 
-27 commands are planned: 12 in phase 1, 10 in phase 2 and 5 in phase 3. The six `thread`
-commands marked **Built** below are implemented. Five are generated from the provisional TypeSpec
+28 commands are planned: 13 in phase 1, 10 in phase 2 and 5 in phase 3. The seven `thread`
+commands marked **Built** below are implemented. Six are generated from the provisional TypeSpec
 description under [`specification/app/data-plane`](../specification/README.md#agent-data-plane-provisional),
 and `thread wait` is written by hand on the generated message list;
 [CONTRIBUTING.md](../CONTRIBUTING.md#adding-an-agent-data-plane-command) explains how to add the
@@ -77,6 +77,7 @@ The names follow the
 |---|---|---|
 | `thread message send` | `thread send` | Every group with a `--no-wait` command needs its own `wait` command, which azdev's linter checks. |
 | `thread message list` | `thread list-messages` | Without `send`, a `message` subgroup would have one command, so it folds into `thread`. |
+| `thread list --needs-attention` | `thread list-needs-attention` | It lists items that aren't threads, and none of `thread list`'s options apply to them. |
 | `thread hook activate` and `deactivate` | `thread hook enable` and `disable` | Matches `response-plan enable` and `disable`. |
 | `knowledge status` | `knowledge show-status` | Command names need a verb. |
 | `automation scheduled-task run list` | `automation scheduled-task list-runs` | A subgroup with one command folds into its parent, as in `az acr task list-runs`. |
@@ -89,7 +90,8 @@ in bold.
 
 | Group | Command | Options | REST call | Who can run it | Phase | Status |
 |---|---|---|---|---|---|---|
-| `thread` | `list` | `--needs-attention`, `--title-contains`, `--filter`, `--orderby` (`modifiedTimestamp desc`), `--top` (25), `--skip` | `GET /api/v1/threads`, or `/threads/needsAttention` | All four roles | 1 | **Built** |
+| `thread` | `list` | `--title-contains`, `--filter`, `--orderby` (`modifiedTimestamp desc`), `--top` (25), `--skip` | `GET /api/v1/threads` | All four roles | 1 | **Built** |
+| | `list-needs-attention` | None | `GET /api/v1/threads/needsAttention` | All four roles | 1 | **Built** |
 | | `show` | **`--thread-id`** | `GET /api/v1/threads/{id}` | All four roles | 1 | **Built** |
 | | `create` | **`--message`**, `--subagent`, `--no-wait` | `POST /api/v1/threads`, then waits like `wait` | Standard User | 1 | **Built** |
 | | `send` | **`--thread-id`**, **`--message`**, `--no-wait`, `--yes`, `--subagent` (phase 2) | `POST /api/v1/threads/{id}/messages`, then waits like `wait` | Standard User | 1 | **Built** |
@@ -159,7 +161,6 @@ List threads, most recently active first.
 
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
-| `--needs-attention` | No | Off | Items waiting on you across the agent, such as agent commands that need approval. Returns those items, not threads, and ignores the other options. | Uses the `needsAttention` route |
 | `--title-contains` | No | | Only threads whose title contains this text, ignoring case | `filter=contains(tolower(title),'<text>')`, with the text lowercased and each `'` doubled |
 | `--filter` | No | | An OData filter for anything the other options don't cover | `filter`. With `--title-contains`, it's wrapped in parentheses and joined with `and` |
 | `--orderby` | No | `modifiedTimestamp desc` | An OData sort order. The default lists the most recently active threads first | `orderby` |
@@ -174,7 +175,7 @@ REST:
 - The API returns no `nextLink` or total, so the CLI asks for one thread more than `--top`, at most
   2147483647. If that extra thread comes back, the CLI leaves it out and warns that there are more
   threads, naming the `--skip` value that lists the next ones: `--skip` plus `--top`. `--top 0`
-  still asks for none, and `--needs-attention` isn't paged.
+  still asks for none.
 - Paging is by offset, so a thread that becomes active between two calls moves to the front and
   shifts the pages after it: one thread can be listed twice and another missed.
   `--orderby createdTimestamp` lists the oldest first, so new threads don't move earlier pages.
@@ -191,13 +192,22 @@ REST:
   confirm live). `createdByUserId` holds an internal user ID, not the object ID.
 - The service renames a new thread soon after the first reply, so a title may not contain the
   words of the first message.
-- With `--needs-attention`: `GET /api/v1/threads/needsAttention` returns
-  `{"value": [{threadId, title, source, pendingOn, pendingSince, reason, executionId, executionType, ...}]}`.
-  `pendingOn` says what's waiting, for example `"Approval, CliExecution"` for an agent command or
-  `"Question"` for a question from the agent.
 
 Dropped: `--status`. Threads have no status field to filter on; the run state comes only from the
 messages route.
+
+### az sre thread list-needs-attention (built)
+
+**Phase 1. Who:** all four roles.
+
+List what's waiting on you across the agent, such as agent commands that need approval and
+questions the agent asked. It takes only the options every command takes.
+
+REST: `GET /api/v1/threads/needsAttention` returns
+`{"value": [{threadId, title, source, pendingOn, pendingSince, reason, executionId, executionType, ...}]}`.
+`pendingOn` says what's waiting, for example `"Approval, CliExecution"` for an agent command or
+`"Question"` for a question from the agent. The route takes no paging options, so every item is
+listed.
 
 ### az sre thread show (built)
 
@@ -264,7 +274,7 @@ REST:
 - While the agent waits for an approval (`PendingApproval`), a sent message cancels the pending
   approvals and the commands waiting on them, and the agent works on the message instead: in a live
   check, the pending `azCliExecution`'s `status` became `Cancelled`, the item left
-  `thread list --needs-attention`, and the agent answered the new message. So unless `--yes` is
+  `thread list-needs-attention`, and the agent answered the new message. So unless `--yes` is
   given, the CLI first reads the state with `GET .../messages?top=0`, and in `PendingApproval` it
   names the commands that would be cancelled and asks before sending. The question shows the
   characters in those commands that aren't printable, such as a carriage return or an escape
@@ -325,12 +335,12 @@ REST:
   that a sent message is listed by the time the call that sends it returns, which the live checks
   are consistent with (to confirm live).
 - States seen: `Processing`, `Idle`, `PendingApproval` (also while a command waits for
-  authorization) and `Waiting` (the agent asked a question; `thread list --needs-attention` shows it
+  authorization) and `Waiting` (the agent asked a question; `thread list-needs-attention` shows it
   pending on `Question`). The API reference also lists `Completed` and `Failed`. Neither has been
   seen: a cancelled run ended `Idle`, and no run could be made to fail. A failed run may also end
   `Idle`, with the agent's message saying so as the reply (to confirm live).
 - On `PendingApproval`, the CLI names the commands waiting for approval and points to
-  `thread list --needs-attention`. On `Waiting`, it prints the question with its options and the
+  `thread list-needs-attention`. On `Waiting`, it prints the question with its options and the
   `thread send` command that answers it. If the service reports `Failed`, the command fails, with
   the agent's last reply as the reason. Commands, questions and that reply show the characters that
   aren't printable as escapes, as `send`'s question does; a question and the reply keep their line
@@ -753,7 +763,7 @@ What the generator expresses and what `azext_sre/data_plane.py` adds:
 | Command and option names, help, examples and the preview flag | `--agent-url`, which skips the ARM lookup, and the https `*.azuresre.ai` check on any endpoint |
 | The agent endpoint from ARM and the `https://azuresre.dev` token | A clear error for an agent without an endpoint yet. Per-call options: no redirects, since azure-core keeps the token from a request redirected to another host but some versions send it again when that request is retried; and none of azure-core's status retries, so that `agent_api.py`'s rules decide what's sent again |
 | Requests: paths, escaped IDs, query parameters including `--orderby` and its default, and JSON bodies with `--message` and `--subagent` | Readable errors for the five error shapes and the HTML pages, roles on a 403, and the stopped-agent 404, also from `agent_api.py` |
-| Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, and no empty message or subagent name | `--title-contains`, `--needs-attention`, and the warning when there are more threads than `--top`, on `thread list` |
+| Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, and no empty message or subagent name | `--title-contains`, and the warning when there are more threads than `--top`, on `thread list` |
 | Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, the question `send` asks before it cancels pending approvals, and `thread wait` with its approval and question hints and a reply without the agent's reasoning summaries, which `create` and `send` run, saying how to keep waiting if it fails. Text the agent wrote shows its characters that aren't printable as escapes |
 
 The generator only accepts error responses shaped like `{"error": {"code", "message"}}`, so the

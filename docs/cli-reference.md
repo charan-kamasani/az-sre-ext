@@ -10,7 +10,7 @@ Regenerate with: python3 scripts/generate_cli_reference.py
 > argument metadata. Do not edit it manually. Regenerate it with
 > `python3 scripts/generate_cli_reference.py`.
 
-Public surface: **25 groups** and **90 commands**.
+Public surface: **25 groups** and **91 commands**.
 
 ## Important caveats
 
@@ -2041,8 +2041,9 @@ These commands call the agent's own API, so the agent must be running and you ne
 | Verb | Exact syntax |
 | --- | --- |
 | `create` | `az sre thread create [--agent-name <value>] [--resource-group <value>] [--subagent <value>] --message <value> [--agent-url <value>] [--no-wait]` |
-| `list` | `az sre thread list [--agent-name <value>] [--resource-group <value>] [--filter <value>] [--orderby <value>] [--skip <integer>] [--top <integer>] [--agent-url <value>] [--title-contains <value>] [--needs-attention {false,true}]` |
+| `list` | `az sre thread list [--agent-name <value>] [--resource-group <value>] [--filter <value>] [--orderby <value>] [--skip <integer>] [--top <integer>] [--agent-url <value>] [--title-contains <value>]` |
 | `list-messages` | `az sre thread list-messages [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--skip <integer>] [--top <integer>] [--agent-url <value>]` |
+| `list-needs-attention` | `az sre thread list-needs-attention [--agent-name <value>] [--resource-group <value>] [--agent-url <value>]` |
 | `send` | `az sre thread send [--agent-name <value>] [--resource-group <value>] --thread-id <value> --message <value> [--agent-url <value>] [--no-wait] [--yes {false,true}]` |
 | `show` | `az sre thread show [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--agent-url <value>]` |
 | `wait` | `az sre thread wait [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--agent-url <value>] [--timeout <integer>] [--interval <integer>]` |
@@ -2088,11 +2089,11 @@ Prints the thread's ID, the agent's state and its reply. With --no-wait it print
 
 List threads, most recently active first.
 
---filter takes an OData filter on fields such as source, title, id, incidentId, incidentStatus, threadOrigin, agentMode, favorite and modelTier, or on nested fields such as incidentDetails/investigationStatus. With --title-contains too, a thread must match both. --needs-attention lists what's waiting on you across the agent instead, such as agent commands that need approval. It returns those items, not threads, and ignores the other options. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+--filter takes an OData filter on fields such as source, title, id, incidentId, incidentStatus, threadOrigin, agentMode, favorite and modelTier, or on nested fields such as incidentDetails/investigationStatus. With --title-contains too, a thread must match both. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
 **Syntax**
 
-`az sre thread list [--agent-name <value>] [--resource-group <value>] [--filter <value>] [--orderby <value>] [--skip <integer>] [--top <integer>] [--agent-url <value>] [--title-contains <value>] [--needs-attention {false,true}]`
+`az sre thread list [--agent-name <value>] [--resource-group <value>] [--filter <value>] [--orderby <value>] [--skip <integer>] [--top <integer>] [--agent-url <value>] [--title-contains <value>]`
 
 | Option / aliases | Type | Required | Default | Allowed values | Description |
 | --- | --- | --- | --- | --- | --- |
@@ -2104,7 +2105,6 @@ List threads, most recently active first.
 | `--top` | Integer | No | 25 |  | Maximum number of threads to list. If there are more, a warning gives the --skip value that lists the next ones. |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
 | `--title-contains` | String | No |  |  | Only threads whose title contains this text, ignoring case. A value that starts with a single quote, or is exactly null or ??, is read as shorthand syntax; to pass it as written, wrap it in single quotes and write each single quote in it as '/. |
-| `--needs-attention` | Boolean | No |  | `false`, `true` | List what's waiting on you across the agent instead of threads, such as agent commands that need approval. Ignores the other options. |
 
 **Examples**
 
@@ -2117,11 +2117,6 @@ List threads, most recently active first.
 
   ```bash
   az sre thread list -g myrg --agent-name myagent --filter "source eq 'Incident'" --title-contains checkout
-  ```
-- List what's waiting on you, such as agent commands to approve
-
-  ```bash
-  az sre thread list -g myrg --agent-name myagent --needs-attention
   ```
 
 ### `az sre thread list-messages`
@@ -2154,6 +2149,30 @@ A reply the agent is still writing is left out until it's complete. Needs a runn
 
   ```bash
   az sre thread list-messages -g myrg --agent-name myagent --thread-id <thread-id> --query "[-1].text" -o tsv
+  ```
+
+### `az sre thread list-needs-attention`
+
+List what's waiting on you across the agent.
+
+Lists items such as agent commands that need approval and questions the agent asked, each with the ID of its thread. pendingOn says what an item waits for. The items aren't threads. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+
+**Syntax**
+
+`az sre thread list-needs-attention [--agent-name <value>] [--resource-group <value>] [--agent-url <value>]`
+
+| Option / aliases | Type | Required | Default | Allowed values | Description |
+| --- | --- | --- | --- | --- | --- |
+| `--agent-name` | String | No |  |  | Name of the SRE Agent. |
+| `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+
+**Examples**
+
+- List what's waiting on you, such as agent commands to approve
+
+  ```bash
+  az sre thread list-needs-attention -g myrg --agent-name myagent
   ```
 
 ### `az sre thread send`

@@ -139,7 +139,7 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    that calls the agent's API is exposed without this subclass. To run
    another route, such as one that only another command calls, subclass its
    generated command the same way and run it with `_call`, as
-   `thread list --needs-attention` runs `_ThreadListNeedsAttention`. If that
+   `thread create --subagent` runs `_ThreadShowSubagent`. If that
    generated command is registered, set `AZ_NAME = None` on the subclass, as
    `_ThreadState` does, so `commands.py` doesn't register it in the
    command's place.
