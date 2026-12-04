@@ -136,10 +136,13 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    errors, and it runs the generated operations through `_AgentApiOperation`:
    the client that takes `--agent-url`, no redirects, and `agent_api.py`'s
    rules for sending a request again. A test fails if a generated command
-   that calls the agent's API is exposed without this subclass. An operation
-   of another generated command that the subclass runs must be a class
-   attribute of the subclass, as `ThreadList.ThreadsListNeedsAttention` is,
-   so that it gets the same.
+   that calls the agent's API is exposed without this subclass. To run
+   another route, such as one that only another command calls, subclass its
+   generated command the same way and run it with `_call`, as
+   `thread list --needs-attention` runs `_ThreadListNeedsAttention`. If that
+   generated command is registered, set `AZ_NAME = None` on the subclass, as
+   `_ThreadState` does, so `commands.py` doesn't register it in the
+   command's place.
    Without `@register_command`, the subclass keeps the
    generated name, help, examples and preview flag, and `commands.py`
    registers it. Set `ROLES` to `READ_ROLES`, `WRITE_ROLES` or a new tuple in

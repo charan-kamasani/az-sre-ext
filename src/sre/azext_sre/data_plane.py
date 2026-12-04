@@ -30,10 +30,11 @@ import time
 from urllib.parse import urlparse
 
 from azure.cli.core.aaz import (
-    AAZBoolArg, AAZHttpOperation, AAZIntArg, AAZIntArgFormat, AAZStrArg, register_client, register_command)
+    AAZBoolArg, AAZHttpOperation, AAZIntArg, AAZIntArgFormat, AAZStrArg, has_value, register_client,
+    register_command)
 from azure.cli.core.aaz.exceptions import AAZUnknownFieldError
 from azure.cli.core.azclierror import (
-    AzCLIError, AzureInternalError, CLIError, InvalidArgumentValueError, ResourceNotFoundError, UserFault)
+    AzCLIError, AzureInternalError, CLIError, InvalidArgumentValueError, ResourceNotFoundError)
 from azure.cli.core.util import user_confirmation
 from azure.core.exceptions import HttpResponseError
 from knack.log import get_logger
@@ -87,7 +88,8 @@ def _optional_arg(args, name):
 
 @register_client(AGENT_API_CLIENT)
 class _AgentApiClient(AAZMicrosoftAppDataPlaneClient):
-    """The generated data-plane client, except that --agent-url gives the agent's endpoint.
+    """The generated data-plane client, except that --agent-url gives the agent's endpoint, and an agent without one
+    yet gets a clear error.
 
     The generated client always reads the endpoint from the agent's ARM resource, and AAZ has no public way for a
     command to give a client its endpoint, so this subclass is registered under its own name and _AgentApiOperation
@@ -99,7 +101,14 @@ class _AgentApiClient(AAZMicrosoftAppDataPlaneClient):
         agent_url = _optional_arg(ctx.args, "agent_url")
         if agent_url:
             return _validate_agent_url(agent_url)
-        return super()._build_base_url(ctx, **kwargs)
+        # What the generated method does, except that an agent whose ARM resource has no agentEndpoint yet, as while
+        # it's provisioning, gets a clear error rather than AAZ's plain 'ResourceNotFoundError'.
+        cls._fetch_endpoint(ctx, **kwargs)
+        endpoint = ctx.selectors.endpoint.get()
+        endpoint = endpoint.to_serialized_data() if has_value(endpoint) else None
+        if not endpoint:
+            raise _missing_agent_endpoint_error(_arg_value(ctx.args.agent_name))
+        return endpoint
 
 
 def _reject_web_page(response):
@@ -175,7 +184,7 @@ class _AgentDataPlaneCommand:
         # Build this class's arguments instead of reusing the generated command's cached ones.
         cls._args_schema = None
         cls._arguments_schema = None
-        # Run the generated operations, including those a subclass names as class attributes, through _AgentApiOperation.
+        # Run the generated operations through _AgentApiOperation.
         for name in dir(cls):
             operation = getattr(cls, name)
             if (isinstance(operation, type) and issubclass(operation, AAZHttpOperation)
@@ -216,13 +225,7 @@ class _AgentDataPlaneCommand:
         """Find the agent's endpoint, from --agent-url or the agent's ARM resource, and refuse one that isn't https
         *.azuresre.ai before any request sends a token to it. The operations reuse the client this builds, and
         follow-up commands reuse the endpoint (see _call)."""
-        try:
-            client = self.ctx.get_http_client(AGENT_API_CLIENT)
-        except UserFault as ex:
-            # The generated client raises a plain UserFault when the agent's ARM resource has no agentEndpoint.
-            if type(ex) is not UserFault:  # pylint: disable=unidiomatic-typecheck
-                raise
-            raise _missing_agent_endpoint_error(_arg_value(self.ctx.args.agent_name)) from None
+        client = self.ctx.get_http_client(AGENT_API_CLIENT)
         try:
             endpoint = client.format_url("")
         except (KeyError, IndexError, ValueError):
@@ -311,14 +314,19 @@ class _MessagePages:
                 return messages if top is None else messages[:top]
 
 
+class _ThreadListNeedsAttention(_AgentDataPlaneCommand, _GeneratedThreadListNeedsAttention):
+    """Not registered: returns the items waiting on the user across the agent, such as agent commands that need
+    approval, to a command that runs it with _call, as 'thread list --needs-attention' does."""
+
+
 class ThreadList(_AgentDataPlaneCommand, _GeneratedThreadList):
 
-    # 'thread list --needs-attention' runs this operation of another generated command instead.
-    ThreadsListNeedsAttention = _GeneratedThreadListNeedsAttention.ThreadsListNeedsAttention
     # The --filter value as given, before --title-contains joins it.
     _given_filter = None
     # The --top value as given, when the request asks for one more thread to find out whether there are more.
     _given_top = None
+    # What --needs-attention lists instead of threads.
+    _needs_attention = None
 
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
@@ -352,6 +360,8 @@ class ThreadList(_AgentDataPlaneCommand, _GeneratedThreadList):
             self.ctx.args.top = min(top + 1, MAX_PAGING_VALUE)
 
     def _output(self, *args, **kwargs):
+        if _arg_value(self.ctx.args.needs_attention):
+            return self._needs_attention
         threads = super()._output(*args, **kwargs)
         if self._given_top is None or not isinstance(threads, list) or len(threads) <= self._given_top:
             return threads
@@ -365,14 +375,14 @@ class ThreadList(_AgentDataPlaneCommand, _GeneratedThreadList):
             super()._execute_operations()
             return
         self.pre_operations()
-        self.ThreadsListNeedsAttention(ctx=self.ctx)()
+        self._needs_attention = self._call(_ThreadListNeedsAttention)
         self.post_operations()
 
     def _page_message(self):
         # The clause --title-contains adds can't be what the agent couldn't run, and neither can the default order.
         order = _arg_value(self.ctx.args.orderby)
         order = None if order == DEFAULT_THREAD_ORDER else order
-        if _arg_value(self.ctx.args.needs_attention) or not (self._given_filter or order):
+        if not (self._given_filter or order):
             return super()._page_message()
         if not order:
             return ("The agent couldn't run the filter (500). It answers this way to a syntax error or a field it "

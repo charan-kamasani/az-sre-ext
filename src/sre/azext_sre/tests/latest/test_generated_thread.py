@@ -319,11 +319,15 @@ class ThreadCommandTests(unittest.TestCase):
                 self.assertEqual(self.requests, [])
 
     def test_agent_without_an_endpoint_yet_is_explained(self):
-        self.arm = (200, {"location": "eastus2", "properties": {"provisioningState": "Creating"}})
-        code, _, errors = self._run("show", "-t", THREAD)
-        self.assertEqual(code, 1)
-        self.assertIn("Agent 'myagent' has no 'agentEndpoint' yet", errors)
-        self.assertEqual(self._calls(), [])
+        # The endpoint is missing while the agent is provisioning; a null or empty one is read the same way.
+        for properties in ({"provisioningState": "Creating"}, {"agentEndpoint": None}, {"agentEndpoint": ""}):
+            with self.subTest(properties=properties):
+                self.requests.clear()
+                self.arm = (200, {"location": "eastus2", "properties": properties})
+                code, _, errors = self._run("show", "-t", THREAD)
+                self.assertEqual(code, 1)
+                self.assertIn("Agent 'myagent' has no 'agentEndpoint' yet", errors)
+                self.assertEqual(self._calls(), [])
 
     def test_arm_lookup_errors_keep_azure_clis_message(self):
         self.arm = (404, {"error": {"code": "ResourceNotFound", "message": "Agent myagent was not found."}})
