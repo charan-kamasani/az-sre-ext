@@ -137,9 +137,10 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    `_AgentDataPlaneCommand`. That adds `--agent-url`, the https
    `*.azuresre.ai` check on the endpoint before a token is sent, and readable
    errors, and it runs the generated operations through `_AgentApiOperation`:
-   the client that takes `--agent-url`, no redirects, and `agent_api.py`'s
-   rules for sending a request again. A test fails if a generated command
-   that calls the agent's API is exposed without this subclass. To run
+   the client that takes `--agent-url` and checks the endpoint, no redirects,
+   and `agent_api.py`'s rules for sending a request again. A test fails if a
+   generated command that calls the agent's API is exposed without this
+   subclass. To run
    another route, such as one that only another command calls, subclass its
    generated command the same way and run it with `_call`, as
    `thread create --subagent` runs `_ThreadShowSubagent`. If that

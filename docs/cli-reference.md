@@ -1708,7 +1708,7 @@ List response plans.
 | --- | --- | --- | --- | --- | --- |
 | `-n`, `--name`, `--agent-name` | String | No |  |  | Name of the SRE Agent. |
 | `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
-| `--agent-url` | String | No |  |  | Agent endpoint URL (`https://<agent>.<hash>.<region>.azuresre.ai`) for a shared agent that is not in your subscription. Read-only commands only. |
+| `--agent-url` | String | No |  |  | Agent endpoint URL (`https://<agent>.<hash>.<region>.azuresre.ai`) for a shared agent that is not in your subscription. --resource-group is ignored with it, so a default group can stay configured. Read-only commands only. |
 
 **Examples**
 
@@ -1730,7 +1730,7 @@ Show a response plan and its instructions.
 | --- | --- | --- | --- | --- | --- |
 | `--agent-name` | String | No |  |  | Name of the SRE Agent. |
 | `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
-| `--agent-url` | String | No |  |  | Agent endpoint URL (`https://<agent>.<hash>.<region>.azuresre.ai`) for a shared agent that is not in your subscription. Read-only commands only. |
+| `--agent-url` | String | No |  |  | Agent endpoint URL (`https://<agent>.<hash>.<region>.azuresre.ai`) for a shared agent that is not in your subscription. --resource-group is ignored with it, so a default group can stay configured. Read-only commands only. |
 | `--name`, `-n`, `--extension-name` | String | Yes |  |  | Name of the response plan. |
 
 **Examples**

@@ -769,9 +769,10 @@ The generator only accepts error responses shaped like `{"error": {"code", "mess
 other shapes can't be declared. It also has no hook for options that change which route is called.
 The generated client always reads the endpoint from ARM, and AAZ has no public way for a command to
 give a client its endpoint, so `--agent-url` is the one part that needs a subclass of the generated
-client, registered under its own name. Every data-plane command extends `_AgentDataPlaneCommand`,
-which points the generated operations at that client and gives them their per-call options, and
-checks the endpoint in `pre_operations`, before any request sends a token. `agent_api.py` holds the
+client, registered under its own name. That client checks the endpoint, from `--agent-url` or from
+ARM, when it's built, before any request sends a token. Every data-plane command extends
+`_AgentDataPlaneCommand`, which points the generated operations at that client, gives them their
+per-call options, and builds the client in `pre_operations`. `agent_api.py` holds the
 rules for sending a request again, the error parsing and the 403 role messages, which custom.py's
 other calls to the agent's API share. Generated string options read their value as AAZ shorthand
 syntax, so the help of those that take free text points to [text-values.md](text-values.md).

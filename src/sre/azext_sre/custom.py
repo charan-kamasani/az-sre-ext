@@ -232,7 +232,8 @@ def _is_azuresre_https_url(url):
 
     urlparse and requests/urllib3 disagree on backslashes and userinfo, so
     'https://evil\\@x.azuresre.ai' passes a urlparse host check but is sent
-    to 'evil'. Reject anything either parser could read differently.
+    to 'evil'. Reject anything either parser could read differently, and a
+    host with anything but letters, digits, hyphens and dots.
     """
     if not isinstance(url, str) or "\\" in url or any(ord(c) < 33 for c in url):
         return False
@@ -242,8 +243,21 @@ def _is_azuresre_https_url(url):
         parsed.scheme == "https"
         and "@" not in parsed.netloc
         and parsed.netloc.lower().split(":")[0] == hostname
-        and hostname.endswith(".azuresre.ai")
+        and re.fullmatch(r"[a-z0-9.-]+\.azuresre\.ai", hostname) is not None
     )
+
+
+def _agent_origin(url):
+    """The https origin of an agent endpoint on *.azuresre.ai, such as https://x.y.eastus2.azuresre.ai, or None for
+    any other URL. Only scheme, host and port are kept, since a data-plane token is sent to it."""
+    if not _is_azuresre_https_url(url):
+        return None
+    parsed = urlparse(url)
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    return f"https://{parsed.hostname}" + (f":{port}" if port is not None else "")
 
 
 def _validate_agent_url(agent_url):
@@ -251,34 +265,44 @@ def _validate_agent_url(agent_url):
 
     Uses the same strict check as http-trigger invoke (_is_azuresre_https_url),
     which rejects backslashes, userinfo and control characters that urlparse and
-    requests/urllib3 could read as different hosts. Only scheme, host and port
-    are kept in the returned origin.
+    requests/urllib3 could read as different hosts.
     """
-    error = InvalidArgumentValueError(
-        "--agent-url must be an https agent endpoint on *.azuresre.ai, "
-        "for example https://<agent>.<hash>.eastus2.azuresre.ai"
-    )
-    if not _is_azuresre_https_url(agent_url):
-        raise error
-    parsed = urlparse(agent_url)
-    try:
-        port = parsed.port
-    except ValueError:
-        raise error from None
-    return f"https://{parsed.hostname}" + (f":{port}" if port is not None else "")
+    origin = _agent_origin(agent_url)
+    if origin is None:
+        raise InvalidArgumentValueError(
+            "--agent-url must be an https agent endpoint on *.azuresre.ai, "
+            "for example https://<agent>.<hash>.eastus2.azuresre.ai"
+        )
+    return origin
+
+
+_AGENT_TARGET_OPTIONS = (
+    "Provide --resource-group and --agent-name, or --agent-url for an agent outside your subscription.")
+
+
+def _check_agent_target(agent_name, resource_group, agent_url):
+    """Require --resource-group with --agent-name, or --agent-url, before anything is sent, and return the https
+    origin of --agent-url, or None without it.
+
+    With --agent-url, --resource-group is ignored, since a configured default group fills it. Every problem raises
+    the same error type.
+    """
+    if agent_url and agent_name:
+        raise InvalidArgumentValueError(f"--agent-url can't be combined with --agent-name. {_AGENT_TARGET_OPTIONS}")
+    if agent_url:
+        return _validate_agent_url(agent_url)
+    if not (agent_name and resource_group):
+        raise InvalidArgumentValueError(_AGENT_TARGET_OPTIONS)
+    return None
 
 
 def _read_target(args):
-    """Return (agent_name, resource_group, agent_url) and require one addressing mode."""
+    """Return (agent_name, resource_group, agent_url) and require one addressing mode (see _check_agent_target)."""
     agent_name = _arg_value(args.agent_name)
     resource_group = _arg_value(args.resource_group)
-    agent_url = _arg_value(args.agent_url)
+    agent_url = _check_agent_target(agent_name, resource_group, _arg_value(args.agent_url))
     if agent_url:
-        if agent_name or resource_group:
-            raise CLIError("--agent-url cannot be combined with --agent-name/--resource-group.")
-        return None, None, _validate_agent_url(agent_url)
-    if not (agent_name and resource_group):
-        raise CLIError("Provide --agent-name and --resource-group, or --agent-url for a shared agent.")
+        return None, None, agent_url
     return agent_name, resource_group, None
 
 
@@ -291,7 +315,8 @@ def _add_read_target_args(schema, short_name=True):
     schema.agent_url = AAZStrArg(
         options=["--agent-url"],
         help="Agent endpoint URL (`https://<agent>.<hash>.<region>.azuresre.ai`) for a shared "
-             "agent that is not in your subscription. Read-only commands only.",
+             "agent that is not in your subscription. --resource-group is ignored with it, so a default group can "
+             "stay configured. Read-only commands only.",
     )
 
 

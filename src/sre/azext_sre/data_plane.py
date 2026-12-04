@@ -48,7 +48,9 @@ from .aaz.latest.sre.thread import ListNeedsAttention as _GeneratedThreadListNee
 from .aaz.latest.sre.thread import Send as _GeneratedThreadSend
 from .aaz.latest.sre.thread import Show as _GeneratedThreadShow
 from .aaz.latest.sre.thread import ShowSubagent as _GeneratedThreadShowSubagent
-from .custom import _arg_value, _is_azuresre_https_url, _missing_agent_endpoint_error, _validate_agent_url
+from .custom import (
+    _agent_origin, _arg_value, _check_agent_target, _is_azuresre_https_url, _missing_agent_endpoint_error,
+    _validate_agent_url)
 from .data_plane_text import DEFAULT_THREAD_ORDER, TEXT_VALUES_NOTE, THREAD_FILTER_FIELDS
 from .roles import READ_ROLE_HELP, READ_ROLES, WRITE_ROLES
 
@@ -82,27 +84,35 @@ def _optional_arg(args, name):
 
 @register_client(AGENT_API_CLIENT)
 class _AgentApiClient(AAZMicrosoftAppDataPlaneClient):
-    """The generated data-plane client, except that --agent-url gives the agent's endpoint, and an agent without one
-    yet gets a clear error.
+    """The generated data-plane client, except that --agent-url gives the agent's endpoint, and that the endpoint is
+    checked before any request sends a token to it, whoever builds the client.
 
     The generated client always reads the endpoint from the agent's ARM resource, and AAZ has no public way for a
     command to give a client its endpoint, so this subclass is registered under its own name and _AgentApiOperation
-    points the generated operations at it. It's the one part that needs a hook from AAZ; the endpoint check and the
-    other rules are in _AgentDataPlaneCommand.pre_operations and _AgentApiOperation."""
+    points the generated operations at it. It's the one part that needs a hook from AAZ; the other rules are in
+    _AgentApiOperation."""
 
     @classmethod
     def _build_base_url(cls, ctx, **kwargs):
+        """The agent's endpoint as an https *.azuresre.ai origin, which ctx.sre_agent_endpoint keeps for _call."""
         agent_url = _optional_arg(ctx.args, "agent_url")
-        if agent_url:
-            return _validate_agent_url(agent_url)
-        # What the generated method does, except that an agent whose ARM resource has no agentEndpoint yet, as while
-        # it's provisioning, gets a clear error rather than AAZ's plain 'ResourceNotFoundError'.
+        ctx.sre_agent_endpoint = _validate_agent_url(agent_url) if agent_url else cls._arm_endpoint(ctx, **kwargs)
+        return ctx.sre_agent_endpoint
+
+    @classmethod
+    def _arm_endpoint(cls, ctx, **kwargs):
+        """What the generated _build_base_url returns, except that an agent whose ARM resource has no agentEndpoint
+        yet, as while it's provisioning, gets a clear error rather than AAZ's plain 'ResourceNotFoundError', and that
+        an endpoint other than https *.azuresre.ai is refused."""
         cls._fetch_endpoint(ctx, **kwargs)
         endpoint = ctx.selectors.endpoint.get()
         endpoint = endpoint.to_serialized_data() if has_value(endpoint) else None
         if not endpoint:
             raise _missing_agent_endpoint_error(_arg_value(ctx.args.agent_name))
-        return endpoint
+        origin = _agent_origin(endpoint)
+        if origin is None:
+            raise CLIError(f"Refusing to call agent endpoint {endpoint!r}: it is not an https endpoint on *.azuresre.ai.")
+        return origin
 
 
 def _reject_web_page(response):
@@ -136,28 +146,8 @@ class _AgentApiOperation:
         return agent_api.send(lambda: call(*args, **options), self.method)
 
 
-_TARGET_OPTIONS = "Provide --resource-group and --agent-name, or --agent-url for an agent outside your subscription."
-
-
-def _check_target(args):
-    """Require --resource-group with --agent-name, or --agent-url, before anything is sent.
-
-    With --agent-url, --resource-group is ignored, since a configured default group fills it. Every problem raises
-    the same error type.
-    """
-    agent_url = _optional_arg(args, "agent_url")
-    if agent_url and _arg_value(args.agent_name):
-        raise InvalidArgumentValueError(f"--agent-url can't be combined with --agent-name. {_TARGET_OPTIONS}")
-    if agent_url:
-        _validate_agent_url(agent_url)
-    elif not (_arg_value(args.agent_name) and _arg_value(args.resource_group)):
-        raise InvalidArgumentValueError(_TARGET_OPTIONS)
-
-
 def _is_agent_response(response):
-    request = getattr(response, "request", None)
-    hostname = urlparse(getattr(request, "url", "") or "").hostname or ""
-    return hostname.endswith(".azuresre.ai")
+    return _is_azuresre_https_url(getattr(getattr(response, "request", None), "url", None))
 
 
 class _AgentDataPlaneCommand:
@@ -211,22 +201,12 @@ class _AgentDataPlaneCommand:
             raise self._agent_api_error(response) from ex
 
     def pre_operations(self):
-        _check_target(self.ctx.args)
-        self._check_endpoint()
+        args = self.ctx.args
+        _check_agent_target(_arg_value(args.agent_name), _arg_value(args.resource_group), _arg_value(args.agent_url))
+        # Building the client finds the agent's endpoint and checks it (see _AgentApiClient) before any request is
+        # sent. The operations reuse the client, and follow-up commands reuse the endpoint (see _call).
+        self.ctx.get_http_client(AGENT_API_CLIENT)
         super().pre_operations()
-
-    def _check_endpoint(self):
-        """Find the agent's endpoint, from --agent-url or the agent's ARM resource, and refuse one that isn't https
-        *.azuresre.ai before any request sends a token to it. The operations reuse the client this builds, and
-        follow-up commands reuse the endpoint (see _call)."""
-        client = self.ctx.get_http_client(AGENT_API_CLIENT)
-        try:
-            endpoint = client.format_url("")
-        except (KeyError, IndexError, ValueError):
-            endpoint = None  # The endpoint has braces in it, so it can't be an agent's.
-        if not _is_azuresre_https_url(endpoint):
-            raise CLIError(f"Refusing to call agent endpoint {endpoint!r}: it is not an https endpoint on *.azuresre.ai.")
-        self.ctx.sre_agent_endpoint = endpoint
 
     def _agent_url_given(self):
         """Whether the user named the agent with --agent-url, and so may have no access to its ARM resource."""

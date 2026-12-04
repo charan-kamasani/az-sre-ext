@@ -335,8 +335,10 @@ class ThreadCommandTests(unittest.TestCase):
         self.assertEqual(self._calls(), [])
 
     def test_untrusted_agent_endpoint_gets_no_token(self):
+        # An endpoint with braces would also break the client, whose base URL is a format template.
         for endpoint in ("https://attacker.example", "http://myagent.hash.eastus2.azuresre.ai",
-                         "https://attacker.example\\@myagent.hash.eastus2.azuresre.ai"):
+                         "https://attacker.example\\@myagent.hash.eastus2.azuresre.ai",
+                         "https://{agent}.hash.eastus2.azuresre.ai"):
             with self.subTest(endpoint=endpoint):
                 self.requests.clear()
                 self.endpoint = endpoint
