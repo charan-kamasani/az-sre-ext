@@ -51,6 +51,32 @@ hard part, creating a useful agent is.
 
 ## Implementation progress
 
+- Third PR review (2026-12-04): the review's 15 suggestions.
+  `--needs-attention` is gone from `thread list`, since it listed items
+  that aren't threads and ignored the other options: the generated
+  `thread list-needs-attention` is registered as its own preview command.
+  `thread list`'s `top` has no default in `main.tsp`; the generator gives
+  `--top` its 25, as it gives `--orderby` its order. Text and values that
+  the generator and `data_plane.py` share have one copy each, in
+  `azext_sre/data_plane_text.py` and `roles.py`, which the generator loads
+  by path. [docs/text-values.md](docs/text-values.md) explains once which
+  free-text values Azure CLI reads as shorthand syntax, and how to pass
+  them as written; the data-plane options' help points there, and the ARM
+  commands' free-text options get the same pointer later. The client of
+  the agent's API checks the endpoint itself, from `--agent-url` or from
+  ARM, so it's safe however it's built, and the host check refuses a host
+  with anything but letters, digits, hyphens and dots. `response-plan
+  show` and `list` share the thread commands' `--agent-url` check, so a
+  configured default group no longer breaks them. One helper changes an
+  error's message in place, keeping its type, response and Azure CLI's
+  advice. `thread wait`'s defaults live only in its options, since `_call`
+  now gives a command the defaults the command line would. `thread send
+  --yes` shows as a flag in the reference. The compile script reads the
+  supported Node.js versions from `package.json`, and deletes a Swagger
+  file the TypeSpec no longer emits. Checked offline only, against a fake
+  agent API. `thread list-needs-attention` sends the request
+  `thread list --needs-attention` sent in the live runs, but hasn't run
+  live as its own command.
 - Second PR review (2026-12-03): six suggestions from the review's second
   round. A test builds the command table the extension's loader gives az
   and fails if a command whose operations call the agent's API isn't an
