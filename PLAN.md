@@ -52,6 +52,22 @@ hard part, creating a useful agent is.
 
 ## Implementation progress
 
+- Third PR review, in phase 1's commands (2026-12-04): the incident and
+  approval commands follow the review's changes to the thread commands.
+  The plan still counts 28 commands, 13 of them in phase 1, and with
+  these six the extension has 97.
+  `approval list` extends the registered `thread list-needs-attention`, so
+  it reads what's waiting on you as that command does. Their help ends
+  with the role sentences from `roles.py`, which gains the Administrator
+  one, and `--title-contains` points to
+  [docs/text-values.md](docs/text-values.md). The approval wait has one
+  copy, in `data_plane_text.py`, which the generator reads for `approve`'s
+  help, instead of a copy a comment kept in step. When checking on a
+  command fails after a decision, the error keeps its type, response and
+  Azure CLI's advice, as the reply wait's does. `_call` now gives the
+  options left out their defaults, which changes nothing for the commands
+  these run. Checked offline only, against a fake agent API; no new live
+  run.
 - Second PR review, in phase 1's commands (2026-12-03): `approval approve`
   and `reject` read the agent command's status through the generated status
   command, unregistered, run with `_call`, as `thread create` runs the
