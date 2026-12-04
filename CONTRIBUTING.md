@@ -135,9 +135,11 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    `*.azuresre.ai` check on the endpoint before a token is sent, and readable
    errors, and it runs the generated operations through `_AgentApiOperation`:
    the client that takes `--agent-url`, no redirects, and `agent_api.py`'s
-   rules for sending a request again. An operation of another generated
-   command that the subclass runs must be a class attribute of the subclass,
-   as `ThreadList.ThreadsListNeedsAttention` is, so that it gets the same.
+   rules for sending a request again. A test fails if a generated command
+   that calls the agent's API is exposed without this subclass. An operation
+   of another generated command that the subclass runs must be a class
+   attribute of the subclass, as `ThreadList.ThreadsListNeedsAttention` is,
+   so that it gets the same.
    Without `@register_command`, the subclass keeps the
    generated name, help, examples and preview flag, and `commands.py`
    registers it. Set `ROLES` to `READ_ROLES`, `WRITE_ROLES` or a new tuple in

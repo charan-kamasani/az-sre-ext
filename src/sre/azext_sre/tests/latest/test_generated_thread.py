@@ -15,12 +15,13 @@ from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlparse
 
 from azure.cli.core import get_default_cli
+from azure.cli.core.aaz import AAZHttpOperation
 from azure.cli.core.extension import DevExtension
 from azure.core.credentials import AccessToken
 from knack.prompting import NoTTYException
 from requests import Response
 
-from azext_sre import agent_api, data_plane
+from azext_sre import COMMAND_LOADER_CLS, agent_api, data_plane
 
 
 SUBSCRIPTION = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
@@ -82,6 +83,13 @@ def _live_message(number, role, text, **fields):
             "id": f"00000000-0000-0000-0000-00000000000{number}", "isComplete": True, "isDailyReport": False,
             "isImageContent": False, "posted": {"teams": False}, "text": text,
             "timeStamp": f"2026-12-02T20:46:0{number}.0000000Z", **fields}
+
+
+def _sends_to_agent_api(command_cls):
+    """Whether one of a command's operations is sent with the agent API's client, as generated or as wrapped."""
+    return any(isinstance(value, type) and issubclass(value, AAZHttpOperation)
+               and value.CLIENT_TYPE in (data_plane.DATA_PLANE_CLIENT, data_plane.AGENT_API_CLIENT)
+               for value in (getattr(command_cls, name) for name in dir(command_cls)))
 
 
 class _Credential:
@@ -335,6 +343,16 @@ class ThreadCommandTests(unittest.TestCase):
                 self.assertNotEqual(code, 0)
                 self.assertIn("not an https endpoint on *.azuresre.ai", errors)
                 self.assertEqual(len(self.requests), 1, "only the ARM lookup may be sent")
+
+    def test_every_exposed_command_on_the_agents_api_gets_the_agent_checks(self):
+        # The endpoint check above, the refused redirects and agent_api's rules come from _AgentDataPlaneCommand.
+        # commands.py exposes a generated command that has no subclass in data_plane.py too, so a new route would
+        # reach users without them. This reads the command table az builds.
+        with_checks = data_plane._AgentDataPlaneCommand  # pylint: disable=protected-access
+        table = COMMAND_LOADER_CLS(cli_ctx=get_default_cli()).load_command_table(None)
+        on_agent_api = sorted(name for name, command in table.items() if _sends_to_agent_api(type(command)))
+        self.assertIn("sre thread show", on_agent_api)  # The scan finds the agent's commands.
+        self.assertEqual([name for name in on_agent_api if not isinstance(table[name], with_checks)], [])
 
     def test_redirects_are_not_followed(self):
         # azure-core keeps the token from a redirect to another host, but some versions send it again on a retry.
