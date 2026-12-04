@@ -206,10 +206,13 @@ hard part, creating a useful agent is.
   defaults retry both, so a bad filter took seconds longer and a failed
   create could be sent twice), readable errors for the API's five error
   shapes, its HTML 500 page and 403s, `--title-contains`,
-  `--needs-attention`, message paging, the subagent check, `thread wait`,
-  which `create` and `send` run unless `--no-wait`, and free-text options
-  (`--message`, `--filter`, `--title-contains`) that take their value as
-  typed rather than as AAZ shorthand syntax. `thread wait` checks every
+  `--needs-attention` (now `thread list-needs-attention`), message paging,
+  the subagent check, `thread wait`, which `create` and `send` run unless
+  `--no-wait`, and, until the review changes of 2026-12-03, free-text
+  options (`--message`, `--filter`, `--title-contains`) that took their
+  value as typed rather than as AAZ shorthand syntax. Since then they read
+  it as shorthand, like other Azure CLI options; see
+  [docs/text-values.md](docs/text-values.md). `thread wait` checks every
   second, and counts a run as over only once the agent has started on the
   last message or answered it, so it never returns the state from before
   the message. `thread send` asks before it cancels approvals the agent is
@@ -218,7 +221,8 @@ hard part, creating a useful agent is.
   option passed against a disposable agent in swedencentral, including
   review-mode approvals, a stopped agent, and 403s as Reader and with no
   role; the agent and its resource group were then deleted. A second
-  disposable agent confirmed the later fixes: free text sent as typed, a bad
+  disposable agent confirmed the later fixes: free text sent as typed (since
+  replaced, as above), a bad
   filter failing in about 4 seconds instead of 9, the reply still being
   written left out of `list-messages`, `--subagent` reaching only the first
   message, and the hint that says how to answer when the agent asks a

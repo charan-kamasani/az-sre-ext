@@ -2044,7 +2044,7 @@ These commands call the agent's own API, so the agent must be running and you ne
 | `list` | `az sre thread list [--agent-name <value>] [--resource-group <value>] [--filter <value>] [--orderby <value>] [--skip <integer>] [--top <integer>] [--agent-url <value>] [--title-contains <value>]` |
 | `list-messages` | `az sre thread list-messages [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--skip <integer>] [--top <integer>] [--agent-url <value>]` |
 | `list-needs-attention` | `az sre thread list-needs-attention [--agent-name <value>] [--resource-group <value>] [--agent-url <value>]` |
-| `send` | `az sre thread send [--agent-name <value>] [--resource-group <value>] --thread-id <value> --message <value> [--agent-url <value>] [--no-wait] [--yes {false,true}]` |
+| `send` | `az sre thread send [--agent-name <value>] [--resource-group <value>] --thread-id <value> --message <value> [--agent-url <value>] [--no-wait] [--yes]` |
 | `show` | `az sre thread show [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--agent-url <value>]` |
 | `wait` | `az sre thread wait [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--agent-url <value>] [--timeout <integer>] [--interval <integer>]` |
 
@@ -2052,7 +2052,7 @@ These commands call the agent's own API, so the agent must be running and you ne
 
 Start a thread and wait for the agent's reply.
 
-Prints the thread's ID, the agent's state and its reply. With --no-wait it prints the new thread as soon as it exists; run 'az sre thread wait' to wait for the reply later. --subagent sends only the first message to that subagent; later messages go to the main agent. The CLI checks that the subagent exists first, because the service would ignore an unknown name. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
+Prints the thread's ID, the agent's state and its reply. With --no-wait it prints the new thread as soon as it exists; run 'az sre thread wait' to wait for the reply later. --subagent sends only the first message to that subagent; later messages go to the main agent. If the agent has no subagent by that name, the command fails before it sends the message. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
 **Syntax**
 
@@ -2183,7 +2183,7 @@ The agent takes one message at a time. While it's still working on the thread, r
 
 **Syntax**
 
-`az sre thread send [--agent-name <value>] [--resource-group <value>] --thread-id <value> --message <value> [--agent-url <value>] [--no-wait] [--yes {false,true}]`
+`az sre thread send [--agent-name <value>] [--resource-group <value>] --thread-id <value> --message <value> [--agent-url <value>] [--no-wait] [--yes]`
 
 | Option / aliases | Type | Required | Default | Allowed values | Description |
 | --- | --- | --- | --- | --- | --- |
@@ -2193,7 +2193,7 @@ The agent takes one message at a time. While it's still working on the thread, r
 | `--message` | String | Yes |  |  | The message to send. To pass a value that starts with ' or is exactly null or ??, see https://github.com/charan-kamasani/az-sre-ext/blob/master/docs/text-values.md. |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
 | `--no-wait` | Flag | No |  |  | Return as soon as the service accepts the message, without waiting for the agent's reply. |
-| `--yes`, `-y` | Boolean | No |  | `false`, `true` | Send without asking first when the agent is waiting for an approval, which the message cancels. |
+| `--yes`, `-y` | Flag | No |  |  | Send without asking first when the agent is waiting for an approval, which the message cancels. |
 
 **Examples**
 
