@@ -354,13 +354,14 @@ class ThreadList(_AgentDataPlaneCommand, _GeneratedThreadList):
             self.ctx.args.filter = f"({self._given_filter}) and {clause}" if self._given_filter else clause
         self._given_top = None
         top = _arg_value(self.ctx.args.top)
-        if top and not _arg_value(self.ctx.args.needs_attention):
+        if top:
             # The API returns no nextLink or total, so one thread more than --top says whether there are more.
             self._given_top = top
             self.ctx.args.top = min(top + 1, MAX_PAGING_VALUE)
 
     def _output(self, *args, **kwargs):
         if _arg_value(self.ctx.args.needs_attention):
+            # What's waiting on you isn't paged: it's listed whole, without the warning about more threads.
             return self._needs_attention
         threads = super()._output(*args, **kwargs)
         if self._given_top is None or not isinstance(threads, list) or len(threads) <= self._given_top:
