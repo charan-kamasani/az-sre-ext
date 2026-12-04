@@ -175,7 +175,9 @@ DATA_PLANE_ARGS = {
         "group": "",
         "help": {"short": f"The message to send. {_SHORTHAND_NOTE}"},
     },
+    # The service's own default page size isn't known, so the CLI sends 25.
     (("sre", "thread", "list"), "$Query.top"): {
+        "default": {"value": 25},
         "help": {
             "short": "Maximum number of threads to list. If there are more, a warning gives the --skip value that "
                      "lists the next ones.",

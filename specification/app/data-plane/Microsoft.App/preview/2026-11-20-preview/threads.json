@@ -72,7 +72,6 @@
             "required": false,
             "type": "integer",
             "format": "int32",
-            "default": 25,
             "minimum": 0,
             "maximum": 2147483647
           },

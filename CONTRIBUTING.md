@@ -80,9 +80,9 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
      parameters get `@minValue` and `@maxValue`, so bad values are refused
      before anything is sent.
    - Query parameters the service treats as optional stay optional, as they
-     are in the API. A default the CLI should send goes in the generator's
-     `DATA_PLANE_ARGS`, as `--orderby`'s newest-first order on `thread list`
-     does.
+     are in the API, without a default. A default the CLI should send goes in
+     the generator's `DATA_PLANE_ARGS`, as `thread list`'s newest-first
+     `--orderby` and its `--top` of 25 do.
    - Required body fields that can't be empty get `@minLength(1)`.
    - Service models spread `Record<unknown>`, so fields the service adds are
      kept.

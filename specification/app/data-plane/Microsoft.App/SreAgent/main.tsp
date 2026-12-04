@@ -162,7 +162,7 @@ interface Threads {
     @query orderby?: string,
 
     /** Maximum number of threads to return. */
-    @query @pageSize @minValue(0) @maxValue(2147483647) top?: int32 = 25,
+    @query @pageSize @minValue(0) @maxValue(2147483647) top?: int32,
 
     /** Number of threads to skip, for paging. */
     @query @offset @minValue(0) @maxValue(2147483647) skip?: int32,

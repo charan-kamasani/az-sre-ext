@@ -58,9 +58,10 @@ Deliberate choices:
 - The API's lists have no next link, so the emitter wouldn't mark them as
   pageable. Each list operation sets `x-ms-pageable` itself, with
   `nextLinkName: null`, so the commands print a plain array.
-- Thread list: `orderby` is optional. The service returns threads oldest
-  first by default, so `az sre thread list` sends `modifiedTimestamp desc`
-  unless you pass `--orderby`.
+- Thread list: `orderby` and `top` are optional, with no default, as in
+  the service. The service returns threads oldest first by default. So the
+  generator gives `az sre thread list` its defaults: `--orderby` is
+  `modifiedTimestamp desc`, and `--top` is 25.
 - Message list: no `orderby` is declared. The service returns messages oldest
   first, which is the order the CLI wants.
 - Threads, messages, attention items and subagents spread `Record<unknown>`,
