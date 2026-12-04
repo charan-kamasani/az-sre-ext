@@ -149,22 +149,36 @@ DATA_PLANE_FLATTEN_ARGS = {
         },
     },
 }
+
+
+def _load_extension_module(name):
+    """One of the extension's modules that import nothing, loaded by path because importing the azext_sre package
+    needs Azure CLI: roles.py, so the help names the roles data_plane.py names in a 403, and data_plane_text.py, which
+    holds the help text and values data_plane.py uses too."""
+    path = Path(__file__).resolve().parents[1] / "src" / EXTENSION_NAME / f"azext_{EXTENSION_NAME}" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"azext_{EXTENSION_NAME}_{name}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_ROLES = _load_extension_module("roles")
+_TEXT = _load_extension_module("data_plane_text")
+_WRITE_ROLES = _ROLES.role_names(_ROLES.WRITE_ROLES)
+_READ_ROLE_HELP = _ROLES.READ_ROLE_HELP
+_WRITE_ROLE_HELP = _ROLES.WRITE_ROLE_HELP
 # Argument options and help, keyed by command and argument variable. An empty
 # group puts the argument with the others instead of under its body object's
 # name. Help given here replaces the description in main.tsp, so give it only
 # where the command needs other words.
 _THREAD_ID_ARG = {"options": ["t", "thread-id"]}
-# AAZ reads a string option's value as shorthand syntax. data_plane.py's SHORTHAND_NOTE says the same for
-# --title-contains, which isn't generated.
-_SHORTHAND_NOTE = ("A value that starts with a single quote, or is exactly null or ??, is read as shorthand syntax; to "
-                   "pass it as written, wrap it in single quotes and write each single quote in it as '/.")
 DATA_PLANE_ARGS = {
     (("sre", "thread", "show"), "$Path.threadId"): _THREAD_ID_ARG,
     (("sre", "thread", "list-messages"), "$Path.threadId"): _THREAD_ID_ARG,
     (("sre", "thread", "send"), "$Path.threadId"): _THREAD_ID_ARG,
     (("sre", "thread", "create"), "$body.startMessage.text"): {
         "group": "",
-        "help": {"short": f"The first message. {_SHORTHAND_NOTE}"},
+        "help": {"short": f"The first message. {_TEXT.TEXT_VALUES_NOTE}"},
     },
     (("sre", "thread", "create"), "$body.startMessage.agent"): {
         "group": "",
@@ -173,7 +187,7 @@ DATA_PLANE_ARGS = {
     (("sre", "thread", "send"), "$body.text"): {
         "options": ["message"],
         "group": "",
-        "help": {"short": f"The message to send. {_SHORTHAND_NOTE}"},
+        "help": {"short": f"The message to send. {_TEXT.TEXT_VALUES_NOTE}"},
     },
     # The service's own default page size isn't known, so the CLI sends 25.
     (("sre", "thread", "list"), "$Query.top"): {
@@ -186,35 +200,18 @@ DATA_PLANE_ARGS = {
     (("sre", "thread", "list"), "$Query.filter"): {
         "help": {
             "short": "OData filter for anything the other options don't cover, such as \"source eq 'Incident'\". "
-                     + _SHORTHAND_NOTE,
+                     + _TEXT.TEXT_VALUES_NOTE,
         },
     },
-    # Without orderby the service lists the oldest threads first. data_plane.py's DEFAULT_THREAD_ORDER must match.
+    # Without orderby the service lists the oldest threads first.
     (("sre", "thread", "list"), "$Query.orderby"): {
-        "default": {"value": "modifiedTimestamp desc"},
+        "default": {"value": _TEXT.DEFAULT_THREAD_ORDER},
         "help": {"short": "OData sort order, such as \"createdTimestamp desc\" or \"title\"."},
     },
     (("sre", "thread", "list-messages"), "$Query.top"): {
         "help": {"short": "Maximum number of messages to list. Without it, every message is listed."},
     },
 }
-
-
-def _load_roles():
-    """The extension's roles module, loaded by path because importing the azext_sre package needs Azure CLI. It names
-    the roles in the commands' help, and data_plane.py names the same ones in a 403."""
-    path = Path(__file__).resolve().parents[1] / "src" / EXTENSION_NAME / f"azext_{EXTENSION_NAME}" / "roles.py"
-    spec = importlib.util.spec_from_file_location(f"azext_{EXTENSION_NAME}_roles", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-_ROLES = _load_roles()
-_READ_ROLES = _ROLES.role_names(_ROLES.READ_ROLES)
-_WRITE_ROLES = _ROLES.role_names(_ROLES.WRITE_ROLES)
-_READ_ROLE_HELP = f"Needs a running agent and any SRE Agent role on it: {_READ_ROLES}."
-_WRITE_ROLE_HELP = f"Needs a running agent and the SRE Agent {_WRITE_ROLES} role on it."
 DATA_PLANE_GROUP_HELP = {
     ("sre", "thread"): {
         "short": "Chat with an SRE Agent in conversation threads.",
@@ -231,9 +228,8 @@ DATA_PLANE_COMMAND_HELP = {
     ("sre", "thread", "list"): {
         "short": "List threads, most recently active first.",
         "lines": [
-            "--filter takes an OData filter on fields such as source, title, id, incidentId, incidentStatus, "
-            "threadOrigin, agentMode, favorite and modelTier, or on nested fields such as "
-            "incidentDetails/investigationStatus. With --title-contains too, a thread must match both.",
+            f"--filter takes an OData filter on fields such as {_TEXT.THREAD_FILTER_FIELDS}, or on nested fields "
+            "such as incidentDetails/investigationStatus. With --title-contains too, a thread must match both.",
             _READ_ROLE_HELP,
         ],
     },

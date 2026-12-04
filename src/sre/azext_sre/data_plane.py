@@ -49,7 +49,8 @@ from .aaz.latest.sre.thread import Send as _GeneratedThreadSend
 from .aaz.latest.sre.thread import Show as _GeneratedThreadShow
 from .aaz.latest.sre.thread import ShowSubagent as _GeneratedThreadShowSubagent
 from .custom import _arg_value, _is_azuresre_https_url, _missing_agent_endpoint_error, _validate_agent_url
-from .roles import READ_ROLES, WRITE_ROLES, role_names
+from .data_plane_text import DEFAULT_THREAD_ORDER, TEXT_VALUES_NOTE, THREAD_FILTER_FIELDS
+from .roles import READ_ROLE_HELP, READ_ROLES, WRITE_ROLES
 
 logger = get_logger(__name__)
 
@@ -65,15 +66,8 @@ NOT_STARTED_SECONDS = 60
 MESSAGES_PAGE_SIZE = 100
 # The largest --top and --skip, since the API description declares them as 32-bit integers.
 MAX_PAGING_VALUE = 2147483647
-THREAD_FILTER_FIELDS = (
-    "source, title, id, incidentId, incidentStatus, threadOrigin, agentMode, favorite and modelTier")
-# 'thread list --orderby': the default, which scripts/generate_sre_extension.py sets, and the fields seen to work.
-DEFAULT_THREAD_ORDER = "modifiedTimestamp desc"
+# 'thread list --orderby': the fields seen to work.
 THREAD_ORDER_FIELDS = "modifiedTimestamp, createdTimestamp and title"
-# AAZ reads a string option's value as shorthand syntax. scripts/generate_sre_extension.py gives the generated options
-# that take free text the same note.
-SHORTHAND_NOTE = ("A value that starts with a single quote, or is exactly null or ??, is read as shorthand syntax; to "
-                  "pass it as written, wrap it in single quotes and write each single quote in it as '/.")
 # Message fields that hold an agent command waiting for approval.
 _EXECUTION_FIELDS = ("azCliExecution", "kubectlExecution", "psqlExecution")
 
@@ -332,7 +326,7 @@ class ThreadList(_AgentDataPlaneCommand, _GeneratedThreadList):
         schema = super()._build_arguments_schema(*args, **kwargs)
         schema.title_contains = AAZStrArg(
             options=["--title-contains"],
-            help="Only threads whose title contains this text, ignoring case. " + SHORTHAND_NOTE,
+            help="Only threads whose title contains this text, ignoring case. " + TEXT_VALUES_NOTE,
         )
         return schema
 
@@ -457,7 +451,7 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
     __doc__ = f"""Wait until the agent stops working on a thread.
 
     Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the command says so. The command fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message after 60 seconds.
-    Needs a running agent and any SRE Agent role on it: {role_names(READ_ROLES)}.
+    {READ_ROLE_HELP}
 
     :example: Wait up to 10 minutes for the agent's reply
         az sre thread wait -g myrg --agent-name myagent --thread-id <thread-id> --timeout 600

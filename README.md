@@ -219,6 +219,7 @@ and `thread wait` is written by hand. See the
 | [Connector types](docs/connector-types.md) | Values for `--data-connector-type` and their portal names |
 | [CLI shape design](docs/shape-design.md) | Why the command surface is flat top-level nouns instead of everything nested under `agent`, why each runbook-extension type gets its own noun instead of one generic `extension --type`, and why the agent's data plane is part of `az sre` |
 | [Data-plane commands](docs/data-plane-commands.md) | The planned commands that use a running agent's own API: options, REST calls, roles and phases |
+| [Passing text as written](docs/text-values.md) | The few values Azure CLI reads as shorthand syntax in a free-text option, such as text that starts with a quote, and how to pass them as written |
 | [Operations](docs/operations.md) | Agent lifecycle, RBAC, connectors, and confirmed/unconfirmed runbook extension payload shapes |
 | [Networking](docs/networking.md) | VNet injection, sandbox egress, and safe sequencing for `network update` |
 | [Testing](docs/testing.md) | Coverage layers and the live-verification workflow (rebuild/reinstall, throwaway agents, round-trip shape confirmation) |

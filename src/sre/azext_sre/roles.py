@@ -24,3 +24,8 @@ def role_names(roles, prefix=""):
     """The roles' names as "A, B or C", each after prefix, such as "SRE Agent "."""
     names = [prefix + ROLES[role] for role in roles]
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} or {names[-1]}"
+
+
+# The end of a data-plane command's help: what it needs to run.
+READ_ROLE_HELP = f"Needs a running agent and any SRE Agent role on it: {role_names(READ_ROLES)}."
+WRITE_ROLE_HELP = f"Needs a running agent and the SRE Agent {role_names(WRITE_ROLES)} role on it."

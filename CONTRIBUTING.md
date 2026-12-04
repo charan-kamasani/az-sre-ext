@@ -110,15 +110,18 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    [`scripts/generate_sre_extension.py`](scripts/generate_sre_extension.py):
    map the route and method to its name in `DATA_PLANE_COMMANDS`, then add its
    help to `DATA_PLANE_COMMAND_HELP`, ending with `_READ_ROLE_HELP` or
-   `_WRITE_ROLE_HELP`, which name the roles in `READ_ROLES` or `WRITE_ROLES`
-   in `src/sre/azext_sre/roles.py`. Add its examples to `DATA_PLANE_EXAMPLES`, option
+   `_WRITE_ROLE_HELP`, which `src/sre/azext_sre/roles.py` builds from the
+   roles in `READ_ROLES` or `WRITE_ROLES`. Add its examples to `DATA_PLANE_EXAMPLES`, option
    names and groups to `DATA_PLANE_ARGS`, and body objects to flatten to
    `DATA_PLANE_FLATTEN_ARGS`. An option's help comes from its description in
    `main.tsp`; help in `DATA_PLANE_ARGS` replaces it, so add it there only
    where the command needs other words. An option that takes free text, such
-   as a message or a filter, ends its help with `_SHORTHAND_NOTE`: AAZ reads a
-   value that starts with `'`, or is exactly `null` or `??`, as shorthand
-   syntax, and the note says how to pass one as written.
+   as a message or a filter, ends its help with `TEXT_VALUES_NOTE`, which
+   points to [docs/text-values.md](docs/text-values.md): AAZ reads a value
+   that starts with `'`, or is exactly `null` or `??`, as shorthand syntax.
+   Text or values that `data_plane.py` uses too, such as that note or a
+   default, go in `src/sre/azext_sre/data_plane_text.py`. Like `roles.py`, it
+   imports nothing, so the generator loads it by path.
    az shows only an option's short help, so anything longer about an option
    goes in the command's help.
    A new group also needs `DATA_PLANE_GROUP_HELP` and

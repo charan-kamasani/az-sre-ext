@@ -397,8 +397,8 @@ class ThreadCommandTests(unittest.TestCase):
         self.assertIn(f"The agent doesn't support 'GET {THREADS}/{THREAD}' (it returned a web page", errors)
 
     def test_shorthand_values_pass_as_written_the_documented_way(self):
-        # AAZ reads a value that starts with a single quote, or is exactly null or ??, as shorthand syntax. The help
-        # says to wrap such a value in single quotes and write each single quote in it as '/.
+        # AAZ reads a value that starts with a single quote, or is exactly null or ??, as shorthand syntax.
+        # docs/text-values.md says to wrap such a value in single quotes and write each single quote in it as '/.
         texts = {"''/kubectl get pods'/ returns nothing'": "'kubectl get pods' returns nothing",
                  "''/yes'/'": "'yes'", "'null'": "null", "'??'": "??", "Why don't pods start?": "Why don't pods start?"}
         self._route("POST", THREADS, (201, {"id": THREAD}))

@@ -30,6 +30,8 @@ src/sre/
                        # retries, error parsing and messages
     roles.py            # the SRE Agent roles; imports nothing, so the
                        # generator reads it too
+    data_plane_text.py  # help text and values the generator and
+                       # data_plane.py share; imports nothing either
     aaz/latest/sre/...  # generated recipes, DO NOT hand-edit
     tests/latest/
       test_sre.py       # generated scaffold test (left as-is)

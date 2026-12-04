@@ -68,7 +68,7 @@ class List(AAZCommand):
         _args_schema = cls._args_schema
         _args_schema.filter = AAZStrArg(
             options=["--filter"],
-            help="OData filter for anything the other options don't cover, such as \"source eq 'Incident'\". A value that starts with a single quote, or is exactly null or ??, is read as shorthand syntax; to pass it as written, wrap it in single quotes and write each single quote in it as '/.",
+            help="OData filter for anything the other options don't cover, such as \"source eq 'Incident'\". To pass a value that starts with ' or is exactly null or ??, see https://github.com/charan-kamasani/az-sre-ext/blob/master/docs/text-values.md.",
         )
         _args_schema.orderby = AAZStrArg(
             options=["--orderby"],

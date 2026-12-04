@@ -145,9 +145,8 @@ Redirects aren't followed. The extension's other calls to the agent's API, such 
 
 Like any Azure CLI string option, an option that takes free text, such as `--message`, `--filter`
 or `--title-contains`, reads a value that starts with a single quote, or is exactly `null` or `??`,
-as shorthand syntax. To pass such a value as written, wrap it in single quotes and write each single
-quote in it as `'/`: `--message "''/yes'/, go ahead'"` sends `'yes', go ahead`, and
-`--message "'null'"` sends `null`. The options' help says so.
+as shorthand syntax. [text-values.md](text-values.md) says how to pass such a value as written, and
+the options' help points there.
 
 ## thread
 
@@ -775,5 +774,4 @@ which points the generated operations at that client and gives them their per-ca
 checks the endpoint in `pre_operations`, before any request sends a token. `agent_api.py` holds the
 rules for sending a request again, the error parsing and the 403 role messages, which custom.py's
 other calls to the agent's API share. Generated string options read their value as AAZ shorthand
-syntax, so the help of those that take free text says how to pass a value that starts with `'`, or
-is exactly `null` or `??`, as written.
+syntax, so the help of those that take free text points to [text-values.md](text-values.md).
