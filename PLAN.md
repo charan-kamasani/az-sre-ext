@@ -52,6 +52,14 @@ hard part, creating a useful agent is.
 
 ## Implementation progress
 
+- Second PR review, in phase 1's commands (2026-12-03): `approval approve`
+  and `reject` read the agent command's status through the generated status
+  command, unregistered, run with `_call`, as `thread create` runs the
+  subagent lookup, instead of borrowing its request class. A 404 on the
+  decision or on that status check still names the agent command and its
+  thread. The guard test from the review fails if one of the incident or
+  approval commands loses `_AgentDataPlaneCommand`. Checked offline only,
+  against a fake agent API; no new live run.
 - Phase 1 live recheck (2026-12-03): after the rebase onto the PR #98
   review changes, a disposable agent ran only what had changed since the
   phase 1 live check, at 3069e4f. For a command waiting for authorization,

@@ -10,7 +10,7 @@ from knack.prompting import NoTTYException
 from azext_sre import data_plane
 
 from . import test_generated_thread
-from .test_generated_thread import CALLER, MESSAGES, THREAD, THREADS, AgentApiTestCase, _message
+from .test_generated_thread import CALLER, MESSAGES, NOT_FOUND, THREAD, THREADS, AgentApiTestCase, _message
 
 OTHER_THREAD = "22222222-3333-4444-5555-666666666666"
 QUIET_THREAD = "44444444-5555-6666-7777-888888888888"
@@ -303,6 +303,22 @@ class ApprovalCommandTests(AgentApiTestCase):
                       "SRE Agent Author or SRE Agent Administrator. Someone who can assign roles on the agent can grant "
                       "one, for example with 'az sre access grant -g <group> --agent-name <agent> --assignee <you> "
                       "--role reader'.", errors)
+
+    def test_a_404_names_the_agent_command(self):
+        self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
+        reject = ("reject", "-t", THREAD, "--approval-id", COMMAND)
+        named = f"Agent command '{COMMAND}' wasn't found in thread '{THREAD}'."
+        self._route("POST", _command_route("action"), (404, NOT_FOUND, "application/problem+json"))
+        code, _, errors = self._run(*reject, group="approval")
+        self.assertEqual(code, 3)
+        self.assertIn(named, errors)
+
+        # The status check after the decision names it too.
+        self._route("POST", _command_route("action"), (200, {"status": "Cancelled"}))
+        self._route("GET", _command_route("status"), (404, NOT_FOUND, "application/problem+json"))
+        code, _, errors = self._run(*reject, group="approval")
+        self.assertEqual(code, 3)
+        self.assertIn(f"but checking on the command failed: {named}", errors)
 
     def test_a_decision_names_your_object_id(self):
         self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
