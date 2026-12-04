@@ -34,7 +34,7 @@ from azure.cli.core.aaz import (
     register_command)
 from azure.cli.core.aaz.exceptions import AAZUnknownFieldError
 from azure.cli.core.azclierror import (
-    AzCLIError, AzureInternalError, CLIError, InvalidArgumentValueError, ResourceNotFoundError)
+    AzureInternalError, CLIError, InvalidArgumentValueError, ResourceNotFoundError)
 from azure.cli.core.util import user_confirmation
 from azure.core.exceptions import HttpResponseError
 from knack.log import get_logger
@@ -219,20 +219,17 @@ class _AgentDataPlaneCommand:
         return without_resource if self._agent_url_given() else with_resource
 
     def _agent_api_error(self, response):
-        status, message, page = agent_api.read_error(response)
-        return self._explain(status, message) or self._general_error(status, message, page)
+        return self._general_error(*agent_api.read_error(response))
 
     def _general_error(self, status, message, page):
+        """The error for a response from the agent's API. A command overrides it for a status it explains better,
+        and calls super() for the others."""
         if status == 404 and message is not None:
             return self._not_found(message)
         if status == 500 and page:
             return AzureInternalError(self._page_message())
         error_type, text = agent_api.general_error(status, message, page, self.ROLES, self._agent_url_given())
         return error_type(text)
-
-    def _explain(self, status, message):  # pylint: disable=unused-argument
-        """A command-specific error for this response, or None for the general one."""
-        return None
 
     def _not_found(self, message):
         thread_id = _optional_arg(self.ctx.args, "thread_id")
@@ -246,11 +243,15 @@ class _AgentDataPlaneCommand:
 
     def _call(self, command_cls, **command_args):
         """Run another data-plane command against the endpoint this one already resolved, without a second ARM
-        lookup."""
+        lookup. Options left out get their defaults, as on the command line, where the parser gives them."""
         command = command_cls(cli_ctx=self.cli_ctx)
         command._given_agent_url = self._agent_url_given()
+        command.load_arguments()
+        defaults = {name: argument.type.settings["default"] for name, argument in command.arguments.items()
+                    if "default" in argument.type.settings}
         return command(command_args={
-            "agent_url": self.ctx.sre_agent_endpoint, "subscription": self.ctx.subscription_id, **command_args})
+            **defaults, "agent_url": self.ctx.sre_agent_endpoint, "subscription": self.ctx.subscription_id,
+            **command_args})
 
 
 class _MessagePages:
@@ -486,8 +487,8 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
 
     def _wait(self):
         thread_id = _arg_value(self.ctx.args.thread_id)
-        timeout = _arg_value(self.ctx.args.timeout) or WAIT_TIMEOUT_SECONDS
-        interval = _arg_value(self.ctx.args.interval) or WAIT_INTERVAL_SECONDS
+        timeout = _arg_value(self.ctx.args.timeout)
+        interval = _arg_value(self.ctx.args.interval)
         start = time.monotonic()
         started = False
         self._from = 0
@@ -569,8 +570,7 @@ class _WaitsForReply:
         keep_waiting = (f"Run 'az sre thread wait --thread-id {thread_id}' with the same agent options to wait for "
                         "the reply.")
         try:
-            self._reply = self._call(ThreadWait, thread_id=thread_id, timeout=WAIT_TIMEOUT_SECONDS,
-                                     interval=WAIT_INTERVAL_SECONDS)
+            self._reply = self._call(ThreadWait, thread_id=thread_id)
         except KeyboardInterrupt:
             logger.warning("%s. %s", done, keep_waiting)
             raise
@@ -579,7 +579,8 @@ class _WaitsForReply:
             message = f"{done}, but waiting for the agent's reply failed: {reason}"
             if "az sre thread wait" not in reason:
                 message += f" {keep_waiting}"
-            raise (type(ex) if isinstance(ex, AzCLIError) else CLIError)(message) from ex
+            agent_api.replace_message(ex, message)
+            raise
 
     def _output(self, *args, **kwargs):
         return self._reply if self._reply is not None else super()._output(*args, **kwargs)
@@ -656,6 +657,8 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
     def _confirm(self, thread_id):
         """Ask first when the thread waits for an approval: the service cancels the pending approvals and the
         commands waiting on them, and runs the new message instead."""
+        # Only an approval needs the question. The message is sent even when the thread reads Processing, since the
+        # agent can finish before the message arrives; if it hasn't, the service answers 422 (see _general_error).
         thread = self._call(_ThreadState, thread_id=thread_id)
         if thread["state"] == "PendingApproval":
             commands = "; ".join(thread["pendingCommands"])
@@ -670,11 +673,11 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
         thread_id = _arg_value(self.ctx.args.thread_id)
         self._wait_for_reply(thread_id, f"Sent the message to thread '{thread_id}'")
 
-    def _explain(self, status, message):
+    def _general_error(self, status, message, page):
         if status == 422:
             thread_id = _arg_value(self.ctx.args.thread_id)
             return CLIError(
                 f"The agent is still working on thread '{thread_id}', so it can't take another message yet. Run "
                 f"'az sre thread wait --thread-id {thread_id}' with the same agent options, then send the message "
                 "again.")
-        return None
+        return super()._general_error(status, message, page)

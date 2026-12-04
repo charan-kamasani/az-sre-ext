@@ -10,8 +10,9 @@ import json
 import time
 
 from azure.cli.core.azclierror import (
-    AzureInternalError, AzureResponseError, BadRequestError, CLIError, ForbiddenError, ResourceNotFoundError,
-    UnauthorizedError)
+    AzCLIError, AzureInternalError, AzureResponseError, BadRequestError, CLIError, ForbiddenError,
+    ResourceNotFoundError, UnauthorizedError)
+from azure.core.exceptions import AzureError
 from knack.log import get_logger
 
 from .roles import role_names
@@ -33,6 +34,18 @@ IDEMPOTENT_METHODS = ("GET", "PUT", "DELETE")
 
 class DataPlaneRouteUnavailableError(CLIError):
     """The agent endpoint does not serve the requested API route."""
+
+
+def replace_message(error, message):
+    """Change error's message in place and return it, keeping its type and everything else on it, such as the
+    .response that callers check and the recommendations Azure CLI prints. Azure CLI shows an AzCLIError's error_msg,
+    an azure-core error's message, and str() of any other error, which comes from its args."""
+    error.args = (message,)
+    if isinstance(error, AzCLIError):
+        error.error_msg = message
+    elif isinstance(error, AzureError):
+        error.message = message
+    return error
 
 
 def retry_delay(method, response, retries):

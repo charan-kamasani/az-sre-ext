@@ -352,8 +352,9 @@ def _data_plane_request(cli_ctx, agent_name, resource_group, method, path, body=
         if isinstance(status_code, int):
             status, message, page = agent_api.read_error(error_response)
             # Change the message in place rather than raise a new error: callers check this error's type and its
-            # .response, such as the status code, and Azure CLI shows str(ex), which comes from args.
-            ex.args = (agent_api.general_error(status, message, page, agent_url_given=bool(agent_url))[1],)
+            # .response, such as the status code.
+            agent_api.replace_message(
+                ex, agent_api.general_error(status, message, page, agent_url_given=bool(agent_url))[1])
         raise
     if response is None:  # A DELETE whose retry found the item gone.
         return {}

@@ -20,6 +20,7 @@ from azure.cli.core.extension import DevExtension
 from azure.core.credentials import AccessToken
 from knack.prompting import NoTTYException
 from requests import Response
+from requests.exceptions import SSLError
 
 from azext_sre import COMMAND_LOADER_CLS, agent_api, data_plane
 
@@ -146,10 +147,11 @@ class ThreadCommandTests(unittest.TestCase):
     def _route(self, method, path, *responses):
         self.routes[(method, path)] = list(responses)
 
-    def _use_a_fake_clock(self):
-        """Make the commands' waits move a clock that their time.monotonic reads, instead of waiting."""
+    def _use_a_fake_clock(self, step=None):
+        """Make the commands' waits move a clock that their time.monotonic reads, instead of waiting: by the seconds
+        each wait asks for, or by step."""
         clock = [0.0]
-        self.sleep.side_effect = lambda seconds: clock.__setitem__(0, clock[0] + seconds)
+        self.sleep.side_effect = lambda seconds: clock.__setitem__(0, clock[0] + (step or seconds))
         data_plane.time.monotonic = lambda: clock[0]
 
     def _send(self, request, **kwargs):
@@ -191,12 +193,14 @@ class ThreadCommandTests(unittest.TestCase):
         return response
 
     def _run(self, *arguments, target=TARGET):
-        output, errors = io.StringIO(), io.StringIO()
+        output, errors, printed = io.StringIO(), io.StringIO(), io.StringIO()
         capture = logging.StreamHandler(errors)
         capture.setLevel(logging.WARNING)
-        with redirect_stdout(output), redirect_stderr(io.StringIO()), \
+        with redirect_stdout(output), redirect_stderr(printed), \
                 patch.object(logging.getLogger("cli"), "handlers", [capture]):
             code = get_default_cli().invoke(["sre", "thread", *arguments, *target], out_file=output)
+        # What the command printed to stderr apart from its log, such as the advice Azure CLI gives with an error.
+        self.stderr = printed.getvalue()
         return code, output.getvalue(), errors.getvalue()
 
     def _invoke(self, *arguments, **kwargs):
@@ -547,6 +551,28 @@ class ThreadCommandTests(unittest.TestCase):
         code, _, errors = self._run("create", "--message", "Why?")
         self.assertEqual(code, 1)
         self.assertIn(f"Started thread '{THREAD}'. Run 'az sre thread wait --thread-id {THREAD}'", errors)
+
+    def test_a_failed_wait_keeps_azure_clis_advice_for_the_error(self):
+        # The error that says the thread was started keeps its type, so Azure CLI still explains it: here, a proxy
+        # that intercepts TLS.
+        self._route("POST", THREADS, (201, {"id": THREAD}))
+        self._route("GET", MESSAGES, SSLError("certificate verify failed"))
+        code, _, errors = self._run("create", "--message", "Why?")
+        self.assertEqual(code, 1)
+        self.assertIn(f"Started thread '{THREAD}', but waiting for the agent's reply failed: certificate verify failed",
+                      errors)
+        self.assertIn("Certificate verification failed. This typically happens when using Azure CLI behind a proxy",
+                      self.stderr)
+
+    def test_create_waits_as_long_as_thread_wait_does_by_default(self):
+        # 'thread create' runs 'thread wait' with its defaults: a check every second, for up to an hour.
+        self._route("POST", THREADS, (201, {"id": THREAD}))
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "Processing"}))
+        self._use_a_fake_clock(step=1200)
+        code, _, errors = self._run("create", "--message", "Why?")
+        self.assertEqual(code, 1)
+        self.assertIn(f"The agent was still working on thread '{THREAD}' after 3600 seconds.", errors)
+        self.assertEqual([call.args for call in self.sleep.call_args_list], [(1,)] * 3)
 
     def test_create_no_wait_returns_the_new_thread(self):
         self._route("POST", THREADS, (201, {"id": THREAD, "title": "Why"}))

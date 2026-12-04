@@ -152,8 +152,10 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    registers it. Set `ROLES` to `READ_ROLES`, `WRITE_ROLES` or a new tuple in
    `roles.py` of the roles that passed in a live check, and add
    only what the generator can't express: extra options in
-   `_build_arguments_schema`, command-specific errors in `_explain`, and
-   follow-up calls with `_call`, which reuses the endpoint already found.
+   `_build_arguments_schema`, command-specific errors in an override of
+   `_general_error` that calls `super()` for the rest, and
+   follow-up calls with `_call`, which reuses the endpoint already found, and
+   gives the options left out their defaults, as the command line does.
 5. **Test.** Add offline tests next to
    [`test_generated_thread.py`](src/sre/azext_sre/tests/latest/test_generated_thread.py),
    which runs the real CLI against a fake agent API at
