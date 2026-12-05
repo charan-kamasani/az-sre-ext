@@ -53,6 +53,20 @@ hard part, creating a useful agent is.
 
 ## Implementation progress
 
+- Third PR review, in phase 2's commands (2026-12-04): the phase 2
+  commands follow the review's changes to the thread commands. With these
+  ten the extension has 107 commands, and README's command table lists
+  them. The help of `thread rename --title`, `knowledge search --text`
+  and `incident create --title` and `--description` points to
+  [docs/text-values.md](docs/text-values.md), and the help of
+  `thread send --subagent` says what happens with an unknown name, as
+  `thread create`'s does. The role sentences of the `knowledge`,
+  `automation scheduled-task` and `connector` commands are built in
+  `roles.py` beside the others, instead of in the generator, and
+  `thread cancel`'s 60 seconds have one copy, in `data_plane_text.py`,
+  which the generator reads for its help. `_call` now gives the options
+  left out their defaults, which changes nothing for the commands these
+  run. Checked offline only, against a fake agent API; no new live run.
 - Third PR review, in phase 1's commands (2026-12-04): the incident and
   approval commands follow the review's changes to the thread commands.
   The plan still counts 28 commands, 13 of them in phase 1, and with
