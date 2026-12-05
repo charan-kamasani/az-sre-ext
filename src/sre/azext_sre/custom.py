@@ -109,6 +109,8 @@ from .aaz.latest.sre.identity import Show as _GeneratedIdentityShow
 from .aaz.latest.sre.identity import Wait as _GeneratedIdentityWait
 from . import agent_api
 from .agent_api import DataPlaneRouteUnavailableError
+from .data_plane_text import (
+    AUTOMATION_GROUP_HELP, CONNECTOR_GROUP_HELP, KNOWLEDGE_GROUP_HELP, SCHEDULED_TASK_GROUP_HELP)
 from .roles import ROLES as _AGENT_ROLES
 
 logger = get_logger(__name__)
@@ -1912,7 +1914,7 @@ def _normalize_data_connector_type(value):
 
 @register_command_group("sre connector")
 class _ConnectorGroup(AAZCommandGroup):
-    """Connect an SRE Agent to an external data source it can query or act on."""
+    __doc__ = CONNECTOR_GROUP_HELP
 
 
 # The service's connector name rule, from the generated --name format.
@@ -3903,11 +3905,7 @@ def _private_value_file(value):
 
 @register_command_group("sre knowledge")
 class _KnowledgeGroup(AAZCommandGroup):
-    """Add files or web pages the agent can read and reason over, and search the agent's memory.
-
-    Use 'sre knowledge create --type file' or '--type webpage' to add one.
-    Repository knowledge sources use 'sre repo connect' instead.
-    """
+    __doc__ = KNOWLEDGE_GROUP_HELP
 
 
 @register_command("sre knowledge create")
@@ -6703,20 +6701,12 @@ class ToolDelete(_PinnedExtensionDelete):
 # heading is unrelated and currently only holds Agent Canvas) ----
 @register_command_group("sre automation")
 class _AutomationGroup(AAZCommandGroup):
-    """Manage agent automations.
-
-    Covers scheduled tasks and HTTP triggers. Response plans live under
-    'az sre response-plan' instead.
-    """
+    __doc__ = AUTOMATION_GROUP_HELP
 
 
 @register_command_group("sre automation scheduled-task")
 class _AutomationScheduledTaskGroup(AAZCommandGroup):
-    """Manage scheduled tasks that run the agent on a cron timer.
-
-    Runs the agent against a prompt, optionally bounded to a time window or
-    a maximum run count.
-    """
+    __doc__ = SCHEDULED_TASK_GROUP_HELP
 
 
 @register_command("sre automation scheduled-task create")
