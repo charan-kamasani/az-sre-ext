@@ -130,11 +130,13 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    goes in the command's help.
    A new group also needs `DATA_PLANE_GROUP_HELP` and
    `DATA_PLANE_PREVIEW_GROUPS`. A group that `custom.py` also registers, such
-   as `knowledge`, needs `DATA_PLANE_GROUP_HELP` too, saying what `custom.py`
-   says: its group class wins when the extension loads. A route that's only
-   called by another command goes in `DATA_PLANE_UNREGISTERED_COMMANDS`, and a
-   command that should ask before it runs gets the question in
-   `DATA_PLANE_CONFIRMATIONS`.
+   as `knowledge`, needs `DATA_PLANE_GROUP_HELP` too. Its class in `custom.py`
+   wins when the extension loads, so the class and the generated group take
+   their help from one text in `data_plane_text.py`, as `KNOWLEDGE_GROUP_HELP`
+   is: the class as its docstring, and the generator through `_group_help()`.
+   A route that's only called by another command goes in
+   `DATA_PLANE_UNREGISTERED_COMMANDS`, and a command that should ask before it
+   runs gets the question in `DATA_PLANE_CONFIRMATIONS`.
 3. **Generate.** Run the generator as described above. The diff should touch
    only the Swagger, the new command's files, its group's `__init__.py` (and
    `__cmd_group.py` for a new group) and `docs/cli-reference.md`, and a second

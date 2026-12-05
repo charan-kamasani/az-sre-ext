@@ -55,6 +55,30 @@ API_VERSION = "2026-01-01"
 SPEC_MODULE_PATH = Path("specification") / SWAGGER_MODULE
 GENERATED_AAZ_PATH = Path("src") / EXTENSION_NAME / f"azext_{EXTENSION_NAME}" / "aaz"
 
+
+def _load_extension_module(name):
+    """One of the extension's modules that import nothing, loaded by path because importing the azext_sre package
+    needs Azure CLI: roles.py, so the help names the roles data_plane.py names in a 403, and data_plane_text.py, which
+    holds the help text and values data_plane.py or custom.py uses too."""
+    path = Path(__file__).resolve().parents[1] / "src" / EXTENSION_NAME / f"azext_{EXTENSION_NAME}" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"azext_{EXTENSION_NAME}_{name}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_ROLES = _load_extension_module("roles")
+_TEXT = _load_extension_module("data_plane_text")
+
+
+def _group_help(doc):
+    """A group's help from its text in data_plane_text.py, which custom.py's class for the group takes as its
+    docstring: the first line, as Azure CLI reads a docstring, then the others on one line, since aaz-dev adds a stray
+    backslash between the lines of a group's help."""
+    lines = [line.strip() for line in doc.splitlines() if line.strip()]
+    return {"short": lines[0], "lines": [" ".join(lines[1:])]} if len(lines) > 1 else {"short": lines[0]}
+
+
 # Resources in the Swagger tag that are intentionally not exposed. The
 # `listConnectorsWithSecrets` action is superseded by `az sre connector list-secret`.
 EXCLUDED_RESOURCES = (
@@ -86,9 +110,7 @@ WORKSPACE_GROUP_HELP = {
         "short": "Manage the core lifecycle of an SRE Agent resource.",
         "lines": ["Create, show, list, update, delete, start, and stop an agent."],
     },
-    ("sre", "connector"): {
-        "short": "Connect an SRE Agent to an external data source it can query or act on.",
-    },
+    ("sre", "connector"): _group_help(_TEXT.CONNECTOR_GROUP_HELP),
     ("sre", "identity"): {
         "short": "Manage the agent's own managed identity.",
         "lines": [
@@ -186,21 +208,6 @@ DATA_PLANE_FLATTEN_ARGS = {
         },
     },
 }
-
-
-def _load_extension_module(name):
-    """One of the extension's modules that import nothing, loaded by path because importing the azext_sre package
-    needs Azure CLI: roles.py, so the help names the roles data_plane.py names in a 403, and data_plane_text.py, which
-    holds the help text and values data_plane.py uses too."""
-    path = Path(__file__).resolve().parents[1] / "src" / EXTENSION_NAME / f"azext_{EXTENSION_NAME}" / f"{name}.py"
-    spec = importlib.util.spec_from_file_location(f"azext_{EXTENSION_NAME}_{name}", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-_ROLES = _load_extension_module("roles")
-_TEXT = _load_extension_module("data_plane_text")
 _WRITE_ROLES = _ROLES.role_names(_ROLES.WRITE_ROLES)
 _ADMIN_ROLES = _ROLES.role_names(_ROLES.ADMIN_ROLES)
 _READ_ROLE_HELP = _ROLES.READ_ROLE_HELP
@@ -331,26 +338,12 @@ DATA_PLANE_GROUP_HELP = {
             f"{_ADMIN_ROLES}. " + _AGENT_URL_HELP,
         ],
     },
-    # Groups that custom.py also registers, with its own group classes. Those win when the extension loads, so
-    # this help must say what theirs says.
+    # Groups whose class custom.py defines, which replaces the generated group when the extension loads. The class
+    # and the generated group take their help from the same text in data_plane_text.py.
     ("sre", "connector"): WORKSPACE_GROUP_HELP[("sre", "connector")],
-    ("sre", "knowledge"): {
-        "short": "Add files or web pages the agent can read and reason over, and search the agent's memory.",
-        "lines": [
-            "Use 'sre knowledge create --type file' or '--type webpage' to add one. Repository knowledge sources use "
-            "'sre repo connect' instead.",
-        ],
-    },
-    ("sre", "automation"): {
-        "short": "Manage agent automations.",
-        "lines": [
-            "Covers scheduled tasks and HTTP triggers. Response plans live under 'az sre response-plan' instead.",
-        ],
-    },
-    ("sre", "automation", "scheduled-task"): {
-        "short": "Manage scheduled tasks that run the agent on a cron timer.",
-        "lines": ["Runs the agent against a prompt, optionally bounded to a time window or a maximum run count."],
-    },
+    ("sre", "knowledge"): _group_help(_TEXT.KNOWLEDGE_GROUP_HELP),
+    ("sre", "automation"): _group_help(_TEXT.AUTOMATION_GROUP_HELP),
+    ("sre", "automation", "scheduled-task"): _group_help(_TEXT.SCHEDULED_TASK_GROUP_HELP),
 }
 DATA_PLANE_COMMAND_HELP = {
     ("sre", "thread", "list"): {

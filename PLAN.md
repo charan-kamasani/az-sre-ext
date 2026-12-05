@@ -64,9 +64,13 @@ hard part, creating a useful agent is.
   `automation scheduled-task` and `connector` commands are built in
   `roles.py` beside the others, instead of in the generator, and
   `thread cancel`'s 60 seconds have one copy, in `data_plane_text.py`,
-  which the generator reads for its help. `_call` now gives the options
-  left out their defaults, which changes nothing for the commands these
-  run. Checked offline only, against a fake agent API; no new live run.
+  which the generator reads for its help. The help of the `knowledge`,
+  `automation`, `automation scheduled-task` and `connector` groups has
+  one copy there too: their classes in `custom.py` take it, and the
+  generator gives it to the groups it generates. `_call` now gives the
+  options left out their defaults, which changes nothing for the commands
+  these run. Checked offline only, against a fake agent API; no new live
+  run.
 - Third PR review, in phase 1's commands (2026-12-04): the incident and
   approval commands follow the review's changes to the thread commands.
   The plan still counts 28 commands, 13 of them in phase 1, and with
