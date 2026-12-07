@@ -147,7 +147,7 @@ az group delete \
 | `identity` | `assign, show, remove` | Manage the agent's managed identity. |
 | `response-plan` | `create, show, list, delete, enable, disable` | Route matching incidents to a subagent, with optional instructions (portal: Incidents > "Triggers & response plans"). |
 | `instructions` | `create, show, list, delete` | Manage the agent's always-on custom instructions. |
-| `knowledge` | `create, show, list, delete, search, show-status` | Add files or web pages the agent can read and reason over. `search` and `show-status` (preview) search the agent's memory and show whether it's ready, through the agent's own API, and need an SRE Agent role on the agent. |
+| `knowledge` | `create, show, list, delete, search, show-status` | Add files or web pages the agent can read and reason over. `search` and `show-status` (preview) search the agent's memory and show whether it's ready, through the agent's own API, and need an SRE Agent role on the agent. `list` also shows whether each source's file in that memory is indexed, when the agent's API answers. |
 | `managed-resource` | `grant, list, revoke` | Allow the agent's identity to monitor resources outside its resource group. |
 | `network` | `update` | Configure VNet injection and sandbox egress allowlist (Preview). |
 | `plugin` | **marketplace:** `create, show, list, delete`<br>**install:** `create, show, list, delete` | Connect a plugin marketplace and install specific plugins from it. |

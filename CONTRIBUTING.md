@@ -173,11 +173,14 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    `pre_operations`, call `super()`, so the hooks of the classes after it
    still run.
    To run another route, such as one that only another CLI command calls,
-   subclass its generated CLI command the same way and run it with `_call`,
-   as `thread create --subagent` runs `_ThreadShowSubagent`. If that
-   generated CLI command is registered, set `AZ_NAME = None` on the subclass,
-   as `_ThreadState` does, so `commands.py` doesn't register it in the
-   CLI command's place.
+   subclass its generated CLI command the same way and run it with `_call`, as
+   `thread create --subagent` runs `_ThreadShowSubagent`. If that generated
+   CLI command is registered, set `AZ_NAME = None` on the subclass, as
+   `_ThreadState` does, so `commands.py` doesn't register it in the CLI
+   command's place. An ARM command in `custom.py` that adds something from the
+   agent's API, as `knowledge list` adds its knowledge sources' files, calls a
+   function in `data_plane.py` that runs such a command, imported inside the
+   method, since `data_plane.py` imports `custom.py`.
    Without `@register_command`, the subclass keeps the
    generated name, help, examples and preview flag, and `commands.py`
    registers it. A CLI command written by hand on another generated CLI

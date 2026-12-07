@@ -1526,6 +1526,8 @@ Remove a knowledge source.
 
 List an SRE Agent's knowledge sources (files and web pages).
 
+Each knowledge source's file in the agent's memory is added under memoryFiles: its name there, whether it's indexed (isIndexed) and, if it isn't, why (errorReason). A new file can show an errorReason for about a minute, until it's indexed, and a web page's file can stay unindexed. memoryFiles comes from the agent's own API, so it needs a running agent and the SRE Agent Reader, Standard User or Administrator role on it; without them, the knowledge sources are listed without it.
+
 **Syntax**
 
 `az sre knowledge list --name <value> --resource-group <value>`
@@ -1541,6 +1543,12 @@ List an SRE Agent's knowledge sources (files and web pages).
 
   ```bash
   az sre knowledge list -g myrg --agent-name myagent
+  ```
+- List knowledge sources with whether their files are indexed
+
+  ```bash
+  az sre knowledge list -g myrg --agent-name myagent \
+  --query "[].{name: name, indexed: memoryFiles[0].isIndexed}" -o table
   ```
 
 ### `az sre knowledge search`
