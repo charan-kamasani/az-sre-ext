@@ -118,8 +118,12 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    `main.tsp`; help in `DATA_PLANE_ARGS` replaces it, so add it there only
    where the command needs other words. An option that takes free text, such
    as a message or a filter, ends its help with `TEXT_VALUES_NOTE`, which
-   points to [docs/text-values.md](docs/text-values.md): AAZ reads a value
+   links to Azure CLI's guide to shorthand syntax,
+   [aka.ms/cli-shorthand](https://aka.ms/cli-shorthand): AAZ reads a value
    that starts with `'`, or is exactly `null` or `??`, as shorthand syntax.
+   Installed copies of the extension keep their help after this repository
+   changes, so help links only to permanent pages like that one, not to this
+   repository.
    Text or values that `data_plane.py` uses too, such as that note or a
    default, go in `src/sre/azext_sre/data_plane_text.py`. Like `roles.py`, it
    imports nothing, so the generator loads it by path.

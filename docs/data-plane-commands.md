@@ -145,8 +145,9 @@ Redirects aren't followed. The extension's other calls to the agent's API, such 
 
 Like any Azure CLI string option, an option that takes free text, such as `--message`, `--filter`
 or `--title-contains`, reads a value that starts with a single quote, or is exactly `null` or `??`,
-as shorthand syntax. [text-values.md](text-values.md) says how to pass such a value as written, and
-the options' help points there.
+as shorthand syntax. The options' help links to Azure CLI's
+[guide to shorthand syntax](https://aka.ms/cli-shorthand), and [text-values.md](text-values.md)
+says how to pass such a value as written.
 
 ## thread
 
@@ -775,4 +776,5 @@ ARM, when it's built, before any request sends a token. Every data-plane command
 per-call options, and builds the client in `pre_operations`. `agent_api.py` holds the
 rules for sending a request again, the error parsing and the 403 role messages, which custom.py's
 other calls to the agent's API share. Generated string options read their value as AAZ shorthand
-syntax, so the help of those that take free text points to [text-values.md](text-values.md).
+syntax, so the help of those that take free text links to Azure CLI's
+[guide to shorthand syntax](https://aka.ms/cli-shorthand).

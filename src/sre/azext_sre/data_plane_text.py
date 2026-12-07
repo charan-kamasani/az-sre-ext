@@ -7,9 +7,9 @@ data_plane.py uses too. This module imports nothing, so the generator loads it b
 roles.py."""
 
 # The end of the help of an option that takes free text. AAZ reads a value that starts with a single quote, or is
-# exactly null or ??, as shorthand syntax, and the page says how to pass one as written.
-TEXT_VALUES_NOTE = ("To pass a value that starts with ' or is exactly null or ??, see "
-                    "https://github.com/charan-kamasani/az-sre-ext/blob/master/docs/text-values.md.")
+# exactly null or ??, as shorthand syntax, and Azure CLI's shorthand guide says how to pass one as written. Installed
+# copies keep their help after this repository changes, so it links to that permanent page, not to docs/text-values.md.
+TEXT_VALUES_NOTE = "To pass a value that starts with ' or is exactly null or ??, see https://aka.ms/cli-shorthand."
 
 # The default of 'thread list --orderby'. Without orderby, the service lists the oldest threads first.
 DEFAULT_THREAD_ORDER = "modifiedTimestamp desc"

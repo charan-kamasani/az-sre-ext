@@ -68,7 +68,7 @@ class List(AAZCommand):
         _args_schema = cls._args_schema
         _args_schema.filter = AAZStrArg(
             options=["--filter"],
-            help="OData filter for anything the other options don't cover, such as \"source eq 'Incident'\". To pass a value that starts with ' or is exactly null or ??, see https://github.com/charan-kamasani/az-sre-ext/blob/master/docs/text-values.md.",
+            help="OData filter for anything the other options don't cover, such as \"source eq 'Incident'\". To pass a value that starts with ' or is exactly null or ??, see https://aka.ms/cli-shorthand.",
         )
         _args_schema.orderby = AAZStrArg(
             options=["--orderby"],

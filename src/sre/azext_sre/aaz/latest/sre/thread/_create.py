@@ -79,7 +79,7 @@ class Create(AAZCommand):
         )
         _args_schema.message = AAZStrArg(
             options=["--message"],
-            help="The first message. To pass a value that starts with ' or is exactly null or ??, see https://github.com/charan-kamasani/az-sre-ext/blob/master/docs/text-values.md.",
+            help="The first message. To pass a value that starts with ' or is exactly null or ??, see https://aka.ms/cli-shorthand.",
             required=True,
             fmt=AAZStrArgFormat(
                 min_length=1,
