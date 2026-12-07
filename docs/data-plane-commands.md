@@ -146,6 +146,12 @@ read `0001-01-01T00:00:00` on every thread seen, so these tables have their own 
 (`azext_sre/_transformers.py`). `-o json`, and `-o table` with `--query`, show the fields as the
 agent returns them.
 
+A command that asks first, such as `thread send` while the agent waits for an approval,
+`thread delete` or `approval approve`, fails without a terminal and changes nothing. It names the
+option that skips the question: `--yes`, or, for a command waiting for authorization,
+`--use-my-permissions`. Stdin at its end counts as no terminal: Windows reports stdin from NUL as
+a terminal, and reading it gives the end of input.
+
 A 403 names the roles that can run the command. A 404 with an empty body says the agent may be
 stopped or still starting. Hints that would need the agent's ARM resource, such as
 `az sre agent start`, point a user of `--agent-url` to the agent's owner instead.

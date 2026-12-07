@@ -135,6 +135,19 @@ class _Credential:
         return AccessToken(token, int(time.time()) + 3600)
 
 
+class EndOfInput(io.StringIO):
+    """Stdin from NUL on Windows: Python reports it as a terminal, so knack asks its question, and reading the answer
+    gives the end of input."""
+
+    def isatty(self):
+        return True
+
+
+def no_answer():
+    """Ways a question gets no answer: no terminal, and stdin at its end."""
+    return (patch("knack.prompting.prompt_y_n", side_effect=NoTTYException), patch("sys.stdin", EndOfInput()))
+
+
 class AgentApiTestCase(unittest.TestCase):
     """Runs 'az sre ...' CLI commands through the real Azure CLI against a fake ARM and a fake agent API."""
 
@@ -747,15 +760,18 @@ class ThreadCommandTests(AgentApiTestCase):
                       "the pending approvals and the agent commands waiting on them", prompt.call_args.args[0])
         self.assertNotIn("POST", [call[0] for call in self._calls()])
 
-        with patch("knack.prompting.prompt_y_n", side_effect=NoTTYException):
-            code, _, errors = self._run(*send)
-        self.assertNotEqual(code, 0)
         # Without a terminal, the error names what the message would cancel, and that --yes cancels it.
-        self.assertIn(f"Unable to prompt for confirmation as no tty available. The agent is waiting for an approval on "
-                      f"thread '{THREAD}' before it runs: az group update -n rg. Sending a message cancels the pending "
-                      "approvals and the agent commands waiting on them, and the agent works on your message instead. To "
-                      "send it anyway, which cancels them, use --yes.", errors)
-        self.assertNotIn("POST", [call[0] for call in self._calls()])
+        for unanswered in no_answer():
+            with self.subTest(unanswered=unanswered.attribute):
+                with unanswered:
+                    code, _, errors = self._run(*send)
+                self.assertNotEqual(code, 0)
+                self.assertIn(f"Unable to prompt for confirmation as no tty available. The agent is waiting for "
+                              f"an approval on thread '{THREAD}' before it runs: az group update -n rg. Sending "
+                              "a message cancels the pending approvals and the agent commands waiting on them, and "
+                              "the agent works on your message instead. To send it anyway, which cancels them, use "
+                              "--yes.", errors)
+                self.assertNotIn("POST", [call[0] for call in self._calls()])
 
         with patch("knack.prompting.prompt_y_n", return_value=True):
             self._invoke(*send)
@@ -1183,6 +1199,17 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertIn("Operation cancelled", errors)
         self.assertIn("scheduled tasks", prompt.call_args.args[0])
         self.assertEqual(self.requests, [])
+
+        # knack asks this question itself, so it imports its own prompt_y_n.
+        for unanswered in (patch("knack.commands.prompt_y_n", side_effect=NoTTYException),
+                           patch("sys.stdin", EndOfInput())):
+            with self.subTest(unanswered=unanswered.attribute):
+                with unanswered:
+                    code, _, errors = self._run("delete", "-t", THREAD)
+                self.assertNotEqual(code, 0)
+                self.assertIn("Unable to prompt for confirmation as no tty available. Use --yes.", errors)
+                self.assertIn("Operation cancelled", errors)
+                self.assertEqual(self.requests, [])
 
         self.assertIsNone(self._invoke("delete", "-t", THREAD, "--yes"))
         self.assertEqual([call[:2] for call in self._calls()], [("DELETE", f"{THREADS}/{THREAD}")])

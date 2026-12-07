@@ -6,13 +6,12 @@ import unittest
 from unittest.mock import patch
 
 import requests
-from knack.prompting import NoTTYException
 
 from azext_sre import data_plane
 
 from . import test_generated_thread
 from .test_generated_thread import (
-    CALLER, MESSAGES, NOT_FOUND, THREAD, THREADS, AgentApiTestCase, _message, _tool_approval)
+    CALLER, MESSAGES, NOT_FOUND, THREAD, THREADS, AgentApiTestCase, _message, _tool_approval, no_answer)
 
 OTHER_THREAD = "22222222-3333-4444-5555-666666666666"
 QUIET_THREAD = "44444444-5555-6666-7777-888888888888"
@@ -134,14 +133,17 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertIn("Operation cancelled", errors)
         self.assertIn(f"The agent is waiting for approval to run this agent command in thread '{THREAD}': {command}. "
                       "Approving runs it with the agent's own identity. Approve it?", prompt.call_args.args[0])
-        with patch("knack.prompting.prompt_y_n", side_effect=NoTTYException):
-            code, _, errors = self._run(*APPROVE, group="approval")
-        self.assertNotEqual(code, 0)
         # Without a terminal, the error names the agent command it didn't ask about.
-        self.assertIn("Unable to prompt for confirmation as no tty available. The agent is waiting for approval to run "
-                      f"this agent command in thread '{THREAD}': {command}. Approving runs it with the agent's own "
-                      "identity. To approve it without the question, use --yes.", errors)
-        self.assertNotIn("POST", [call[0] for call in self._calls()])
+        for unanswered in no_answer():
+            with self.subTest(unanswered=unanswered.attribute):
+                with unanswered:
+                    code, _, errors = self._run(*APPROVE, group="approval")
+                self.assertNotEqual(code, 0)
+                self.assertIn("Unable to prompt for confirmation as no tty available. The agent is waiting for "
+                              f"approval to run this agent command in thread '{THREAD}': {command}. Approving runs "
+                              "it with the agent's own identity. To approve it without the question, use --yes.",
+                              errors)
+                self.assertNotIn("POST", [call[0] for call in self._calls()])
 
         self.requests.clear()
         self.timeouts.clear()
@@ -256,12 +258,14 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertIn("Operation cancelled", errors)
         self.assertIn(f"Approving runs it once with your own Azure permissions, for {ARM}. Approve it?",
                       prompt.call_args.args[0])
-        with patch("knack.prompting.prompt_y_n", side_effect=NoTTYException):
-            code, _, errors = self._run(*APPROVE, group="approval")
-        self.assertNotEqual(code, 0)
-        self.assertIn(f"Unable to prompt for confirmation as no tty available. {why} To approve it without the "
-                      "question, use --use-my-permissions.", errors)
-        self.assertNotIn("POST", [call[0] for call in self._calls()])
+        for unanswered in no_answer():
+            with self.subTest(unanswered=unanswered.attribute):
+                with unanswered:
+                    code, _, errors = self._run(*APPROVE, group="approval")
+                self.assertNotEqual(code, 0)
+                self.assertIn(f"Unable to prompt for confirmation as no tty available. {why} To approve it without "
+                              "the question, use --use-my-permissions.", errors)
+                self.assertNotIn("POST", [call[0] for call in self._calls()])
 
         for flags in (("--use-my-permissions",), ("--yes", "--use-my-permissions")):
             with self.subTest(flags=flags):

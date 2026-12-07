@@ -537,10 +537,11 @@ _NO_TTY = "Unable to prompt for confirmation as no tty available."
 def _ask(question, refusal):
     """Ask question, as Azure CLI's user_confirmation does, and fail unless the answer is yes. Without a terminal, fail
     with refusal after Azure CLI's own message: what the question was about and how to skip it, which Azure CLI's
-    'Use --yes' alone doesn't say."""
+    'Use --yes' alone doesn't say. Stdin at its end counts as no terminal: Windows reports stdin from NUL as a
+    terminal, so knack asks, and reading the answer gives the end of input."""
     try:
         approved = prompting.prompt_y_n(question)
-    except prompting.NoTTYException as ex:
+    except (prompting.NoTTYException, EOFError) as ex:
         raise NoTTYError(f"{_NO_TTY} {refusal}") from ex
     if not approved:
         raise CLIError("Operation cancelled.")
@@ -1015,6 +1016,17 @@ class ThreadRename(_AgentDataPlaneCommand, _GeneratedThreadRename):
 class ThreadDelete(_AgentDataPlaneCommand, _GeneratedThreadDelete):
 
     ROLES = ADMIN_ROLES
+
+    @staticmethod
+    def _user_confirmed(confirmation, command_args):
+        """knack's question before the command runs, except that stdin at its end is taken as no terminal, as knack
+        takes it: it warns that it can't ask, and Azure CLI cancels the command. Windows reports stdin from NUL as a
+        terminal, so knack asks, and reading the answer gives the end of input."""
+        try:
+            return _GeneratedThreadDelete._user_confirmed(confirmation, command_args)
+        except EOFError:
+            logger.warning("%s Use --yes.", _NO_TTY)
+            return False
 
 
 class _IncidentFilters:
