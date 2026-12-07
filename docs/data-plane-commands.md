@@ -747,8 +747,6 @@ the earlier commands at tag `data-plane-thread-incident`.
    when that message is listed, whether the reply being written counts toward `top`, how a failed
    run ends, whether nested filters match, whether deleting a thread deletes its scheduled tasks,
    and what hook `disable` turns off. The next disposable agent can check them.
-4. **`thread list-needs-attention` as its own command:** it has run live only as
-   `thread list --needs-attention`, which sent the same request.
 
 ## How the commands are built
 
