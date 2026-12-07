@@ -257,6 +257,19 @@ class AgentApiTestCase(unittest.TestCase):
         self.assertEqual(code, 0, errors)
         return json.loads(output) if output.strip() else None
 
+    def _table(self, *arguments, **kwargs):
+        """The header's column names, in order, and the rows a command prints with -o table, each by its column's
+        name. The dashes under the header mark the columns."""
+        code, output, errors = self._run(*arguments, "-o", "table", **kwargs)
+        self.assertEqual(code, 0, errors)
+        header, dashes, *rows = output.splitlines()
+        starts = [match.start() for match in re.finditer(r"-+", dashes)]
+
+        def cells(line):
+            return [line[start:end].strip() for start, end in zip(starts, [*starts[1:], None])]
+        columns = cells(header)
+        return columns, [dict(zip(columns, cells(row))) for row in rows]
+
     def _calls(self):
         """(method, path, query) of each agent API request."""
         return [(r.method, urlparse(r.url).path, parse_qs(urlparse(r.url).query))
@@ -334,6 +347,33 @@ class ThreadCommandTests(AgentApiTestCase):
         self._route("GET", f"{THREADS}/needsAttention", (200, {"value": items}))
         self.assertEqual(self._invoke("list-needs-attention"), items)
         self.assertEqual(self._calls(), [("GET", f"{THREADS}/needsAttention", {})])
+
+    def test_list_tables_show_the_ids_the_other_commands_take(self):
+        # Azure CLI's default table leaves out a field named id, and these timestamps read 0001-01-01 on every thread
+        # seen.
+        thread = {"id": THREAD, "title": "Checkout latency", "source": "Conversation", "type": "Prod",
+                  "createdTimestamp": "2026-12-07T22:41:31.1151441Z",
+                  "modifiedTimestamp": "2026-12-07T22:47:50.0081525Z", "evaluatedTimestamp": "0001-01-01T00:00:00",
+                  "trajectoryGeneratedTimestamp": "0001-01-01T00:00:00", "startHookExecuted": True,
+                  "threadOrigin": "UserInitiated"}
+        self._route("GET", THREADS, (200, {"value": [thread]}))
+        self.assertEqual(self._table("list"), (["ThreadId", "Source", "Modified", "Title"], [{
+            "ThreadId": THREAD, "Source": "Conversation", "Modified": "2026-12-07T22:47:50Z",
+            "Title": "Checkout latency"}]))
+
+        approval = "00000000-0000-4000-8000-0000000000e1"
+        # A question has no agent command, so no approval ID. Azure CLI's table leaves out an empty cell, and would
+        # take the column from the next row, at the end.
+        self._route("GET", f"{THREADS}/needsAttention", (200, {"value": [
+            {"threadId": _numbered_id(2), "title": "Pick a color", "source": "Conversation", "pendingOn": "Question",
+             "pendingSince": "2026-12-07T22:49:02.1849154Z"},
+            {"threadId": THREAD, "title": "Tag update", "source": "Conversation", "pendingOn": "Approval, CliExecution",
+             "pendingSince": "2026-12-07T22:48:30.2817066Z", "executionId": approval,
+             "executionType": "azCliExecution"}]}))
+        self.assertEqual(self._table("list-needs-attention"), (["ThreadId", "ApprovalId", "PendingOn", "Title"], [
+            {"ThreadId": _numbered_id(2), "ApprovalId": "", "PendingOn": "Question", "Title": "Pick a color"},
+            {"ThreadId": THREAD, "ApprovalId": approval, "PendingOn": "Approval, CliExecution",
+             "Title": "Tag update"}]))
 
     def test_bad_paging_values_are_rejected_before_sending(self):
         # The service answers these with 500 and a web page.

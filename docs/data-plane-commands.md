@@ -138,6 +138,14 @@ commands each.
 All commands also take Azure CLI's global options (`--subscription`, `--output`, `--query`,
 `--only-show-errors`, `--debug`).
 
+With `-o table`, `thread list`, `thread list-needs-attention`, `incident list` and `approval list`
+show the IDs the other commands take, in columns named after their options, such as `ThreadId`
+for `--thread-id` and `ApprovalId` for `--approval-id`. Azure CLI's default table leaves out
+every field named `id`, and the threads' `evaluatedTimestamp` and `trajectoryGeneratedTimestamp`
+read `0001-01-01T00:00:00` on every thread seen, so these tables have their own columns
+(`azext_sre/_transformers.py`). `-o json`, and `-o table` with `--query`, show the fields as the
+agent returns them.
+
 A 403 names the roles that can run the command. A 404 with an empty body says the agent may be
 stopped or still starting. Hints that would need the agent's ARM resource, such as
 `az sre agent start`, point a user of `--agent-url` to the agent's owner instead.

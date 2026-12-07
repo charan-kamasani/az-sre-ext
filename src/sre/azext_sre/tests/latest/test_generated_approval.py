@@ -89,6 +89,12 @@ class ApprovalCommandTests(AgentApiTestCase):
             NEEDS_ATTENTION, _messages_of(THREAD), _messages_of(THREAD), _messages_of(QUIET_THREAD),
             _messages_of(QUIET_THREAD)])
 
+        # Azure CLI's default table leaves out a field named id, which is the ID 'approve' and 'reject' take.
+        self.assertEqual(self._table("list", group="approval"), (["ThreadId", "ApprovalId", "Status", "Description"], [
+            {"ThreadId": THREAD, "ApprovalId": COMMAND, "Status": "Pending", "Description": "Updating Azure resource"},
+            {"ThreadId": THREAD, "ApprovalId": SECOND_COMMAND, "Status": "PendingAuthorization",
+             "Description": "Updating Azure resource"}]))
+
     def test_list_of_one_thread_doesnt_warn_while_an_approved_command_runs_or_just_ran(self):
         # The thread can still read PendingApproval while an approved agent command runs, and for a moment after it
         # has run.

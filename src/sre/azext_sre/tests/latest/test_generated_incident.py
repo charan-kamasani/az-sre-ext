@@ -45,6 +45,21 @@ class IncidentCommandTests(AgentApiTestCase):
                 self.assertEqual(self._calls(), [("GET", THREADS, {
                     "orderby": ["modifiedTimestamp desc"], "top": ["26"], "filter": [expected]})])
 
+    def test_list_table_shows_the_thread_and_the_incident_ids(self):
+        # Azure CLI's default table leaves out a field named id, so it showed no thread ID.
+        incident = {**_incident(THREAD, "INC0012345", "Active"), "modifiedTimestamp": "2026-12-07T22:47:05.5570971Z",
+                    "evaluatedTimestamp": "0001-01-01T00:00:00", "trajectoryGeneratedTimestamp": "0001-01-01T00:00:00"}
+        # An incident from 'incident create' without --incident-id has neither an ID nor a status.
+        created = {**_incident(OTHER_THREAD, ""), "title": "Checkout latency",
+                   "modifiedTimestamp": "2026-12-07T22:47:03.0355949Z"}
+        self._route("GET", THREADS, (200, {"value": [incident, created]}))
+        self.assertEqual(self._table("list", group="incident"), (
+            ["ThreadId", "IncidentId", "Status", "Modified", "Title"], [
+                {"ThreadId": THREAD, "IncidentId": "INC0012345", "Status": "Active",
+                 "Modified": "2026-12-07T22:47:05Z", "Title": "Disk full on web-1"},
+                {"ThreadId": OTHER_THREAD, "IncidentId": "", "Status": "", "Modified": "2026-12-07T22:47:03Z",
+                 "Title": "Checkout latency"}]))
+
     def test_list_warns_when_there_are_more_incidents_than_top(self):
         # As thread list does, it asks for one incident more than --top, since the API gives no nextLink or total.
         incidents = [_incident(_numbered_id(number), str(number)) for number in range(3)]
