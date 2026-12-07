@@ -15,8 +15,10 @@ its own API.
    agent, not just unit tests — see
    [docs/testing.md](docs/testing.md#live-verification-workflow) for the
    required rebuild/reinstall steps and why skipping them tests stale code.
-4. Keep `PLAN.md`'s "Implementation progress" log current as work lands —
-   it is the evidence trail for every architecture decision.
+4. Keep `PLAN.md` current as work lands: its status tables say what works,
+   what's next and what still needs a live check, and its decisions say why.
+   Say what changed, and how you checked it, in the pull request, not in
+   `PLAN.md`.
 5. Update `docs/cli-reference.md` and the other `docs/` guides when the
    command surface or a confirmed payload shape changes.
 
