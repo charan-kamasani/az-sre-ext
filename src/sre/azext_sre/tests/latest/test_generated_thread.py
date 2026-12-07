@@ -43,6 +43,7 @@ EMPTY_ID = "00000000-0000-0000-0000-000000000000"
 THREADS = "/api/v1/threads"
 MESSAGES = f"/api/v1/threads/{THREAD}/messages"
 TARGET = ("-g", "myrg", "--agent-name", "myagent")
+AGENT_ID = f"/subscriptions/{SUBSCRIPTION}/resourceGroups/myrg/providers/Microsoft.App/agents/myagent"
 NOT_FOUND = {"type": "https://tools.ietf.org/html/rfc9110#section-15.5.5", "title": "Not Found", "status": 404}
 
 
@@ -177,6 +178,8 @@ class AgentApiTestCase(unittest.TestCase):
         self.endpoint = ENDPOINT
         # What the ARM lookup of the agent answers: (status, body).
         self.arm = None
+        # What ARM answers for its other paths, such as the agent's connectors: path -> (status, body).
+        self.arm_routes = {}
         # (method, path) -> responses, each (status, body[, content type[, headers]]), an exception to raise, or a
         # function that returns one from the request's query; the last one repeats.
         self.routes = {}
@@ -201,9 +204,12 @@ class AgentApiTestCase(unittest.TestCase):
         if url.hostname == "management.azure.com":
             self.assertEqual(request.method, "GET")
             self.assertEqual(request.headers["Authorization"], "Bearer arm-token")
-            self.assertEqual(
-                url.path, f"/subscriptions/{SUBSCRIPTION}/resourceGroups/myrg/providers/Microsoft.App/agents/myagent")
-            status, body = self.arm or (200, {"location": "eastus2", "properties": {"agentEndpoint": self.endpoint}})
+            if url.path in self.arm_routes:
+                status, body = self.arm_routes[url.path]
+            else:
+                self.assertEqual(url.path, AGENT_ID)
+                status, body = self.arm or (
+                    200, {"location": "eastus2", "properties": {"agentEndpoint": self.endpoint}})
         else:
             self.assertEqual(f"https://{url.hostname}", ENDPOINT)
             self.assertEqual(request.headers["Authorization"], f"Bearer {DATA_PLANE_TOKEN}")

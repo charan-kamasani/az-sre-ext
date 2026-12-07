@@ -228,6 +228,50 @@
         }
       }
     },
+    "/api/v1/agentmemory/files": {
+      "get": {
+        "operationId": "AgentMemory_ListFiles",
+        "description": "List the files in the agent's memory, a page at a time.",
+        "parameters": [
+          {
+            "name": "pageSize",
+            "in": "query",
+            "description": "The number of files a page holds.",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "continuationToken",
+            "in": "query",
+            "description": "The previous page's continuationToken, for the page after it.",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "prefix",
+            "in": "query",
+            "description": "Only files whose names start with this, such as knowledge_ for the files of knowledge sources.",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of files, with the token for the next page.",
+            "schema": {
+              "$ref": "#/definitions/MemoryFiles"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
     "/api/v1/agentmemory/indexer-status": {
       "get": {
         "operationId": "AgentMemory_GetIndexerStatus",
@@ -1188,6 +1232,42 @@
           "type": "object",
           "description": "The last indexing run: its status, start and end times, and the documents it processed and failed.",
           "additionalProperties": {}
+        }
+      },
+      "additionalProperties": {}
+    },
+    "MemoryFile": {
+      "type": "object",
+      "description": "A file in the agent's memory.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The file's name. 'knowledge create' names a knowledge source's file knowledge_<name>.<extension>."
+        },
+        "isIndexed": {
+          "type": "boolean",
+          "description": "Whether the indexer has added the file. A new file took about a minute."
+        },
+        "errorReason": {
+          "type": "string",
+          "description": "Why the file isn't indexed. A new file has one until it's indexed."
+        }
+      },
+      "additionalProperties": {}
+    },
+    "MemoryFiles": {
+      "type": "object",
+      "description": "A page of the files in the agent's memory.",
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MemoryFile"
+          }
+        },
+        "continuationToken": {
+          "type": "string",
+          "description": "Gets the next page. Empty on the last page."
         }
       },
       "additionalProperties": {}

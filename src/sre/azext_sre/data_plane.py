@@ -35,9 +35,11 @@
 #     ID, and a status check, which 'reject' skips when the agent's answer
 #     gives the status;
 #   - 'knowledge search --top' and its JSON matches, the indexer in
-#     'knowledge show-status', the scheduled task's ID that 'run' and
-#     'list-runs' look up by --name, and the connector definition
-#     'connector test' sends and the failed test it reports.
+#     'knowledge show-status', the files in the agent's memory, every page
+#     of them, that custom.py's 'knowledge list' adds to its knowledge
+#     sources, the scheduled task's ID that 'run' and 'list-runs' look up by
+#     --name, and the connector definition 'connector test' sends and the
+#     failed test it reports.
 # Classes without @register_command keep the generated CLI command's name,
 # help, examples and preview flag, which scripts/generate_sre_extension.py
 # sets. commands.py registers the CLI commands defined here like those in
@@ -76,6 +78,7 @@ from .aaz.latest.sre.connector import Test as _GeneratedConnectorTest
 from .aaz.latest.sre.incident import Count as _GeneratedIncidentCount
 from .aaz.latest.sre.incident import Create as _GeneratedIncidentCreate
 from .aaz.latest.sre.incident import ShowByAlertId as _GeneratedIncidentShowByAlertId
+from .aaz.latest.sre.knowledge import ListMemoryFiles as _GeneratedKnowledgeListMemoryFiles
 from .aaz.latest.sre.knowledge import Search as _GeneratedKnowledgeSearch
 from .aaz.latest.sre.knowledge import ShowIndexerStatus as _GeneratedKnowledgeShowIndexerStatus
 from .aaz.latest.sre.knowledge import ShowStatus as _GeneratedKnowledgeShowStatus
@@ -113,6 +116,10 @@ MESSAGES_PAGE_SIZE = 100
 MAX_PAGING_VALUE = 2147483647
 # The service returns its own number of search results, so the CLI keeps the first --top.
 SEARCH_TOP = 10
+# 'knowledge create' names a knowledge source's file in the agent's memory knowledge_<name>.<extension>. Connector
+# names have no dots, so the name ends at the first one.
+_KNOWLEDGE_FILE_PREFIX = "knowledge_"
+_KNOWLEDGE_FILE = re.compile(re.escape(_KNOWLEDGE_FILE_PREFIX) + r"([^.]+)")
 # The markers around the prompt a scheduled task's run starts its thread with.
 _TASK_PROMPT_MARKERS = ("[SCHEDULED_TASK_EXECUTION]", "[/SCHEDULED_TASK_EXECUTION]")
 # 'thread list --orderby': the fields seen to work.
@@ -179,11 +186,13 @@ def _reject_web_page(response):
 class _AgentApiOperation:
     """What every generated operation on the agent's API gets: the client that takes --agent-url, per-call options,
     and agent_api's rules for sending a request again. The generated CLI commands call their operations without
-    options, so _AgentDataPlaneCommand puts this class first in the bases of each one."""
+    options, so _AgentDataPlaneCommand puts this class first in the bases of each one. A CLI command that can do
+    without the answer calls its operation with retry=False, so that a 429 or a gateway error fails at once and
+    quietly."""
 
     CLIENT_TYPE = AGENT_API_CLIENT
 
-    def __call__(self, *args, **kwargs):
+    def __call__(self, *args, retry=True, **kwargs):
         options = {
             **kwargs,
             # azure-core removes the token from a request redirected to another host, but in older releases, such as
@@ -195,7 +204,7 @@ class _AgentApiOperation:
             "raw_response_hook": _reject_web_page,
         }
         call = super().__call__
-        return agent_api.send(lambda: call(*args, **options), self.method)
+        return agent_api.send(lambda: call(*args, **options), self.method, retry)
 
 
 def _odata_string(text):
@@ -1680,6 +1689,53 @@ class KnowledgeShowStatus(_AgentDataPlaneCommand, _GeneratedKnowledgeShowStatus)
 
     def _output(self, *args, **kwargs):
         return {**(super()._output(*args, **kwargs) or {}), "indexer": self._indexer}
+
+
+class _KnowledgeListMemoryFiles(_AgentDataPlaneCommand, _GeneratedKnowledgeListMemoryFiles):
+    """Not registered: custom.py's 'knowledge list' runs it, through knowledge_files_by_source, for the index state of
+    its knowledge sources. It reads every page, and sends each request once, since 'knowledge list' lists the sources
+    without their files when it fails."""
+
+    ROLES = MEMORY_READ_ROLES
+    _files = None
+
+    def _execute_operations(self):
+        self.pre_operations()
+        self._files, tokens = [], set()
+        while True:
+            self.AgentMemoryListFiles(ctx=self.ctx)(retry=False)
+            page = self.ctx.vars.instance.to_serialized_data() or {}
+            self._files.extend(file for file in page.get("files") or [] if isinstance(file, dict))
+            token = page.get("continuationToken")
+            # A token the service gave before would read the same pages again, without end.
+            if not token or token in tokens:
+                break
+            tokens.add(token)
+            self.ctx.args.continuation_token = token
+        self.post_operations()
+
+    def _output(self, *args, **kwargs):
+        return self._files
+
+
+def knowledge_files_by_source(cli_ctx, subscription, resource_group, agent_name):
+    """The files 'knowledge create' made in the agent's memory, by their knowledge source's name in lower case, for
+    custom.py's 'knowledge list', which lists the sources through Azure Resource Manager. None if the agent's API
+    doesn't list them, as while the agent is stopped or for a role that can't read its memory: the error goes to the
+    debug log, and 'knowledge list' lists the sources without their files."""
+    try:
+        files = _KnowledgeListMemoryFiles(cli_ctx=cli_ctx)(command_args={
+            "subscription": subscription, "resource_group": resource_group, "agent_name": agent_name,
+            "prefix": _KNOWLEDGE_FILE_PREFIX})
+        by_source = {}
+        for file in files:
+            match = _KNOWLEDGE_FILE.match(str(file.get("name") or ""))
+            if match:
+                by_source.setdefault(match.group(1).lower(), []).append(file)
+        return by_source
+    except Exception as ex:  # pylint: disable=broad-except
+        logger.debug("Listing the knowledge sources without their files in the agent's memory: %s", ex)
+        return None
 
 
 class _ScheduledTaskListIds(_AgentDataPlaneCommand, _GeneratedScheduledTaskListIds):

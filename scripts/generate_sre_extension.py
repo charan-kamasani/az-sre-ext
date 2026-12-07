@@ -164,6 +164,7 @@ DATA_PLANE_COMMANDS = {
     ("/api/v1/agentmemory/documents", "get"): ("sre", "knowledge", "search"),
     ("/api/v1/agentmemory/status", "get"): ("sre", "knowledge", "show-status"),
     ("/api/v1/agentmemory/indexer-status", "get"): ("sre", "knowledge", "show-indexer-status"),
+    ("/api/v1/agentmemory/files", "get"): ("sre", "knowledge", "list-memory-files"),
     ("/api/v1/scheduledtasks", "get"): ("sre", "automation", "scheduled-task", "list-ids"),
     ("/api/v1/scheduledtasks/{}/execute", "post"): ("sre", "automation", "scheduled-task", "run"),
     ("/api/v1/scheduledtasks/{}/executions", "get"): ("sre", "automation", "scheduled-task", "list-runs"),
@@ -175,13 +176,16 @@ DATA_PLANE_COMMANDS = {
 # check 'thread create --subagent' and 'send --subagent', for
 # 'incident show', for 'approval approve' and 'reject', for
 # 'knowledge show-status', to find a scheduled task's ID by its name, and to
-# read the connector 'connector test' sends.
+# read the connector 'connector test' sends. custom.py's 'knowledge list'
+# calls list-memory-files, through data_plane.py, for the index state of its
+# knowledge sources.
 DATA_PLANE_UNREGISTERED_COMMANDS = (
     ("sre", "thread", "show-subagent"),
     ("sre", "incident", "show-by-alert-id"),
     ("sre", "approval", "show-command"),
     ("sre", "approval", "show-obo-scope"),
     ("sre", "knowledge", "show-indexer-status"),
+    ("sre", "knowledge", "list-memory-files"),
     ("sre", "automation", "scheduled-task", "list-ids"),
     ("sre", "connector", "show-definition"),
 )
@@ -438,6 +442,10 @@ DATA_PLANE_COMMAND_HELP = {
     ("sre", "knowledge", "show-indexer-status"): {
         "short": "Show the status of the agent's memory indexer. Called by 'sre knowledge show-status'.",
     },
+    ("sre", "knowledge", "list-memory-files"): {
+        "short": "List the files in the agent's memory, a page at a time, with whether each is indexed. Called by "
+                 "'sre knowledge list'.",
+    },
     ("sre", "automation", "scheduled-task", "run"): {
         "short": "Run a scheduled task now.",
         "lines": [
@@ -669,6 +677,7 @@ DATA_PLANE_EXAMPLES = {
         },
     ],
     ("sre", "knowledge", "show-indexer-status"): [],
+    ("sre", "knowledge", "list-memory-files"): [],
     ("sre", "automation", "scheduled-task", "run"): [
         {
             "name": "Run a scheduled task now",

@@ -111,7 +111,7 @@ from . import agent_api
 from .agent_api import DataPlaneRouteUnavailableError
 from .data_plane_text import (
     AUTOMATION_GROUP_HELP, CONNECTOR_GROUP_HELP, KNOWLEDGE_GROUP_HELP, SCHEDULED_TASK_GROUP_HELP)
-from .roles import ROLES as _AGENT_ROLES
+from .roles import MEMORY_READ_ROLES, ROLES as _AGENT_ROLES, role_names
 
 logger = get_logger(__name__)
 
@@ -4069,10 +4069,20 @@ class KnowledgeShow(AAZCommand):
 
 @register_command("sre knowledge list")
 class KnowledgeList(AAZCommand):
-    """List an SRE Agent's knowledge sources (files and web pages).
+    __doc__ = f"""List an SRE Agent's knowledge sources (files and web pages).
+
+    Each knowledge source's file in the agent's memory is added under memoryFiles: its name there, whether it's
+    indexed (isIndexed) and, if it isn't, why (errorReason). A new file can show an errorReason for about a minute,
+    until it's indexed, and a web page's file can stay unindexed. memoryFiles comes from the agent's own API, so it
+    needs a running agent and the SRE Agent {role_names(MEMORY_READ_ROLES)} role on it; without them, the knowledge
+    sources are listed without it.
 
     :example: List knowledge sources
         az sre knowledge list -g myrg --agent-name myagent
+
+    :example: List knowledge sources with whether their files are indexed
+        az sre knowledge list -g myrg --agent-name myagent \\
+            --query "[].{{name: name, indexed: memoryFiles[0].isIndexed}}" -o table
     """
 
     _args_schema = None
@@ -4112,6 +4122,14 @@ class KnowledgeList(AAZCommand):
                 "(or --type webpage --url <url>).",
                 agent_name,
             )
+            return knowledge_items
+        # Imported here, since data_plane imports this module.
+        from .data_plane import knowledge_files_by_source
+        files = knowledge_files_by_source(self.cli_ctx, self.ctx.subscription_id, resource_group, agent_name) or {}
+        for item in knowledge_items:
+            item_files = files.get(str(item.get("name") or "").lower())
+            if item_files:
+                item["memoryFiles"] = item_files
         return knowledge_items
 
 

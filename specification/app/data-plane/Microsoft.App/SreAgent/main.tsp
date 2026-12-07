@@ -265,6 +265,30 @@ model MemoryStatus {
   ...Record<unknown>;
 }
 
+/** A page of the files in the agent's memory. */
+model MemoryFiles {
+  files?: MemoryFile[];
+
+  /** Gets the next page. Empty on the last page. */
+  continuationToken?: string;
+
+  ...Record<unknown>;
+}
+
+/** A file in the agent's memory. */
+model MemoryFile {
+  /** The file's name. 'knowledge create' names a knowledge source's file knowledge_<name>.<extension>. */
+  name?: string;
+
+  /** Whether the indexer has added the file. A new file took about a minute. */
+  isIndexed?: boolean;
+
+  /** Why the file isn't indexed. A new file has one until it's indexed. */
+  errorReason?: string;
+
+  ...Record<unknown>;
+}
+
 /** The indexer that adds documents to the agent's memory. */
 model IndexerStatus {
   /** The indexer's health. It reads Running even when no indexing is in progress. */
@@ -626,6 +650,24 @@ interface AgentMemory {
   @route("/indexer-status")
   @get
   getIndexerStatus(): IndexerStatus | ErrorResponse;
+
+  /**
+   * List the files in the agent's memory, a page at a time.
+   * @returns A page of files, with the token for the next page.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/files")
+  @get
+  listFiles(
+    /** The number of files a page holds. */
+    @query pageSize?: int32,
+
+    /** The previous page's continuationToken, for the page after it. */
+    @query continuationToken?: string,
+
+    /** Only files whose names start with this, such as knowledge_ for the files of knowledge sources. */
+    @query prefix?: string,
+  ): MemoryFiles | ErrorResponse;
 }
 
 @route("/api/v1/scheduledtasks")

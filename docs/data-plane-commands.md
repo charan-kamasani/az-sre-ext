@@ -151,6 +151,8 @@ one.
 Redirects aren't followed. The `tool`, `response-plan` and other commands that call the agent's API
 through `custom.py`'s `_data_plane_request` share only these retry rules and the error messages
 (`azext_sre/agent_api.py`): they follow redirects, as Azure CLI's `send_raw_request` does.
+`knowledge list` sends its request for the files in the agent's memory only once, since it lists
+the knowledge sources without them when that request fails.
 
 Like any Azure CLI string option, an option that takes free text, such as `--message`, `--filter`
 or `--title-contains`, reads a value that starts with a single quote, or is exactly `null` or `??`,
@@ -1002,11 +1004,28 @@ the earlier commands at tag `data-plane-thread-incident`.
 - `thread send` (phase 2, built): `--subagent`, sent as the message's `agent` and checked like
   `create --subagent`. `create --subagent` reaches only the first message, so follow-ups go to the
   main agent unless they name the subagent too.
-- `knowledge list` (phase 2): add each file's index state from `GET /api/v1/AgentMemory/files`,
-  which returns `{"files": [{name, isIndexed, errorReason}], "continuationToken"}` and pages with
-  `pageSize` and `continuationToken`. A new file can show an `errorReason` for about a minute
-  before it's indexed. The call needs `memory/read`, which Author lacks, so the index state shows
-  only when the call succeeds.
+- `knowledge list` (phase 2, built): adds `memoryFiles` to each knowledge source that has a file
+  in the agent's memory: the file's name there, `isIndexed` and `errorReason`.
+  - REST: `GET /api/v1/agentmemory/files?prefix=knowledge_` returns
+    `{"files": [{name, isIndexed, errorReason}], "continuationToken"}`. The CLI follows
+    `continuationToken` until it's empty, and stops if a token comes back a second time. It
+    doesn't send `pageSize`, which pages too.
+  - `knowledge create` names a source's file `knowledge_<name>.<extension>`: `.txt` for
+    `--type text`, also when the text comes from a `.md` file, the file's own extension for
+    `--type file`, and `.html` for `--type webpage`. The CLI gives a file to the source whose name,
+    ignoring case as Azure Resource Manager does, is the part between `knowledge_` and the first
+    dot.
+  - A new file showed `isIndexed` false, with an `errorReason`, for about a minute before it was
+    indexed. In the live check on 2026-12-07, the text and file sources' files were indexed within
+    10 seconds, but the web page's file stayed `isIndexed` false, with the same `errorReason`, for
+    the 9 minutes the check watched it, and a search didn't find the page's text.
+  - In that check, `knowledge list` sent `GET /api/v1/agentmemory/files?prefix=knowledge_` once,
+    besides its two requests to Azure Resource Manager, for the connectors and the agent's
+    endpoint.
+  - The call needs `memory/read`, which Author lacks. When it fails, for that or because the agent
+    is stopped, `knowledge list` lists the sources as before, without `memoryFiles`, and the reason
+    goes to the debug log. It sends the request once: after a 429 or a gateway error it doesn't
+    try again, which would print warnings and wait.
 - `automation scheduled-task pause` and `resume`: no change. They set the task's `status` through
   ARM; `POST /api/v1/scheduledtasks/{taskId}/pause` and `/resume` could be a fallback.
 
@@ -1076,8 +1095,9 @@ the earlier commands at tag `data-plane-thread-incident`.
 7. **Phase 2 details marked "to confirm live" above:** incident IDs longer than 1,000 characters or
    with other characters, and whether an incident's title has a length limit; whether a scheduled
    task's run that fails shows `success` false, what PDF and Office files' search matches look
-   like, newer connector types for `connector test`, and what `connector show-status` adds when the
-   user must act.
+   like, newer connector types for `connector test`, what `connector show-status` adds when the
+   user must act, and whether a web page knowledge source's file in the agent's memory is ever
+   indexed.
 8. **Kusto connectors and `connector test`:** in the phase 2 live check, a Kusto connector made
    with `az sre connector create --data-source` couldn't be tested, because the test route wants
    `extendedProperties.kustoConnectors`.
@@ -1101,8 +1121,8 @@ What the generator expresses and what `azext_sre/data_plane.py` adds:
 | Requests: paths, escaped IDs, query parameters including `--orderby` and its default, and JSON bodies with `--message`, `--subagent`, `--title`, `--description` and `--incident-id` | Readable errors for the five error shapes and the HTML pages, roles on a 403, and the stopped-agent 404, also from `agent_api.py` |
 | Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, no empty message, subagent name, title, description, incident ID or search text, and thread titles up to 500 characters | `--title-contains`, and the warning when there are more threads than `--top`, on `thread list` |
 | Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, the question `send` asks before it cancels pending approvals, and `thread wait` with its approval and question hints and a reply without the agent's reasoning summaries or a scheduled task's prompt, which `create` and `send` run, saying how to keep waiting if it fails. Text the agent wrote shows its characters that aren't printable as escapes |
-| Operations only the CLI commands written by hand call: the lookup by alert ID, an agent command's status, and the scope for a run with the caller's permissions | The incident filter from `--status` and `--title-contains`, and the newest-first order, which `incident list` and `show` send without taking `--orderby`; the warning when there are more incidents than `--top`, as on `thread list`; `incident show`'s pick among several threads and its lookup by alert ID; `approval list` from the attention list and each thread's messages; and for `approve` and `reject`, the agent command found in its thread, the caller's object ID, the question with the agent command's text, its characters that aren't printable shown as escapes, the authorization scope, the long wait and the status they print |
-| | The state check after `thread cancel`, the 204 `thread rename` gets for a missing thread, `knowledge search --top` and its JSON matches, the indexer in `knowledge show-status`, the scheduled task's ID that `run` and `list-runs` look up by `--name`, the connector names refused before sending, and the definition `connector test` sends and the failed test it reports, with the log's characters that aren't printable shown as escapes |
+| Operations only the CLI commands written by hand call: the lookup by alert ID, an agent command's status, the scope for a run with the caller's permissions, and the files in the agent's memory | The incident filter from `--status` and `--title-contains`, and the newest-first order, which `incident list` and `show` send without taking `--orderby`; the warning when there are more incidents than `--top`, as on `thread list`; `incident show`'s pick among several threads and its lookup by alert ID; `approval list` from the attention list and each thread's messages; and for `approve` and `reject`, the agent command found in its thread, the caller's object ID, the question with the agent command's text, its characters that aren't printable shown as escapes, the authorization scope, the long wait and the status they print |
+| | The state check after `thread cancel`, the 204 `thread rename` gets for a missing thread, `knowledge search --top` and its JSON matches, the indexer in `knowledge show-status`, the files in the agent's memory that `knowledge list` adds to its knowledge sources, read from every page and sent once, the scheduled task's ID that `run` and `list-runs` look up by `--name`, the connector names refused before sending, and the definition `connector test` sends and the failed test it reports, with the log's characters that aren't printable shown as escapes |
 
 The generator only accepts error responses shaped like `{"error": {"code", "message"}}`, so the
 other shapes can't be declared. It also has no hook for options that change which route is called,
