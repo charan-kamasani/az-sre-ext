@@ -15,6 +15,13 @@
 #     does not appear anywhere in the portal UI, which only ever shows the
 #     display name (e.g. 'Azure Data Explorer') -- confirmed a source of
 #     user confusion, so -o table resolves it to the portal name.
+#   - 'sre thread list', 'thread list-needs-attention', 'incident list' and
+#     'approval list': az's default table leaves out every field named id,
+#     so it showed no thread or approval ID to act on a row with, and the
+#     thread lists showed evaluatedTimestamp and
+#     trajectoryGeneratedTimestamp, which read 0001-01-01T00:00:00 on every
+#     thread seen. Their tables show the IDs in columns named after the
+#     options that take them, such as ThreadId for --thread-id.
 # Every other 'sre ... list' command (hook, knowledge, tool, skill, plugin,
 # automation, incident-filter) returns a generic Microsoft.App/agents/*
 # extension resource with no such wire-name mismatch, which already
@@ -128,12 +135,76 @@ def response_plan_list_table_format(result):
     return rows
 
 
+def _row(*columns):
+    """A table row with its (name, value) columns in this order. Azure CLI leaves out a cell whose value is None, and
+    the header takes each column from the first row that has it, so a missing value becomes an empty cell."""
+    return OrderedDict((name, "" if value is None else value) for name, value in columns)
+
+
+def thread_list_table_format(result):
+    """Curated columns for 'sre thread list' -o table: the ID the other 'sre thread' commands take, where the thread
+    came from, when it was last active, and its title."""
+    return [
+        _row(("ThreadId", item.get("id")),
+             ("Source", item.get("source")),
+             ("Modified", _short_timestamp(item.get("modifiedTimestamp"))),
+             ("Title", item.get("title")))
+        for item in result
+    ]
+
+
+def needs_attention_table_format(result):
+    """Curated columns for 'sre thread list-needs-attention' -o table: the item's thread, the ID of an agent command
+    waiting for approval, which 'sre approval approve' and 'reject' take, what the item waits for, and the thread's
+    title."""
+    return [
+        _row(("ThreadId", item.get("threadId")),
+             ("ApprovalId", item.get("executionId")),
+             ("PendingOn", item.get("pendingOn")),
+             ("Title", item.get("title")))
+        for item in result
+    ]
+
+
+def incident_list_table_format(result):
+    """Curated columns for 'sre incident list' -o table: the incident's thread, its ID and status on its incident
+    platform, which an incident thread holds under status.incidentStatus, when it was last active, and its title."""
+    rows = []
+    for item in result:
+        status = item.get("status")
+        incident = status.get("incidentStatus") if isinstance(status, dict) else None
+        incident = incident if isinstance(incident, dict) else {}
+        rows.append(_row(("ThreadId", item.get("id")),
+                         ("IncidentId", incident.get("incidentId")),
+                         ("Status", incident.get("status")),
+                         ("Modified", _short_timestamp(item.get("modifiedTimestamp"))),
+                         ("Title", item.get("title"))))
+    return rows
+
+
+def approval_list_table_format(result):
+    """Curated columns for 'sre approval list' -o table: the two IDs 'sre approval approve' and 'reject' take, the
+    command's status, and the agent's description of it. The command itself, which can be long, is in -o json and
+    in the question 'approve' asks."""
+    return [
+        _row(("ThreadId", item.get("threadId")),
+             ("ApprovalId", item.get("id")),
+             ("Status", item.get("status")),
+             ("Description", item.get("description")))
+        for item in result
+    ]
+
+
 # Maps AZ_NAME -> table transformer, applied in commands.py right after each
-# custom.py AAZCommand recipe is instantiated.
+# custom.py or data_plane.py AAZCommand recipe is instantiated.
 TABLE_TRANSFORMERS = {
     "sre access list": access_list_table_format,
     "sre managed-resource list": managed_resource_list_table_format,
     "sre connector list": connector_list_table_format,
     "sre connector show": connector_show_table_format,
     "sre response-plan list": response_plan_list_table_format,
+    "sre thread list": thread_list_table_format,
+    "sre thread list-needs-attention": needs_attention_table_format,
+    "sre incident list": incident_list_table_format,
+    "sre approval list": approval_list_table_format,
 }
