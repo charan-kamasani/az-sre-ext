@@ -15,13 +15,13 @@
 #     does not appear anywhere in the portal UI, which only ever shows the
 #     display name (e.g. 'Azure Data Explorer') -- confirmed a source of
 #     user confusion, so -o table resolves it to the portal name.
-#   - 'sre thread list', 'thread list-needs-attention', 'incident list' and
-#     'approval list': az's default table leaves out every field named id,
-#     so it showed no thread or approval ID to act on a row with, and the
-#     thread lists showed evaluatedTimestamp and
-#     trajectoryGeneratedTimestamp, which read 0001-01-01T00:00:00 on every
-#     thread seen. Their tables show the IDs in columns named after the
-#     options that take them, such as ThreadId for --thread-id.
+#   - 'sre thread list', 'thread list-needs-attention', 'incident list',
+#     'incident create', 'incident show' and 'approval list': az's default
+#     table leaves out every field named id, so it showed no thread or
+#     approval ID to act on, and it showed the threads' evaluatedTimestamp
+#     and trajectoryGeneratedTimestamp, which read 0001-01-01T00:00:00 on
+#     every thread seen. Their tables show the IDs in columns named after
+#     the options that take them, such as ThreadId for --thread-id.
 # Every other 'sre ... list' command (hook, knowledge, tool, skill, plugin,
 # automation, incident-filter) returns a generic Microsoft.App/agents/*
 # extension resource with no such wire-name mismatch, which already
@@ -166,20 +166,28 @@ def needs_attention_table_format(result):
     ]
 
 
+def _incident_row(thread):
+    """An incident's row: its thread's ID, the incident's ID and status on its incident platform, which an incident
+    thread holds under status.incidentStatus, when the thread was last active, and its title."""
+    status = thread.get("status")
+    incident = status.get("incidentStatus") if isinstance(status, dict) else None
+    incident = incident if isinstance(incident, dict) else {}
+    return _row(("ThreadId", thread.get("id")),
+                ("IncidentId", incident.get("incidentId")),
+                ("Status", incident.get("status")),
+                ("Modified", _short_timestamp(thread.get("modifiedTimestamp"))),
+                ("Title", thread.get("title")))
+
+
 def incident_list_table_format(result):
-    """Curated columns for 'sre incident list' -o table: the incident's thread, its ID and status on its incident
-    platform, which an incident thread holds under status.incidentStatus, when it was last active, and its title."""
-    rows = []
-    for item in result:
-        status = item.get("status")
-        incident = status.get("incidentStatus") if isinstance(status, dict) else None
-        incident = incident if isinstance(incident, dict) else {}
-        rows.append(_row(("ThreadId", item.get("id")),
-                         ("IncidentId", incident.get("incidentId")),
-                         ("Status", incident.get("status")),
-                         ("Modified", _short_timestamp(item.get("modifiedTimestamp"))),
-                         ("Title", item.get("title"))))
-    return rows
+    """Curated columns for 'sre incident list' -o table, a row per incident (see _incident_row)."""
+    return [_incident_row(item) for item in result]
+
+
+def incident_table_format(result):
+    """Curated columns for 'sre incident create' and 'sre incident show' -o table: the incident's thread, in the columns
+    of 'sre incident list', for the thread ID that 'sre thread wait', 'send' and 'show' take."""
+    return _incident_row(result)
 
 
 def approval_list_table_format(result):
@@ -206,5 +214,7 @@ TABLE_TRANSFORMERS = {
     "sre thread list": thread_list_table_format,
     "sre thread list-needs-attention": needs_attention_table_format,
     "sre incident list": incident_list_table_format,
+    "sre incident create": incident_table_format,
+    "sre incident show": incident_table_format,
     "sre approval list": approval_list_table_format,
 }
