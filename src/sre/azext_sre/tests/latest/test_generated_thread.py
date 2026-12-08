@@ -698,6 +698,23 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertEqual(self._invoke("create", "--message", "Why?", "--no-wait"), {"id": THREAD, "title": "Why"})
         self.assertEqual([call[:2] for call in self._calls()], [("POST", THREADS)])
 
+    def test_create_table_shows_the_new_threads_id(self):
+        # With --no-wait the command prints the new thread, which Azure CLI's default table shows without its ID.
+        self._route("POST", THREADS, (201, {
+            "id": THREAD, "title": "Why", "source": "Conversation", "type": "Prod", "threadOrigin": "UserInitiated",
+            "createdTimestamp": "2026-12-02T23:39:26.3043063Z", "modifiedTimestamp": "2026-12-02T23:39:26.3043064Z",
+            "evaluatedTimestamp": "0001-01-01T00:00:00", "trajectoryGeneratedTimestamp": "0001-01-01T00:00:00"}))
+        self.assertEqual(self._table("create", "--message", "Why?", "--no-wait"), (
+            ["ThreadId", "Source", "Modified", "Title"],
+            [{"ThreadId": THREAD, "Source": "Conversation", "Modified": "2026-12-02T23:39:26Z", "Title": "Why"}]))
+        # Otherwise it prints the agent's reply with the thread's ID, in the columns 'thread wait' shows it in.
+        self._route("GET", MESSAGES,
+                    (200, {"value": [], "state": "Processing"}),
+                    (200, {"value": [], "state": "Idle"}),
+                    (200, {"value": [_message("User", "Why?"), _message("SREAgent", "Because.")], "state": "Idle"}))
+        self.assertEqual(self._table("create", "--message", "Why?"), (
+            ["Reply", "State", "ThreadId"], [{"Reply": "Because.", "State": "Idle", "ThreadId": THREAD}]))
+
     def test_create_fails_without_the_new_threads_id(self):
         self._route("POST", THREADS, (201, {"title": "Why"}))
         code, _, errors = self._run("create", "--message", "Why?")

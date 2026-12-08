@@ -115,6 +115,16 @@ class IncidentCommandTests(AgentApiTestCase):
             "source eq 'Incident' and (tolower(incidentStatus) eq 'active' or incidentStatus eq '') "
             "and contains(tolower(title),'disk')"]})])
 
+    def test_count_table_has_a_row_per_count(self):
+        # Both counts are lists, which Azure CLI's default table leaves out, so it showed nothing.
+        self._route("GET", COUNTS, (200, {
+            "incidentStatusCounts": [{"status": "active", "count": 2}, {"status": "", "count": 1}],
+            "investigationStatusCounts": [{"status": "InProgress", "count": 3}]}))
+        self.assertEqual(self._table("count", group="incident"), (["CountedBy", "Status", "Count"], [
+            {"CountedBy": "Incident status", "Status": "active", "Count": "2"},
+            {"CountedBy": "Incident status", "Status": "", "Count": "1"},
+            {"CountedBy": "Investigation status", "Status": "InProgress", "Count": "3"}]))
+
     def test_show_finds_the_incident_by_its_id(self):
         self._route("GET", THREADS, (200, {"value": [_incident(THREAD, "O'Neil-7")]}))
         self.assertEqual(self._invoke("show", "--incident-id", "O'Neil-7", group="incident"), _incident(THREAD, "O'Neil-7"))
