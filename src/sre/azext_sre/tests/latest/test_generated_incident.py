@@ -60,6 +60,27 @@ class IncidentCommandTests(AgentApiTestCase):
                 {"ThreadId": OTHER_THREAD, "IncidentId": "", "Status": "", "Modified": "2026-12-07T22:47:03Z",
                  "Title": "Checkout latency"}]))
 
+    def test_create_and_show_tables_show_the_thread_and_the_incident_ids(self):
+        # Each prints one incident's thread, which Azure CLI's default table shows without its ID.
+        placeholders = {"evaluatedTimestamp": "0001-01-01T00:00:00",
+                        "trajectoryGeneratedTimestamp": "0001-01-01T00:00:00"}
+        # Without --incident-id, the new incident's thread has no status.
+        created = {"id": THREAD, "title": "Checkout latency", "source": "Incident", "status": None, "type": "Prod",
+                   "modifiedTimestamp": "2026-12-03T21:05:10.0582709Z", **placeholders}
+        self._route("POST", INCIDENTS, (201, created))
+        self.assertEqual(self._table("create", "--title", "Checkout latency", "--description", "p95 doubled",
+                                     group="incident"), (
+            ["ThreadId", "IncidentId", "Status", "Modified", "Title"], [
+                {"ThreadId": THREAD, "IncidentId": "", "Status": "", "Modified": "2026-12-03T21:05:10Z",
+                 "Title": "Checkout latency"}]))
+        found = {**_incident(OTHER_THREAD, "INC0012345", "Active"), "modifiedTimestamp": "2026-12-07T22:47:05.5570971Z",
+                 **placeholders}
+        self._route("GET", THREADS, (200, {"value": [found]}))
+        self.assertEqual(self._table("show", "--incident-id", "INC0012345", group="incident"), (
+            ["ThreadId", "IncidentId", "Status", "Modified", "Title"], [
+                {"ThreadId": OTHER_THREAD, "IncidentId": "INC0012345", "Status": "Active",
+                 "Modified": "2026-12-07T22:47:05Z", "Title": "Disk full on web-1"}]))
+
     def test_list_warns_when_there_are_more_incidents_than_top(self):
         # As thread list does, it asks for one incident more than --top, since the API gives no nextLink or total.
         incidents = [_incident(_numbered_id(number), str(number)) for number in range(3)]
