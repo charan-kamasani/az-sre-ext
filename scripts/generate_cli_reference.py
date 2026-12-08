@@ -95,12 +95,14 @@ def _argument_options(command, undefined):
             continue
         enum = getattr(argument, "enum", None)
         kind = _argument_kind(argument)
-        is_no_wait = "--no-wait" in aliases
-        if is_no_wait:
+        # AAZ's switches, such as the --no-wait it gives long-running commands, are Booleans whose value is
+        # optional. Like the --yes Azure CLI adds for a confirmation, they're shown as the flags they're used as.
+        is_switch = bool({"--no-wait", "--yes"} & set(aliases))
+        if is_switch:
             kind = "Flag"
         choices = (
             ()
-            if is_no_wait
+            if is_switch
             else (
                 ("false", "true")
                 if kind == "Boolean"
@@ -117,7 +119,7 @@ def _argument_options(command, undefined):
                 default=_format_default(default, undefined),
                 choices=choices,
                 help=str(help_data.get("short-summary", "")),
-                takes_value=not is_no_wait,
+                takes_value=not is_switch,
             )
         )
     registered_aliases = {alias for option in options for alias in option.aliases}

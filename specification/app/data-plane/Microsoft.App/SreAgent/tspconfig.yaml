@@ -1,0 +1,8 @@
+# Compiles main.tsp into the Swagger that scripts/generate_sre_extension.py
+# reads. Run scripts/compile_data_plane_spec.py rather than editing the output.
+emit:
+  - "@azure-tools/typespec-autorest"
+options:
+  "@azure-tools/typespec-autorest":
+    emitter-output-dir: "{project-root}/.."
+    output-file: "{version-status}/{version}/threads.json"

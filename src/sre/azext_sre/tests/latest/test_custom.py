@@ -2083,10 +2083,10 @@ class IncidentDataPlaneTests(unittest.TestCase):
                 command._handler({})
 
     def test_endpoint_resolution_and_missing_endpoint(self):
+        endpoint = "https://myagent--1a2b3c4d.5e6f7a8b.eastus2.azuresre.ai"
         with patch("azext_sre.custom._resolve_agent_resource_id", return_value="/agent"), \
-             patch("azext_sre.custom._arm_request",
-                   return_value={"properties": {"agentEndpoint": "https://agent.example"}}):
-            self.assertEqual(_resolve_agent_endpoint(None, "agent", "rg"), "https://agent.example")
+             patch("azext_sre.custom._arm_request", return_value={"properties": {"agentEndpoint": endpoint}}):
+            self.assertEqual(_resolve_agent_endpoint(None, "agent", "rg"), endpoint)
         with patch("azext_sre.custom._resolve_agent_resource_id", return_value="/agent"), \
              patch("azext_sre.custom._arm_request", return_value={"properties": {}}), \
              self.assertRaises(CLIError):
@@ -2129,6 +2129,58 @@ class IncidentDataPlaneTests(unittest.TestCase):
                 else:
                     with self.assertRaises(HTTPError):
                         _data_plane_request(None, "agent", "rg", "GET", "/api/plan", missing_ok=missing_ok)
+
+    @staticmethod
+    def _failure(status, body=None, headers=None):
+        response = Response()
+        response.status_code = status
+        response.headers.update(headers or {})
+        if body is not None:
+            response._content = json.dumps(body).encode()
+            response.headers["Content-Type"] = "application/json"
+        return HTTPError("request failed", response=response)
+
+    def test_errors_keep_their_type_and_response_with_a_readable_message(self):
+        error = self._failure(400, {"title": "One or more validation errors occurred.",
+                                    "errors": {"Text": ["The Text field is required."]}})
+        with patch("azext_sre.custom._resolve_agent_endpoint", return_value="https://agent.example"), \
+             patch("azext_sre.custom.send_raw_request", side_effect=error), \
+             self.assertRaises(HTTPError) as raised:
+            _data_plane_request(None, "agent", "rg", "PUT", "/api/plan", body={})
+        self.assertIs(raised.exception.response, error.response)
+        self.assertEqual(str(raised.exception), "The agent rejected the request (400): One or more validation errors "
+                                                "occurred. Text: The Text field is required.")
+
+    def test_requests_are_sent_again_by_the_shared_rules(self):
+        # A GET after throttling, and a POST, which could start the agent twice, only after a 429 or 503 with
+        # Retry-After.
+        done = Response()
+        done.status_code = 200
+        done._content = b'{"id": "plan"}'
+        for method, failure, waits in (("GET", self._failure(429), [5]),
+                                       ("POST", self._failure(503, headers={"Retry-After": "2"}), [2]),
+                                       ("POST", self._failure(503), None)):
+            with self.subTest(method=method, headers=dict(failure.response.headers)), \
+                 patch("azext_sre.custom._resolve_agent_endpoint", return_value="https://agent.example"), \
+                 patch("azext_sre.custom.send_raw_request", side_effect=[failure, done]) as request, \
+                 patch("time.sleep") as sleep:
+                if waits is None:
+                    with self.assertRaises(HTTPError):
+                        _data_plane_request(None, "agent", "rg", method, "/api/plan")
+                    self.assertEqual(request.call_count, 1)
+                else:
+                    self.assertEqual(_data_plane_request(None, "agent", "rg", method, "/api/plan"), {"id": "plan"})
+                    self.assertEqual([call.args[0] for call in sleep.call_args_list], waits)
+
+    def test_a_refused_extension_request_names_the_roles_that_can_change_items(self):
+        from azext_sre.custom import _direct_extension_request
+        with patch("azext_sre.custom._resolve_agent_endpoint", return_value="https://agent.example"), \
+             patch("azext_sre.custom.send_raw_request", side_effect=self._failure(403)), \
+             self.assertRaises(CLIError) as raised:
+            _direct_extension_request(None, "agent", "rg", "PUT", "/api/v2/extendedAgent/tools/t", body={})
+        self.assertIn("Creating or changing items needs one of these roles on the agent: SRE Agent Author or SRE Agent "
+                      "Administrator", str(raised.exception))
+        self.assertIn("--role author", str(raised.exception))
 
 
 class ToolsShapeValidationTests(unittest.TestCase):

@@ -2,11 +2,12 @@
 # Copyright (c) Microsoft Corporation. All rights reserved.
 # Licensed under the MIT License. See License.txt in the project root for license information.
 #
-# Auto-discovery wiring: every AAZCommand/AAZCommandGroup subclass defined
-# in custom.py (and ONLY custom.py -- generated recipes under aaz/latest/
-# are untouched) is registered under its own AZ_NAME. There is no
+# Auto-discovery wiring: every AAZCommand subclass defined in custom.py or
+# data_plane.py (the agent data-plane commands), and every AAZCommandGroup
+# subclass defined in custom.py, is registered under its own AZ_NAME;
+# generated recipes under aaz/latest/ are untouched. There is no
 # hand-maintained per-command list to keep in sync when a new override is
-# added to custom.py.
+# added.
 #
 # The generated recipes under aaz/latest/sre/... are generated directly with
 # their final "sre ..." names (see scripts/generate_sre_extension.py) and are
@@ -28,7 +29,12 @@ def load_command_table(self, _):  # pylint: disable=unused-argument
 
     from azure.cli.core.aaz import AAZCommand, AAZCommandGroup
 
-    from . import custom
+    from . import custom, data_plane
+
+    # Modules whose AAZ subclasses override or add commands: custom.py for the
+    # ARM commands, data_plane.py for the agent data-plane ones.
+    override_modules = (custom, data_plane)
+    override_module_names = {module.__name__ for module in override_modules}
 
     def _is_custom_recipe(value):
         return (
@@ -36,14 +42,15 @@ def load_command_table(self, _):  # pylint: disable=unused-argument
             and issubclass(value, AAZCommand)
             and value is not AAZCommand
             and getattr(value, "AZ_NAME", None)
-            and value.__module__ == custom.__name__
+            and value.__module__ in override_module_names
         )
 
     from ._transformers import TABLE_TRANSFORMERS
 
-    recipes = [value for value in vars(custom).values() if _is_custom_recipe(value)]
+    recipes = [
+        value for module in override_modules for value in vars(module).values() if _is_custom_recipe(value)]
     if not recipes:
-        raise RuntimeError("azext_sre.custom registered no AAZ command recipes.")
+        raise RuntimeError("azext_sre.custom and azext_sre.data_plane registered no AAZ command recipes.")
     for recipe in recipes:
         table_transformer = TABLE_TRANSFORMERS.get(recipe.AZ_NAME)
         kwargs = {"table_transformer": table_transformer} if table_transformer else {}

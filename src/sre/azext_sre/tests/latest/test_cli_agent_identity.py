@@ -769,6 +769,17 @@ class AgentLifecycleTests(AgentCliTestCase):
         self.assertEqual(code, 0, errors)
         self.assertEqual(self.arm.agent_api_warmup, [404])
 
+    def test_start_sends_no_token_to_an_agent_endpoint_outside_https_azuresre_ai(self):
+        # The wait probes the endpoint ARM gives with a data-plane token, so it gets the check every call to the
+        # agent's API makes. Starting still succeeds.
+        self.arm.add_agent(properties={"powerState": "Stopped",
+                                       "agentEndpoint": "http://myagent.abc.swedencentral.azuresre.ai"})
+        code, _, errors = self.invoke("sre", "agent", "start", "-g", "rg", "-n", "myagent", "-o", "none")
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(self.arm.agent()["properties"]["powerState"], "Running")
+        self.assertEqual([request for request in self.arm.requests if request[1] == "/api/v2/extendedAgent/skills"],
+                         [])
+
     def test_start_stops_waiting_after_five_minutes_when_the_agents_api_never_replies(self):
         self.arm.add_agent(properties={"powerState": "Stopped"})
         clock = _ProbeClock(time.sleep)

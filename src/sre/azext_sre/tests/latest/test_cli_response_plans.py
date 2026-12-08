@@ -213,15 +213,14 @@ class _ResponsePlanCliTests:
         return {"id": AGENT_ID, "name": "myagent", "properties": {
             "incidentManagementConfiguration": {"type": platform} if platform else None}}
 
-    def _az(self, *arguments):
+    def _az(self, *arguments, target=("-g", "rg", "--agent-name", "myagent")):
         output, errors = io.StringIO(), io.StringIO()
         capture = logging.StreamHandler(errors)
         capture.setLevel(logging.WARNING)
         with redirect_stdout(output), redirect_stderr(errors), \
                 patch.object(logging.getLogger("cli"), "handlers", [capture]):
             try:
-                code = get_default_cli().invoke(
-                    ["sre", "response-plan", *arguments, "-g", "rg", "--agent-name", "myagent"], out_file=output)
+                code = get_default_cli().invoke(["sre", "response-plan", *arguments, *target], out_file=output)
             except SystemExit as ex:
                 code = ex.code
         return code, output.getvalue(), errors.getvalue()
@@ -541,6 +540,22 @@ class ResponsePlanArmRouteCliTests(_ResponsePlanCliTests, unittest.TestCase):
 
 class ResponsePlanDirectRouteCliTests(_ResponsePlanCliTests, unittest.TestCase):
     ROUTE = "direct"
+
+    def test_agent_url_works_with_a_default_group(self):
+        # A configured default group fills --resource-group, which --agent-url ignores rather than refuses.
+        self._plan("p")
+        Path(os.environ["AZURE_CONFIG_DIR"], "config").write_text("[defaults]\ngroup = rg\n", encoding="utf-8")
+        agent_url = ("--agent-url", f"https://{ENDPOINT_HOST}")
+        code, output, errors = self._az("list", target=agent_url)
+        self.assertEqual(code, 0, errors)
+        self.assertEqual([plan["name"] for plan in json.loads(output)], ["p"])
+        self.assertEqual({request[1] for request in self.azure.requests}, {"agent"})
+
+        self.azure.requests.clear()
+        code, _, errors = self._az("list", target=(*agent_url, "--agent-name", "myagent"))
+        self.assertEqual(code, 1)
+        self.assertIn("--agent-url can't be combined with --agent-name", errors)
+        self.assertEqual(self.azure.requests, [])
 
 
 if __name__ == "__main__":

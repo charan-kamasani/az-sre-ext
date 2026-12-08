@@ -3,8 +3,12 @@
 Status: Control-plane prerequisites (agent lifecycle, identity, RBAC,
 connectors, networking, runbook-extension mechanics) are built, unit-tested,
 and live-verified. Priority 1 — making threads/incidents actually usable from
-a terminal — has not started; it is blocked on two open design decisions, not
-on missing access or code (see Decisions below).
+a terminal — has started: the data plane is part of `az sre` (see
+[docs/shape-design.md](docs/shape-design.md#decision-3-one-cli-az-sre-for-both-planes)),
+the 28 planned commands are in
+[docs/data-plane-commands.md](docs/data-plane-commands.md), and seven preview
+`az sre thread` commands are built: six generated, and `thread wait` written
+by hand. All seven were checked against a live agent.
 
 ## Scope: control plane vs. data plane
 
@@ -33,12 +37,13 @@ hard part, creating a useful agent is.
 | `--data-connector-type` enum validation | Done | None | Implemented via `_DataConnectorTypeArgMixin`, mirroring the `--model-provider` fix exactly: case-insensitive validation/normalization of `kusto`/`mcp` and the other types, `CLIError` on invalid input, unit-tested (`test_custom.py`). This row was stale — the fix had already landed. |
 | Stale generic `Reader` role assignment cleanup | Done | None | Checked live against `mytestagent`'s scope and the `ckamasani-publishtest` resource group: no generic ARM `Reader` assignment remains, only the correct `SRE Agent Standard User` assignment. Nothing to clean up. |
 | Repo + CI/CD infrastructure | Done | None | Code lives in `charan-kamasani/az-sre-ext` (private). Minimal GitHub Actions CI (install deps → run unit tests → build wheel) runs green on every push. 188+ unit tests, offline/mocked. |
+| Shorthand-syntax note in the help of the ARM commands' free-text options | Not started | None | The generated ARM commands' string options also read a value that starts with `'`, or is exactly `null` or `??`, as AAZ shorthand syntax. The data-plane commands' free-text options end their help with a note that links to Azure CLI's guide (`TEXT_VALUES_NOTE`); a separate PR adds it to the ARM commands' free-text options. |
 
-### Data plane (`sre.azure.com` — agent runtime, NOT touched by `az sre`)
+### Data plane (the agent's own API — preview commands in `az sre`)
 
 | Feature | Status | Blocker | Next step |
 |---|---|---|---|
-| Threads & Incidents chat UI (Priority 1 — the actual job) | Not started | Depends on all control-plane prerequisites above (done). Open design decision: **read-write vs. read-only access model per role**, gated by client-authorization checks | Needs a decision from Paul before building starts — not an access or code problem. |
+| Threads & Incidents chat UI (Priority 1 — the actual job) | In progress: `az sre thread list`, `list-needs-attention`, `show`, `create`, `send` and `list-messages` (preview) are generated from a provisional API description, `thread wait` is written by hand on the generated message list, and all seven are live-verified, `list-needs-attention` as its own command in a preview build's live check on 2026-12-07 | The service publishes no API description yet; incident routes need an agent with an incident platform | Build the rest of phase 1 (`incident`, `approval`) from [docs/data-plane-commands.md](docs/data-plane-commands.md). The access model per role is the built-in SRE Agent roles, measured per route there. The next disposable agent can check the details still to confirm live, which the plan lists under [Still open](docs/data-plane-commands.md#still-open). |
 | Connector consent flow (first-time auth) | Investigated, closed as not CLI-fixable | The control plane has no public ARM action to initiate/complete OAuth consent (confirmed: no `getLoginLinks`-style operation exists anywhere in the SRE Agent control-plane source) | CLI now detects `consentStatus=PendingConsent` and surfaces a direct Azure Portal deep link via `connector show`/`list`/`create`/`update`. No further CLI work possible until the service adds a public consent-initiation action. |
 | Per-extension-type payload schema (field-level shapes for all 15 types) | 15 of 15 confirmed (`subagents` from live round trips on 2026-11-05); 13 of 15 live-verified end-to-end (PUT+GET round trip) against a real agent | None | None. |
 | Repo (code context for investigations) | Confirmed data-plane only, not something this CLI builds | N/A — architectural, not a gap | Confirmed via spec: `PUT /api/v2/repos/{repoName}` lives entirely on the agent's own data-plane endpoint. |
@@ -186,11 +191,20 @@ hard part, creating a useful agent is.
   CI immediately (GitHub Actions is disabled by policy on the EMU account);
   migrate to a shared org (`devdiv-microsoft`/`coreai-microsoft`) once the
   team is ready to collaborate on it.
+- Add the agent's data plane to `az sre` as preview groups instead of a
+  separate CLI (2026-11-19), and generate its commands with aaz-dev from a
+  provisional API description until the service publishes one. This
+  replaces the 2026-11-06 scope decision under Implementation progress,
+  which kept `az sre` to the control plane. See
+  [docs/shape-design.md](docs/shape-design.md#decision-3-one-cli-az-sre-for-both-planes).
 
 ## Open decisions needed from Paul
 
-1. **Read-write vs. read-only access model per role**, specifically for
-   threads/incidents — blocks the start of Priority 1 work.
+1. ~~**Read-write vs. read-only access model per role**, specifically for
+   threads/incidents~~ — resolved by the service: the built-in SRE Agent
+   roles decide what each caller can do, and each data-plane command's help
+   and 403 error name the roles that can run it (measured per route in
+   [docs/data-plane-commands.md](docs/data-plane-commands.md#roles)).
 2. ~~Connector consent flow design~~ — investigated and closed without
    needing Paul's input: the control plane has no public ARM action to
    initiate/complete OAuth consent at all, so there is no CLI-side design

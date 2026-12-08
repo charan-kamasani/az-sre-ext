@@ -19,11 +19,19 @@ src/sre/
     __init__.py       # SreCommandsLoader: registers the generated AAZ
                        # package, then layers custom.py recipes on top
     commands.py        # load_command_table: auto-discovers every
-                       # AAZCommand subclass in custom.py
+                       # AAZCommand subclass in custom.py and data_plane.py
     _help.py           # group examples applied after load (see comments)
     _params.py          # generated argument wiring
-    custom.py           # ALL hand-written behavior -- the only file you
-                       # should normally be editing
+    custom.py           # hand-written behavior of every command except
+                       # az sre thread -- where most edits go
+    data_plane.py       # hand-written behavior of the preview data-plane
+                       # commands (az sre thread)
+    agent_api.py        # rules every call to an agent's own API follows:
+                       # retries, error parsing and messages
+    roles.py            # the SRE Agent roles; imports nothing, so the
+                       # generator reads it too
+    data_plane_text.py  # help text and values the generator and
+                       # data_plane.py share; imports nothing either
     aaz/latest/sre/...  # generated recipes, DO NOT hand-edit
     tests/latest/
       test_sre.py       # generated scaffold test (left as-is)
@@ -32,8 +40,12 @@ src/sre/
   dist/                # built wheel artifacts (gitignored except CI)
 scripts/
   generate_sre_extension.py  # regenerates azext_sre/aaz from specification/
+  compile_data_plane_spec.py # compiles the data-plane TypeSpec to its Swagger
   generate_cli_reference.py  # regenerates docs/cli-reference.md
-specification/         # pinned SRE Agent Swagger (generator input)
+specification/         # pinned SRE Agent Swagger, plus the provisional
+                       # agent data-plane description (generator input)
+package.json           # the pinned TypeSpec compiler and emitter, with
+package-lock.json      # their hashes; install with npm ci
 .github/workflows/
   ci.yml               # unit tests (Python 3.13) -> reference drift check -> wheel build + clean-CLI verify
 .github/workflows-future/
@@ -63,9 +75,9 @@ and nothing is renamed or removed when the extension loads.
 3. `__init__.py` calls `load_aaz_command_table`, which imports and
    registers only the generated modules relevant to this path (e.g.
    `aaz/latest/sre/connector/_create.py`).
-4. `commands.load_command_table` scans `vars(custom)` for every
-   `AAZCommand`/`AAZCommandGroup` subclass defined *in custom.py itself*
-   (`value.__module__ == custom.__name__`) and registers each under its own
+4. `commands.load_command_table` scans `vars(custom)` and `vars(data_plane)`
+   for every `AAZCommand`/`AAZCommandGroup` subclass defined *in those
+   modules themselves* (`value.__module__`) and registers each under its own
    `AZ_NAME`, overwriting the generated entry of the same name.
 5. For `connector create`, `custom.ConnectorCreate` (a thin subclass of the
    generated `_GeneratedConnectorCreate`) wins. It mixes in
@@ -126,6 +138,12 @@ identity and `agent list-models`. Regenerate with
 `scripts/generate_sre_extension.py` from the pinned Swagger under
 `specification/` (api-version `2026-01-01`); see
 [CONTRIBUTING.md](../CONTRIBUTING.md#regenerating-the-generated-code).
+The preview `thread` commands, except `thread wait`, come from the same
+script and the provisional agent data-plane TypeSpec under
+`specification/app/data-plane`, which `scripts/compile_data_plane_spec.py`
+compiles to Swagger; what they add by hand, and `thread wait`, is in
+`data_plane.py` (see
+[data-plane-commands.md](data-plane-commands.md#how-the-commands-are-built)).
 
 ### Not regenerated (hand-maintained in `custom.py`)
 
