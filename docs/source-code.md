@@ -166,6 +166,13 @@ identity and `agent list-models`. Regenerate with
   overwrite silently breaks `-h` later, and the breakage can be dormant if
   the arg instance a mixin thinks it's touching isn't actually reachable at
   schema-build time for every sibling command using the same mixin.
+- **Adding a command that asks first** (`confirmation=...` in its
+  `@register_command`): mix in `_EndOfInputIsNoTerminalMixin`, as every
+  `delete` command does. Windows reports stdin from NUL as a terminal, so
+  knack asks and reads the end of input; the mixin cancels the command as
+  Azure CLI does without a terminal, where it would otherwise fail with an
+  unexpected `EOFError`. `QuestionAtEndOfInputTests` runs every such
+  command's question with stdin at its end.
 - **After any `custom.py` change**: rebuild the wheel
   (`python -m build --wheel` in `src/sre`) and reinstall it
   (`az extension remove --name sre` then `az extension add --source

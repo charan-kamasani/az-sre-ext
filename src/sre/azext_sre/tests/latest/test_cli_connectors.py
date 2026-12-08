@@ -27,6 +27,14 @@ UAMI_ID = (f"/subscriptions/{SUBSCRIPTION}/resourceGroups/rg"
            "/providers/Microsoft.ManagedIdentity/userAssignedIdentities/connector-identity")
 
 
+class EndOfInput(io.StringIO):
+    """Stdin from NUL on Windows: Python reports it as a terminal, so knack asks its question, and reading the answer
+    gives the end of input."""
+
+    def isatty(self):
+        return True
+
+
 class _FakeArm:
     """One agent and its connectors. A PUT replaces the whole connector, reads
     leave out the settings the service never returns, and listSecrets returns
@@ -209,6 +217,19 @@ class ConnectorCliTests(unittest.TestCase):
         self.assertEqual(code, 0, logs.errors)
         self.assertIsNone(self.arm.connector("kusto-prod"))
         self.assertIn(AGENT_ID.lower(), self.arm.resources)
+
+    def test_delete_with_stdin_at_its_end_is_cancelled_as_without_a_terminal(self):
+        # One hand-written command and one generated one; QuestionAtEndOfInputTests checks the rest.
+        before = copy.deepcopy(self.arm.resources)
+        for noun, name in (("knowledge", "docs"), ("connector", "kusto-prod")):
+            with self.subTest(noun=noun):
+                with patch("sys.stdin", EndOfInput()):
+                    code, _, logs = self._run("sre", noun, "delete", "-g", "rg", "--agent-name", "myagent", "-n", name)
+                self.assertEqual(code, 1)
+                self.assertIn("Unable to prompt for confirmation as no tty available. Use --yes.", logs.warnings)
+                self.assertIn("Operation cancelled", logs.errors)
+                self.assertEqual(self.arm.requests, [])
+        self.assertEqual(self.arm.resources, before)
 
     def test_update_refuses_to_drop_settings_the_service_never_returns(self):
         mcp_settings = {"authType": "BearerToken", "transport": "Http",
