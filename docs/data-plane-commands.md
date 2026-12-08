@@ -142,8 +142,9 @@ long instead, up to a minute. A POST, which could start the agent twice, is sent
 429 or 503 with `Retry-After`, which say the service didn't take the request on; a 502 or 504 can
 come back after the agent got it. A 500 is never sent again, since the API answers bad OData with
 one.
-Redirects aren't followed. The extension's other calls to the agent's API, such as those of the
-`tool` and `response-plan` commands, follow the same rules (`azext_sre/agent_api.py`).
+Redirects aren't followed. The `tool`, `response-plan` and other commands that call the agent's API
+through `custom.py`'s `_data_plane_request` share only these retry rules and the error messages
+(`azext_sre/agent_api.py`): they follow redirects, as Azure CLI's `send_raw_request` does.
 
 Like any Azure CLI string option, an option that takes free text, such as `--message`, `--filter`
 or `--title-contains`, reads a value that starts with a single quote, or is exactly `null` or `??`,
