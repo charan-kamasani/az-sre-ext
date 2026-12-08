@@ -107,6 +107,8 @@ class FakeAgentService:
         self.direct_list_key = "value"
         self.direct_put_answer = None
         self.trigger_answer = (200, {"success": True}, "application/json", {})
+        # The agentEndpoint that ARM gives for the agent.
+        self.agent_endpoint = f"https://{AGENT_HOST}"
         # ARM's answer to agent extension requests from a tenant outside Microsoft.
         self.arm_tenant_gate = False
         # Statuses the agent's API answers its next requests with, as its gateway does while it warms up.
@@ -131,7 +133,7 @@ class FakeAgentService:
         query = parse_qs(url.query)
         if path == AGENT_ID and request.method == "GET":
             return _response(request, 200, {
-                "id": AGENT_ID, "name": "myagent", "properties": {"agentEndpoint": f"https://{AGENT_HOST}"}})
+                "id": AGENT_ID, "name": "myagent", "properties": {"agentEndpoint": self.agent_endpoint}})
         if not path.startswith(AGENT_ID + "/"):
             return _response(request, 404, {"error": {"message": "fake ARM: no route"}})
         if self.arm_tenant_gate:
@@ -639,6 +641,27 @@ class ExtensionCommandCliTests(unittest.TestCase):
                     self.assertIn(location, err)
                     self.assertEqual(out.strip(), "")
                     self.assertEqual(self._posts_and_requests_to(REDIRECT_HOST), [("POST", AGENT_HOST)])
+
+    def test_the_agents_api_gets_a_token_only_at_an_https_azuresre_ai_endpoint(self):
+        # Commands on the agent's own API read its endpoint from the agent's ARM resource, as the thread commands do,
+        # and send it a data-plane token, so an endpoint other than https *.azuresre.ai is refused before that.
+        for endpoint in ("https://attacker.example", f"http://{AGENT_HOST}"):
+            with self.subTest(endpoint=endpoint):
+                self._reset()
+                self._seed_tools(1)
+                self.service.agent_endpoint = endpoint
+                code, out, err = self._az(*self._command("tool", "show", "-n", "t0"), route="direct")
+                self.assertNotEqual(code, 0)
+                self.assertIn(f"Refusing to call agent endpoint '{endpoint}'", err)
+                self.assertEqual(out.strip(), "")
+                self.assertEqual([(r.method, r.host) for r in self.service.requests], [("GET", ARM_HOST)])
+        self._reset()
+        self._seed_tools(1)
+        code, out, err = self._az(*self._command("tool", "show", "-n", "t0"), route="direct")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["name"], "t0")
+        self.assertEqual([(r.host, r.auth) for r in self.service.requests if r.host != ARM_HOST],
+                         [(AGENT_HOST, f"Bearer FAKE-TOKEN[{DATA_PLANE_AUDIENCE}]")])
 
     def test_plugin_install_needs_marketplace_plugin_and_source(self):
         for route in ("arm", "direct"):

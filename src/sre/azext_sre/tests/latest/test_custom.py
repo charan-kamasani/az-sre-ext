@@ -2083,10 +2083,10 @@ class IncidentDataPlaneTests(unittest.TestCase):
                 command._handler({})
 
     def test_endpoint_resolution_and_missing_endpoint(self):
+        endpoint = "https://myagent--1a2b3c4d.5e6f7a8b.eastus2.azuresre.ai"
         with patch("azext_sre.custom._resolve_agent_resource_id", return_value="/agent"), \
-             patch("azext_sre.custom._arm_request",
-                   return_value={"properties": {"agentEndpoint": "https://agent.example"}}):
-            self.assertEqual(_resolve_agent_endpoint(None, "agent", "rg"), "https://agent.example")
+             patch("azext_sre.custom._arm_request", return_value={"properties": {"agentEndpoint": endpoint}}):
+            self.assertEqual(_resolve_agent_endpoint(None, "agent", "rg"), endpoint)
         with patch("azext_sre.custom._resolve_agent_resource_id", return_value="/agent"), \
              patch("azext_sre.custom._arm_request", return_value={"properties": {}}), \
              self.assertRaises(CLIError):

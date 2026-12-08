@@ -49,8 +49,7 @@ from .aaz.latest.sre.thread import Send as _GeneratedThreadSend
 from .aaz.latest.sre.thread import Show as _GeneratedThreadShow
 from .aaz.latest.sre.thread import ShowSubagent as _GeneratedThreadShowSubagent
 from .custom import (
-    _agent_origin, _arg_value, _check_agent_target, _is_azuresre_https_url, _missing_agent_endpoint_error,
-    _validate_agent_url)
+    _agent_endpoint_origin, _arg_value, _check_agent_target, _is_azuresre_https_url, _validate_agent_url)
 from .data_plane_text import DEFAULT_THREAD_ORDER, TEXT_VALUES_NOTE, THREAD_FILTER_FIELDS
 from .roles import READ_ROLE_HELP, READ_ROLES, WRITE_ROLES
 
@@ -101,18 +100,14 @@ class _AgentApiClient(AAZMicrosoftAppDataPlaneClient):
 
     @classmethod
     def _arm_endpoint(cls, ctx, **kwargs):
-        """What the generated _build_base_url returns, except that an agent whose ARM resource has no agentEndpoint
-        yet, as while it's provisioning, gets a clear error rather than AAZ's plain 'ResourceNotFoundError', and that
-        an endpoint other than https *.azuresre.ai is refused."""
+        """What the generated _build_base_url returns, checked by custom.py's _agent_endpoint_origin, like every
+        agentEndpoint the extension sends a token to: an agent without one yet, as while it's provisioning, gets a
+        clear error rather than AAZ's plain 'ResourceNotFoundError', and an endpoint other than https *.azuresre.ai
+        is refused."""
         cls._fetch_endpoint(ctx, **kwargs)
         endpoint = ctx.selectors.endpoint.get()
         endpoint = endpoint.to_serialized_data() if has_value(endpoint) else None
-        if not endpoint:
-            raise _missing_agent_endpoint_error(_arg_value(ctx.args.agent_name))
-        origin = _agent_origin(endpoint)
-        if origin is None:
-            raise CLIError(f"Refusing to call agent endpoint {endpoint!r}: it is not an https endpoint on *.azuresre.ai.")
-        return origin
+        return _agent_endpoint_origin(endpoint, _arg_value(ctx.args.agent_name))
 
 
 def _reject_web_page(response):

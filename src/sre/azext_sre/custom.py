@@ -218,13 +218,11 @@ def _missing_agent_endpoint_error(agent_name):
 
 
 def _resolve_agent_endpoint(cli_ctx, agent_name, resource_group):
-    """Resolve the agent's data-plane URL through ARM."""
+    """The agent's data-plane origin, from its ARM resource, checked by _agent_endpoint_origin."""
     agent_resource_id = _resolve_agent_resource_id(cli_ctx, agent_name, resource_group)
     agent = _arm_request(cli_ctx, "GET", agent_resource_id, API_VERSION)
     endpoint = (agent.get("properties") or {}).get("agentEndpoint") if isinstance(agent, dict) else None
-    if not endpoint:
-        raise _missing_agent_endpoint_error(agent_name)
-    return endpoint
+    return _agent_endpoint_origin(endpoint, agent_name)
 
 
 def _is_azuresre_https_url(url):
@@ -258,6 +256,18 @@ def _agent_origin(url):
     except ValueError:
         return None
     return f"https://{parsed.hostname}" + (f":{port}" if port is not None else "")
+
+
+def _agent_endpoint_origin(endpoint, agent_name):
+    """The https origin of an agent's agentEndpoint from ARM, which a data-plane token is sent to. Every lookup of
+    agentEndpoint that sends a token uses this: an agent without one yet gets the missing-endpoint error, and an
+    endpoint other than https *.azuresre.ai is refused."""
+    if not endpoint:
+        raise _missing_agent_endpoint_error(agent_name)
+    origin = _agent_origin(endpoint)
+    if origin is None:
+        raise CLIError(f"Refusing to call agent endpoint {endpoint!r}: it is not an https endpoint on *.azuresre.ai.")
+    return origin
 
 
 def _validate_agent_url(agent_url):
@@ -4287,6 +4297,8 @@ def _wait_for_agent_api(cli_ctx, agent_id, agent_name):
         endpoint = properties.get("agentEndpoint") if isinstance(properties, dict) else None
         if not endpoint:
             return
+        # The probe sends a data-plane token, so the endpoint gets the check every other call to the agent's API makes.
+        endpoint = _agent_endpoint_origin(endpoint, agent_name)
         left = deadline - time.monotonic()
         while left > 0:
             if _agent_api_answers(cli_ctx, endpoint, min(AGENT_API_PROBE_TIMEOUT_SECONDS, left)):
