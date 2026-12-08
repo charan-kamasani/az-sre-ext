@@ -19,7 +19,7 @@ import os
 import tempfile
 import types
 import unittest
-from contextlib import ExitStack
+from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock, patch
@@ -4565,6 +4565,33 @@ class CommandRegistrationTests(unittest.TestCase):
         ]
         still_present = [name for name in retired if name in self.command_table]
         self.assertEqual(still_present, [], f"Retired duplicate commands still registered: {still_present}")
+
+
+class _EndOfInput(io.StringIO):
+    """Stdin from NUL on Windows: Python reports it as a terminal, so knack asks its question, and reading the answer
+    gives the end of input."""
+
+    def isatty(self):
+        return True
+
+
+class QuestionAtEndOfInputTests(unittest.TestCase):
+    """Stdin at its end counts as no terminal for every command that asks before it acts: the question warns that
+    it can't ask and isn't confirmed, so Azure CLI cancels the command before it sends anything."""
+
+    def test_every_question_is_unconfirmed_at_the_end_of_input(self):
+        command_table = SreCommandsLoader(cli_ctx=DummyCli()).load_command_table(None)
+        asking = {name: command for name, command in command_table.items() if command.confirmation}
+        self.assertTrue(asking, "No command asks first, so nothing was checked.")
+        for name, command in asking.items():
+            with self.subTest(command=name):
+                # What Azure CLI calls before the command runs, unless --yes is given.
+                with patch("sys.stdin", _EndOfInput()), redirect_stdout(io.StringIO()), \
+                        self.assertLogs("cli", level="WARNING") as logs:
+                    confirmed = command._user_confirmed(command.confirmation, {})
+                self.assertFalse(confirmed)
+                self.assertIn("Unable to prompt for confirmation as no tty available. Use --yes.",
+                              "\n".join(logs.output))
 
 
 class GeneratedCommandNamingTests(unittest.TestCase):

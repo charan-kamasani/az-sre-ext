@@ -1306,6 +1306,29 @@ class _RaiseOnWaitTimeoutMixin:
         return result
 
 
+# What Azure CLI says when it can't ask a question.
+_NO_TTY = "Unable to prompt for confirmation as no tty available."
+
+
+class _EndOfInputIsNoTerminalMixin:
+    """For a command registered with confirmation=...: knack's question before the command runs, except that stdin
+    at its end is taken as no terminal, as knack takes it: it warns that it can't ask, and Azure CLI cancels the
+    command before it sends anything.
+
+    Windows reports stdin from NUL as a terminal, so knack asks, and reading the answer gives the end of input.
+    knack (0.14) catches only NoTTYException there, so the command failed with an unexpected EOFError. Mix this
+    into every command that asks first; QuestionAtEndOfInputTests runs each one's question.
+    """
+
+    @staticmethod
+    def _user_confirmed(confirmation, command_args):
+        try:
+            return AAZCommand._user_confirmed(confirmation, command_args)
+        except EOFError:
+            logger.warning("%s Use --yes.", _NO_TTY)
+            return False
+
+
 # Agent properties the CLI sets (--monthly-unit-limit, --experimental-settings)
 # that the generated 2026-01-01 schema doesn't model, so its output drops them.
 _UNMODELED_AGENT_PROPERTIES = ("monthlyAgentUnitLimit", "experimentalSettings")
@@ -2877,7 +2900,7 @@ def _ctx_agent_id(ctx):
 
 
 @register_command("sre connector delete")
-class ConnectorDelete(_ConnectorNameCheckMixin, _GeneratedConnectorDelete):
+class ConnectorDelete(_EndOfInputIsNoTerminalMixin, _ConnectorNameCheckMixin, _GeneratedConnectorDelete):
     """Delete an Agent Connector.
 
     :example: Delete a connector without a prompt
@@ -4083,7 +4106,7 @@ class KnowledgeList(AAZCommand):
     "sre knowledge delete",
     confirmation="Are you sure you want to perform this operation?",
 )
-class KnowledgeDelete(AAZCommand):
+class KnowledgeDelete(_EndOfInputIsNoTerminalMixin, AAZCommand):
     """Remove a knowledge source.
 
     :example: Remove a knowledge source
@@ -4156,7 +4179,7 @@ class List(_GeneratedList):
 
 
 @register_command("sre agent delete")
-class Delete(_GeneratedDelete):
+class Delete(_EndOfInputIsNoTerminalMixin, _GeneratedDelete):
     """Delete an SRE Agent.
 
     :example: Delete an agent after confirming interactively
@@ -6469,7 +6492,7 @@ class _PinnedExtensionList(AAZCommand):
         return result
 
 
-class _PinnedExtensionDelete(AAZCommand):
+class _PinnedExtensionDelete(_EndOfInputIsNoTerminalMixin, AAZCommand):
     """Base for a noun-specific 'delete' facade."""
 
     _EXTENSION_TYPE = None
@@ -7813,7 +7836,7 @@ class ResponsePlanList(AAZCommand):
     "sre response-plan delete",
     confirmation="Delete this response plan and its instructions?",
 )
-class ResponsePlanDelete(AAZCommand):
+class ResponsePlanDelete(_EndOfInputIsNoTerminalMixin, AAZCommand):
     """Delete a response plan and its linked instructions.
 
     :example: Delete a plan
