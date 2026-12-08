@@ -227,10 +227,13 @@ class _AgentDataPlaneCommand:
         return error_type(text)
 
     def _not_found(self, message):
+        """The error for a 404 with the API's own message: the thread's, when the command names one, or else
+        agent_api's."""
         thread_id = _optional_arg(self.ctx.args, "thread_id")
         if thread_id:
             return ResourceNotFoundError(f"Thread '{thread_id}' wasn't found on the agent.")
-        return ResourceNotFoundError(f"The agent's API answered 404: {message}")
+        error_type, text = agent_api.general_error(404, message, False, self.ROLES, self._agent_url_given())
+        return error_type(text)
 
     def _page_message(self):
         """The error for a 500 with the agent's web page instead of an error body."""
