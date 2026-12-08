@@ -76,9 +76,11 @@ and nothing is renamed or removed when the extension loads.
    registers only the generated modules relevant to this path (e.g.
    `aaz/latest/sre/connector/_create.py`).
 4. `commands.load_command_table` scans `vars(custom)` and `vars(data_plane)`
-   for every `AAZCommand`/`AAZCommandGroup` subclass defined *in those
-   modules themselves* (`value.__module__`) and registers each under its own
-   `AZ_NAME`, overwriting the generated entry of the same name.
+   for every `AAZCommand` subclass defined *in those modules themselves*
+   (`value.__module__`), but only `vars(custom)` for `AAZCommandGroup`
+   subclasses, and registers each under its own `AZ_NAME`, overwriting the
+   generated entry of the same name. A group override therefore goes in
+   `custom.py`; one in `data_plane.py` isn't registered.
 5. For `connector create`, `custom.ConnectorCreate` (a thin subclass of the
    generated `_GeneratedConnectorCreate`) wins. It mixes in
    `_DataConnectorTypeArgMixin`, which merges real enum/help metadata into
