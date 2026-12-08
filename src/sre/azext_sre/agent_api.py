@@ -27,9 +27,12 @@ RETRY_STATUSES = (429, *GATEWAY_STATUSES)
 # The waits before each new try. When the service sends Retry-After, its wait is used instead, up to MAX_RETRY_AFTER.
 RETRY_DELAYS = (5, 10, 20)
 MAX_RETRY_AFTER = 60
-# Requests that are safe to send again. A POST, such as starting a thread or sending a message, could start the agent
-# twice, so it's sent again only when the service asks with Retry-After.
+# Requests that are safe to send again after any of RETRY_STATUSES.
 IDEMPOTENT_METHODS = ("GET", "PUT", "DELETE")
+# Any other request, such as a POST that starts a thread or sends a message, could start the agent twice, so it's sent
+# again only after one of these answers with Retry-After. A 429 or 503 says the service didn't take the request on,
+# while a 502 or 504 can come back after the agent got it.
+NOT_TAKEN_STATUSES = (429, 503)
 
 
 class DataPlaneRouteUnavailableError(CLIError):
@@ -50,10 +53,11 @@ def replace_message(error, message):
 
 def retry_delay(method, response, retries):
     """Seconds to wait before sending the request again after this error response, or None to give up."""
-    if retries >= len(RETRY_DELAYS) or getattr(response, "status_code", None) not in RETRY_STATUSES:
+    status = getattr(response, "status_code", None)
+    if retries >= len(RETRY_DELAYS) or status not in RETRY_STATUSES:
         return None
     retry_after = response.headers.get("Retry-After")
-    if method.upper() not in IDEMPOTENT_METHODS and not retry_after:
+    if method.upper() not in IDEMPOTENT_METHODS and not (retry_after and status in NOT_TAKEN_STATUSES):
         return None
     try:
         return min(max(float(retry_after), 0), MAX_RETRY_AFTER)

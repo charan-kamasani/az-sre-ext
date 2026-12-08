@@ -138,8 +138,10 @@ stopped or still starting. Hints that would need the agent's ARM resource, such 
 
 A GET, PUT or DELETE that gets a 429, 502, 503 or 504 is sent again up to three times, after 5, 10
 and 20 seconds, with a warning each time. When the service sends `Retry-After`, the CLI waits that
-long instead, up to a minute. A POST, which could start the agent twice, is sent again only when the
-service asks with `Retry-After`, and a 500 never is, since the API answers bad OData with one.
+long instead, up to a minute. A POST, which could start the agent twice, is sent again only after a
+429 or 503 with `Retry-After`, which say the service didn't take the request on; a 502 or 504 can
+come back after the agent got it. A 500 is never sent again, since the API answers bad OData with
+one.
 Redirects aren't followed. The extension's other calls to the agent's API, such as those of the
 `tool` and `response-plan` commands, follow the same rules (`azext_sre/agent_api.py`).
 

@@ -395,6 +395,20 @@ class ThreadCommandTests(unittest.TestCase):
         # It waits as long as the service asks, up to a minute.
         self.assertEqual([call.args for call in self.retry_waits.call_args_list], [(1,), (60,)])
 
+    def test_a_post_is_not_sent_again_after_a_502_or_504(self):
+        # A 502 or 504 can come back after the agent got the request, so even with Retry-After, sending a create again
+        # could start a second thread. A 429 or 503 with Retry-After is sent again (see the test above).
+        for status in (502, 504):
+            with self.subTest(status=status):
+                self.requests.clear()
+                self._route("POST", THREADS, (status, {"error": "Gateway"}, None, {"Retry-After": "1"}),
+                            (201, {"id": THREAD}))
+                code, _, errors = self._run("create", "--message", "Why?", "--no-wait")
+                self.assertNotEqual(code, 0)
+                self.assertIn(f"The agent's API isn't answering ({status}", errors)
+                self.assertEqual([call[:2] for call in self._calls()], [("POST", THREADS)])
+        self.retry_waits.assert_not_called()
+
     def test_a_web_page_instead_of_data_is_explained(self):
         # The agent's API answers a GET on a route it doesn't have with its web app's page and a 200.
         self._route("GET", f"{THREADS}/{THREAD}", (200, b"<!doctype html>", "text/html"))

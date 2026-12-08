@@ -2152,7 +2152,8 @@ class IncidentDataPlaneTests(unittest.TestCase):
                                                 "occurred. Text: The Text field is required.")
 
     def test_requests_are_sent_again_by_the_shared_rules(self):
-        # A GET after throttling, and a POST, which could start the agent twice, only when the service asks.
+        # A GET after throttling, and a POST, which could start the agent twice, only after a 429 or 503 with
+        # Retry-After.
         done = Response()
         done.status_code = 200
         done._content = b'{"id": "plan"}'

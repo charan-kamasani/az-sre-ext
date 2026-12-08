@@ -24,7 +24,7 @@ az sre agent delete -g myrg -n myagent -y
 minutes in testing. Until then that API answers 404 or 502, so commands that
 use it reported items as not found; they also send a GET, PUT or DELETE again
 after a 429, 502, 503 or 504 a few times, with a warning each time, and a POST
-only when the service asks with `Retry-After` (see
+only after a 429 or 503 with `Retry-After` (see
 [data-plane-commands.md](data-plane-commands.md#options-every-command-takes)).
 A delete whose retry finds the item gone counts as done, since the first try
 can have gone through. `--no-wait` skips the wait.
