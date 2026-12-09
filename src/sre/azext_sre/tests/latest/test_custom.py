@@ -4485,14 +4485,18 @@ class AgentUpdateCliTests(unittest.TestCase):
         self.assertEqual(method, "PATCH")
         self.assertEqual(body["properties"]["monthlyAgentUnitLimit"], 2000)
 
-    def test_put_keeps_the_existing_monthly_unit_limit(self):
+    def test_put_keeps_the_existing_monthly_unit_limit_and_feature_flags(self):
+        # The generated model has neither, so the PUT would leave them out: in the labs, an update without
+        # --experimental-settings turned the agent's feature flags off.
         del self.agent["properties"]["logConfiguration"]
         self.agent["properties"]["monthlyAgentUnitLimit"] = 700
+        self.agent["properties"]["experimentalSettings"] = {"EnableWorkspaceTools": True}
         code, errors = self._invoke("--tags", "env=test")
         self.assertEqual(code, 0, errors)
         method, body = self.requests[-1]
         self.assertEqual(method, "PUT")
         self.assertEqual(body["properties"]["monthlyAgentUnitLimit"], 700)
+        self.assertEqual(body["properties"]["experimentalSettings"], {"EnableWorkspaceTools": True})
 
 
 class ShowNetworkTests(unittest.TestCase):
