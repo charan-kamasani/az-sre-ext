@@ -235,7 +235,7 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         self._invoke("revoke", "--identity", self.OTHER_UAMI_ID, "--scope", self.SCOPE)
         self.assertEqual(self.assignments, [])
 
-    def test_uami_only_agent_requires_explicit_selection(self):
+    def test_uami_only_agent_with_several_uamis_requires_explicit_selection(self):
         self.agent["identity"].pop("principalId")
         self.agent["identity"]["type"] = "UserAssigned"
         self._invoke("grant", "--identity", self.UAMI_ID, "--scope", self.SCOPE)
@@ -246,10 +246,26 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         for action in ("grant", "list", "revoke"):
             with self.subTest(action=action):
                 _, errors = self._invoke(action, *self._scope_arguments(action), succeeds=False)
-                self.assertIn("system-assigned", errors)
+                self.assertIn("no system-assigned identity and has 2 user-assigned identities", errors)
+                self.assertIn(self.UAMI_ID, errors)
                 self.assertEqual(self.assignments, granted)
         self._invoke("revoke", "--identity", self.UAMI_ID, "--scope", self.SCOPE)
         self.assertEqual(self.assignments, [])
+
+    def test_uami_only_agent_with_one_uami_uses_it_by_default(self):
+        # As in a lab, where the agent's runtime configuration named that identity too.
+        self.agent["identity"] = {"type": "UserAssigned", "userAssignedIdentities": {
+            self.UAMI_ID: self.agent["identity"]["userAssignedIdentities"][self.UAMI_ID]}}
+        output, errors = self._invoke("grant", "--scope", self.SCOPE)
+        self.assertEqual({item["principalId"] for item in json.loads(output)}, {self.UAMI_PRINCIPAL})
+        self.assertIn(f"user-assigned identity '{self.UAMI_ID}'", errors)
+        output, _ = self._invoke("list")
+        self.assertCountEqual(json.loads(output), self.assignments)
+        self._invoke("revoke", "--scope", self.SCOPE)
+        self.assertEqual(self.assignments, [])
+        # Asking for the system-assigned identity still fails.
+        _, errors = self._invoke("list", "--identity", "system", succeeds=False)
+        self.assertIn("has no system-assigned managed identity", errors)
 
     def test_identity_selection_is_visible_even_when_list_is_empty(self):
         for arguments, principal, description in (

@@ -3523,20 +3523,21 @@ def _resolve_managed_resource_scope(cli_ctx, scope, target_subscription, target_
     )
 
 
-def _resolve_agent_principal_id(cli_ctx, agent_name, resource_group, identity="system"):
+def _resolve_agent_principal_id(cli_ctx, agent_name, resource_group, identity=None):
     """Resolve a selected identity from the agent's attached ARM metadata.
 
-    The default remains system-assigned, regardless of the identities
-    selected in the agent's runtime configuration.
+    Without a selection it's the system-assigned identity, regardless of the
+    identities selected in the agent's runtime configuration, or, on an agent
+    without one, its only user-assigned identity.
     """
-    if not isinstance(identity, str) or not identity.strip():
+    if identity is not None and (not isinstance(identity, str) or not identity.strip()):
         raise CLIError(
             "--identity must be 'system' or the full ARM resource ID of a "
             "user-assigned identity assigned to the agent."
         )
-    selector = identity.strip()
-    is_system = selector.casefold() == "system"
-    if not is_system and not re.fullmatch(
+    selector = identity.strip() if identity is not None else None
+    is_system = selector is not None and selector.casefold() == "system"
+    if selector is not None and not is_system and not re.fullmatch(
         r"/subscriptions/[^/\s?#]+/resourceGroups/[^/\s?#]+/providers/"
         r"Microsoft\.ManagedIdentity/userAssignedIdentities/[^/\s?#]+",
         selector, re.IGNORECASE,
@@ -3552,6 +3553,9 @@ def _resolve_agent_principal_id(cli_ctx, agent_name, resource_group, identity="s
         raise CLIError(
             f"Could not read managed identities for agent '{agent_name}' via 'az sre identity show'."
         )
+    if selector is None:
+        selector = _default_agent_identity(agent_name, assigned)
+        is_system = selector == "system"
     if is_system:
         selected = assigned
         description = "system-assigned identity"
@@ -3588,6 +3592,26 @@ def _resolve_agent_principal_id(cli_ctx, agent_name, resource_group, identity="s
     return principal_id
 
 
+def _default_agent_identity(agent_name, assigned):
+    """'system' when the agent has a system-assigned identity, or else the
+    resource ID of its only user-assigned identity."""
+    principal_id = assigned.get("principalId")
+    if isinstance(principal_id, str) and principal_id.strip():
+        return "system"
+    user_assigned = assigned.get("userAssignedIdentities")
+    identities = [key for key in user_assigned if isinstance(key, str)] if isinstance(user_assigned, dict) else []
+    if len(identities) == 1:
+        return identities[0]
+    if identities:
+        raise CLIError(
+            f"Agent '{agent_name}' has no system-assigned identity and has {len(identities)} user-assigned "
+            f"identities, so select one with --identity <ARM resource ID>: {', '.join(identities)}.")
+    raise CLIError(
+        f"Agent '{agent_name}' has no system-assigned managed identity principal ID. Run "
+        "'az sre identity assign --agent-name ... --resource-group ... --system-assigned' first, or "
+        "assign a user-assigned identity and select it with --identity <ARM resource ID>.")
+
+
 def _resolve_agent_resource_id(cli_ctx, agent_name, resource_group):
     """Resolve an agent's full ARM resource ID via 'sre agent show' -- the
     scope every 'sre access ...' command operates on (the agent itself,
@@ -3610,9 +3634,9 @@ class _ManagedResourceIdentityMixin:
         schema = super()._build_arguments_schema(*args, **kwargs)
         schema.identity = AAZStrArg(
             options=["--identity"],
-            help="Agent identity to target: 'system' (default), or the full ARM resource ID "
-            "of an assigned user-assigned identity. Does not change the agent's runtime identity.",
-            default="system",
+            help="Agent identity to target: 'system', or the full ARM resource ID of an assigned user-assigned "
+            "identity. Default: the system-assigned identity, or, on an agent without one, its only user-assigned "
+            "identity. Does not change the agent's runtime identity.",
         )
         return schema
 
@@ -3620,7 +3644,7 @@ class _ManagedResourceIdentityMixin:
         args = self.ctx.args
         return _resolve_agent_principal_id(
             self.cli_ctx, _arg_value(args.agent_name), _arg_value(args.resource_group),
-            _arg_value(getattr(args, "identity", "system")),
+            _arg_value(getattr(args, "identity", None)),
         )
 
 
@@ -3696,8 +3720,9 @@ class _ManagedResourceGroup(AAZCommandGroup):
     Grants/revokes the built-in 'Reader' + 'Monitoring Contributor' roles
     together on a subscription, resource group, or management group. Use
     --roles to pick different roles, e.g. Contributor or Monitoring Reader.
-    Defaults to the system-assigned identity. Use --identity with an
-    assigned user-assigned identity's ARM resource ID to target it instead.
+    Defaults to the system-assigned identity, or, on an agent without one, to
+    its only user-assigned identity. Use --identity with an assigned
+    user-assigned identity's ARM resource ID to target it instead.
     """
 
 
@@ -3705,7 +3730,8 @@ class _ManagedResourceGroup(AAZCommandGroup):
 class ManagedResourceGrant(_ManagedResourceScopeCommand):
     """Give the agent Reader and Monitoring Contributor on a scope.
 
-    Targets the system-assigned identity by default. Use --identity to
+    Targets the system-assigned identity by default, or, on an agent without
+    one, its only user-assigned identity. Use --identity to
     select an assigned user-assigned identity without changing runtime settings.
     Use --roles to grant a different set of roles.
 
@@ -3751,7 +3777,8 @@ class ManagedResourceRevoke(_ManagedResourceScopeCommand):
 
     Only removes these two roles (or the ones given with --roles) for the
     selected identity on the exact requested scope. Other identities, roles,
-    and scopes are unaffected. Defaults to the system-assigned identity.
+    and scopes are unaffected. Defaults to the system-assigned identity, or,
+    on an agent without one, to its only user-assigned identity.
 
     :example: Revoke access to a resource group
         az sre managed-resource revoke --agent-name myagent --resource-group myrg \\
@@ -3783,7 +3810,8 @@ class ManagedResourceList(_ManagedResourceIdentityMixin, AAZCommand):
 
     Shows role assignments under the current subscription for the selected
     identity, not just Reader and Monitoring Contributor. Defaults to the
-    system-assigned identity. Use --identity to select an assigned
+    system-assigned identity, or, on an agent without one, to its only
+    user-assigned identity. Use --identity to select an assigned
     user-assigned identity.
 
     :example: List what an agent can currently monitor
