@@ -61,7 +61,7 @@ from .aaz.latest.sre.thread import Send as _GeneratedThreadSend
 from .aaz.latest.sre.thread import Show as _GeneratedThreadShow
 from .aaz.latest.sre.thread import ShowSubagent as _GeneratedThreadShowSubagent
 from .custom import (
-    _agent_endpoint_origin, _arg_value, _check_agent_target, _decode_jwt_claims, _is_azuresre_https_url,
+    _agent_endpoint_origin, _arg_value, _check_agent_target, _is_azuresre_https_url, _token_object_id,
     _validate_agent_url)
 from .data_plane_text import APPROVAL_TIMEOUT_SECONDS, DEFAULT_THREAD_ORDER, TEXT_VALUES_NOTE, THREAD_FILTER_FIELDS
 from .roles import ADMIN_ROLE_HELP, ADMIN_ROLES, READ_ROLE_HELP, READ_ROLES, WRITE_ROLES
@@ -1022,10 +1022,10 @@ class _DecidesOnCommand(_OnAgentCommand):
         credential = self.ctx.get_login_credential()
         token = credential.get_token(*AAZMicrosoftAppDataPlaneClient._AAD_CREDENTIAL_SCOPES).token
         try:
-            object_id = _decode_jwt_claims(token).get("oid")
+            _, object_id = _token_object_id(token)
         except ValueError:
             object_id = None
-        if not isinstance(object_id, str) or not object_id:
+        if object_id is None:
             raise CLIError("Couldn't read your object ID from your Azure sign-in, and the decision must name it. Run "
                            "'az login' and try again.")
         return object_id

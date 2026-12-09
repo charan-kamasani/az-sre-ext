@@ -1,5 +1,6 @@
 """Data-plane `sre approval` commands, run through the real Azure CLI with a fake network."""
 
+import base64
 import json
 import unittest
 from unittest.mock import patch
@@ -332,11 +333,15 @@ class ApprovalCommandTests(AgentApiTestCase):
 
     def test_a_decision_names_your_object_id(self):
         self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
-        with patch.object(test_generated_thread, "DATA_PLANE_TOKEN", "e30.e30.sig"):
-            code, _, errors = self._run("reject", "-t", THREAD, "--approval-id", COMMAND, group="approval")
-        self.assertNotEqual(code, 0)
-        self.assertIn("Couldn't read your object ID from your Azure sign-in", errors)
-        self.assertNotIn("POST", [call[0] for call in self._calls()])
+        # A token without an oid claim, and one whose oid is blank.
+        blank = base64.urlsafe_b64encode(json.dumps({"oid": " "}).encode()).decode().rstrip("=")
+        for token in ("e30.e30.sig", f"e30.{blank}.sig"):
+            with self.subTest(token=token):
+                with patch.object(test_generated_thread, "DATA_PLANE_TOKEN", token):
+                    code, _, errors = self._run("reject", "-t", THREAD, "--approval-id", COMMAND, group="approval")
+                self.assertNotEqual(code, 0)
+                self.assertIn("Couldn't read your object ID from your Azure sign-in", errors)
+                self.assertNotIn("POST", [call[0] for call in self._calls()])
 
     def test_approve_says_the_decision_may_have_taken_effect_when_the_agent_doesnt_answer(self):
         self._waiting(_execution(COMMAND, "PendingAuthorization", "az group update -n rg", requiredScopes=ARM))
