@@ -578,8 +578,11 @@ There are two kinds of pending item:
   name the tool in a warning and point to the portal.
 
 Approving runs the command with the agent's own identity. If that identity is denied, the command
-waits for authorization (`PendingAuthorization`); approving it again then runs it once with
-the caller's permissions, on behalf of the caller. [Agent permissions](https://learn.microsoft.com/azure/sre-agent/permissions)
+waits for authorization (`PendingAuthorization`); approving it then runs it once with the caller's
+permissions, on behalf of the caller. A command can get there without an approval too: in the lab
+runs, read-only commands that the agent ran without asking waited for authorization, such as a
+container registry read, and a read of a network security rule that no longer existed, which
+failed with NotFound when run with the caller's permissions. [Agent permissions](https://learn.microsoft.com/azure/sre-agent/permissions)
 says only an SRE Agent Administrator can authorize that, and the agent doesn't keep the
 permissions. Only Administrator has `threads/approve/action`, so only Administrator can approve or
 reject.

@@ -338,9 +338,10 @@ DATA_PLANE_COMMAND_HELP = {
         "short": "Approve an agent command and wait until it has run.",
         "lines": [
             "In review mode, the agent can wait for approval before it runs a command, such as one that changes "
-            "resources. A command waiting with status Pending runs with the agent's own identity. If that identity "
-            "lacks a permission the command needs, the command waits again, with status PendingAuthorization; "
-            "approving it then runs it once with your own Azure permissions, which the agent doesn't keep.",
+            "resources. A command waiting with status Pending runs with the agent's own identity once approved. A "
+            "command that failed with that identity, such as for lack of a permission, waits with status "
+            "PendingAuthorization, whether it was approved or ran without an approval, as reads can; approving it "
+            "runs it once with your own Azure permissions, which the agent doesn't keep.",
             "It shows the agent command and asks before approving it, and --yes skips the question. For a command "
             "waiting with status PendingAuthorization, --use-my-permissions skips the question instead, with or "
             "without --yes, and --yes alone fails. A command waiting with status Pending runs with the agent's "
