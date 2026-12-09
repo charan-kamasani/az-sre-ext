@@ -158,7 +158,7 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertIn(f"would run with your own Azure permissions, for {ARM}\\r\\x1b[2K, because", errors)
         self.assertNotIn("POST", [call[0] for call in self._calls()])
 
-    def test_approve_warns_with_hidden_characters_in_the_agents_text_escaped(self):
+    def test_approve_errors_show_hidden_characters_in_the_agents_text_escaped(self):
         self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
         self._route("POST", _command_route("action"), (200, {"status": "Running"}))
         for result, said in (
@@ -256,17 +256,18 @@ class ApprovalCommandTests(AgentApiTestCase):
                       f"command '{COMMAND}' runs it with the agent's own identity.", errors)
         self.assertNotIn("POST", [call[0] for call in self._calls()])
 
-    def test_approve_says_how_to_go_on_when_the_command_waits_again(self):
+    def test_approve_fails_and_says_how_to_go_on_when_the_command_waits_again(self):
         self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
         self._route("POST", _command_route("action"), (200, {"status": "Running"}))
         self._route("GET", _command_route("status"),
                     (200, {"id": COMMAND, "status": "PendingAuthorization", "requiredScopes": ARM}))
         code, output, errors = self._run(*APPROVE, "--yes", group="approval")
-        self.assertEqual(code, 0, errors)
-        self.assertEqual(json.loads(output)["status"], "PendingAuthorization")
-        self.assertIn(f"because the agent's identity lacks a permission it needs: {ARM}. Approving it again runs it "
-                      f"with your own permissions: 'az sre approval approve --thread-id {THREAD} --approval-id "
-                      f"{COMMAND}'", errors)
+        self.assertEqual(code, 1, errors)
+        self.assertEqual(output, "")
+        self.assertIn(f"Approved agent command '{COMMAND}' in thread '{THREAD}', but the command is waiting for "
+                      "approval again, with status PendingAuthorization, because the agent's identity lacks a "
+                      f"permission it needs: {ARM}. Approving it again runs it with your own permissions: 'az sre "
+                      f"approval approve --thread-id {THREAD} --approval-id {COMMAND}'", errors)
 
     def test_approve_fails_when_the_command_ends_without_completing(self):
         self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
@@ -301,6 +302,17 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertEqual([call[:2] for call in self._calls()], [
             ("GET", MESSAGES), ("POST", _command_route("action", "kubectlExecution")),
             ("GET", _command_route("status", "kubectlExecution"))])
+
+    def test_reject_fails_unless_the_command_is_then_cancelled(self):
+        self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
+        self._route("POST", _command_route("action"), (200, {"status": "Running"}))
+        self._route("GET", _command_route("status"), (200, {"id": COMMAND, "status": "Running"}))
+        code, output, errors = self._run("reject", "-t", THREAD, "--approval-id", COMMAND, group="approval")
+        self.assertEqual(code, 1, errors)
+        self.assertEqual(output, "")
+        self.assertIn(f"Rejected agent command '{COMMAND}' in thread '{THREAD}', but the command's status is Running, "
+                      f"not Cancelled, so the rejection hasn't taken effect. 'az sre thread list-messages --thread-id "
+                      f"{THREAD}' with the same agent options shows the command's status.", errors)
 
     def test_decisions_need_a_command_that_waits_for_one(self):
         self._waiting(_execution(COMMAND, "Completed", "az group update -n rg --set tags.a=1"))

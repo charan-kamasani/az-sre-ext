@@ -1084,7 +1084,8 @@ class _DecidesOnCommand(_OnAgentCommand):
         return self._command_status()
 
     def _report(self, done):
-        """What to say about the command's status, which the command prints. done says what the decision was."""
+        """Fail unless the decision had its effect, with an error that names the command's status. done, which the
+        error starts with, says what the decision was."""
 
     def _output(self, *args, **kwargs):  # pylint: disable=unused-argument
         return self._result
@@ -1187,9 +1188,9 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
             progress.end()
 
     def _report(self, done):
-        """Fail when the wait ended first, naming the last status seen. Say how to go on when the command waits for
-        authorization again, as 'thread wait' does when a thread waits on the user, and fail when it ended without
-        completing, such as Failed or Cancelled."""
+        """Fail unless the command completed, so that it exits 0 only when the command ran, with an error that names
+        the command's status: the last one seen when the wait ended first; PendingAuthorization, with how to approve
+        it again, as 'thread wait' says how to answer the agent; or how it ended, such as Failed or Cancelled."""
         execution = self._result
         status = execution.get("status")
         if self._gave_up_after:
@@ -1197,13 +1198,13 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
             raise CLIError(f"{done}, but the command was still {status} after {self._gave_up_after} seconds{started}. "
                            f"{self._see_status()}")
         if status == "PendingAuthorization":
-            logger.warning(
-                "The command is waiting for approval again, because the agent's identity lacks a permission it needs: "
-                "%s. Approving it again runs it with your own permissions: 'az sre approval approve --thread-id %s "
-                "--approval-id %s' with the same agent options.",
-                _shown(execution.get("requiredScopes") or "not named"), _arg_value(self.ctx.args.thread_id),
-                _arg_value(self.ctx.args.approval_id))
-        elif status != "Completed":
+            scopes = _shown(execution.get("requiredScopes") or "not named")
+            raise CLIError(
+                f"{done}, but the command is waiting for approval again, with status PendingAuthorization, because "
+                f"the agent's identity lacks a permission it needs: {scopes}. Approving it again runs it with your own "
+                f"permissions: 'az sre approval approve --thread-id {_arg_value(self.ctx.args.thread_id)} "
+                f"--approval-id {_arg_value(self.ctx.args.approval_id)}' with the same agent options.")
+        if status != "Completed":
             error = _shown_lines(str(execution.get("error") or "").strip())
             reason = f": {error}" if error else ""
             raise CLIError(f"{done}, but the command ended with status {status}{reason}"
@@ -1214,7 +1215,7 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
 class ApprovalReject(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedApprovalApprove):
     __doc__ = f"""Reject an agent command.
 
-    The agent doesn't run the command, and goes on with the thread without it. Rejecting doesn't ask first. It prints the agent command's status.
+    The agent doesn't run the command, and goes on with the thread without it. Rejecting doesn't ask first. It exits with code 0 only when the rejection takes effect: the agent command's status is then Cancelled, so the agent won't run it, and it prints that status. With any other status, it exits with an error that names the status.
     {ADMIN_ROLE_HELP}
 
     :example: Reject a command the agent is waiting to run
@@ -1223,3 +1224,10 @@ class ApprovalReject(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedApprov
 
     ACTION = "cancel"
     DONE = "Rejected"
+
+    def _report(self, done):
+        """Fail unless the rejection took effect: the command's status is then Cancelled, so the agent won't run it."""
+        status = self._result.get("status")
+        if status != "Cancelled":
+            raise CLIError(f"{done}, but the command's status is {status}, not Cancelled, so the rejection hasn't "
+                           f"taken effect. {self._see_status()}")

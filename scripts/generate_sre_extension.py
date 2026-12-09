@@ -343,12 +343,12 @@ DATA_PLANE_COMMAND_HELP = {
             "waiting with status PendingAuthorization, --use-my-permissions skips the question instead, with or "
             "without --yes, and --yes alone fails. A command waiting with status Pending runs with the agent's "
             "identity, so --use-my-permissions doesn't apply to it, and a warning says so.",
-            "Then it waits for the agent command to run, and prints that command's status and output. The agent then "
-            "goes on with the thread. It exits with an error if the agent command ends without completing, such as "
-            f"when it fails or is cancelled, or if it hasn't started after {_TEXT.NOT_STARTED_SECONDS} seconds or is "
-            f"still running after {_APPROVAL_WAIT_MINUTES} minutes; the error names the command's status. If the agent "
-            "command waits with status PendingAuthorization again, it prints the status with a warning that says how "
-            "to approve it.",
+            "Then it waits for the agent command to run. When the agent command completes, it prints the command's "
+            "status and output and exits with code 0, and the agent goes on with the thread. If the agent command "
+            "fails, is cancelled, waits with status PendingAuthorization again, hasn't started after "
+            f"{_TEXT.NOT_STARTED_SECONDS} seconds or is still running after {_APPROVAL_WAIT_MINUTES} minutes, it exits "
+            "with an error that names the command's status; for PendingAuthorization, the error says how to approve "
+            "it again.",
             _ADMIN_ROLE_HELP,
         ],
     },

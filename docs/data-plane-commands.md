@@ -610,7 +610,9 @@ REST for agent commands (confirmed):
   service records the caller from the token. The CLI reads the object ID from the token it sends
   to the agent.
 - **Reject** (`cancel`) returns 200 `{"status": "Cancelled", ...}`, and the agent replies that the
-  request was denied. The command's tag write never happened in the live check.
+  request was denied. The command's tag write never happened in the live check. `reject` then
+  reads the status, and exits with code 0 only when it's `Cancelled`; with any other status, it
+  exits with an error that names it.
 - **Approve** (`run`) returns 200 `{"status": "Running", ...}`. The CLI then reads `/status` every
   second until it's no longer `Pending` or `Running`, and prints it. In the live check, an approved
   `az tag update` was `Completed` after about 14 seconds, with `executedBy` naming the agent's
@@ -620,9 +622,8 @@ REST for agent commands (confirmed):
     `Running`. In the live checks, the approved commands went straight to `Running`, so a command
     that stays `Pending` after it's approved is covered offline only (to confirm live).
   - If the agent's own identity can't run the command, the status becomes `PendingAuthorization`
-    and the item lists its `requiredScopes`. `approve` prints that status with a warning that
-    gives the command to approve it again, and exits 0, as `thread wait` does when the thread waits
-    on the user.
+    and the item lists its `requiredScopes`. `approve` then exits with an error that names that
+    status and gives the command to approve it again.
   - A command that fails for another reason went `PendingAuthorization` too when the agent's
     identity ran it: a tag update on a storage account that doesn't exist, in a group where that
     identity has Tag Contributor. Run with the caller's permissions, it then ended `Failed` with
@@ -643,13 +644,18 @@ REST for agent commands (confirmed):
   - That second call returned only when the command had finished (40 seconds in the test), so the
     CLI waits up to 10 minutes for it. The command was then `Completed`, with `executedBy` naming
     the caller. Whether a command can ask for another scope after that is to confirm live.
-  - If the command ends with a status other than `Completed` or `PendingAuthorization`, such as
-    `Failed` or `Cancelled`, it didn't complete, so `approve` exits with an error that gives the
-    status and the command's `error`. `Failed` was seen live, both for a command run with the
-    agent's identity and for one run with the caller's permissions. `Cancelled` after approving is
-    covered by offline tests only: cancelling the thread's run
-    (`POST /api/v1/threads/{threadId}/cancel`) or sending the thread a message didn't stop a
-    command that was already running, which went on to `Completed`.
+  - If the command ends with a status other than `Completed`, such as `Failed` or `Cancelled`, it
+    didn't complete, so `approve` exits with an error that gives the status and the command's
+    `error`. `Failed` was seen live, both for a command run with the agent's identity and for one
+    run with the caller's permissions. `Cancelled` after approving is covered by offline tests
+    only: cancelling the thread's run (`POST /api/v1/threads/{threadId}/cancel`) or sending the
+    thread a message didn't stop a command that was already running, which went on to
+    `Completed`.
+  - So `approve` exits with code 0 only when the command completed. The other outcomes after the
+    decision, such as `Failed`, `PendingAuthorization` or a wait that ended first, exit with code
+    1, and the error names the command's status: Azure CLI documents only exit codes 0 to 3
+    (success, an error, a parser error and a missing resource), so the outcomes don't get codes of
+    their own.
 - The decision may have taken effect when its call gets no answer, gets a gateway error (502, 503 or
   504) instead, or is interrupted, so the CLI then says so and which command shows the command's
   status. A gateway may give up on the long call that runs a command with the caller's permissions
