@@ -265,7 +265,10 @@ commands only show, replace or delete connectors that are knowledge sources.
 Connector names must be 2 to 32 letters, digits and hyphens, starting with a
 letter and ending with a letter or digit. The CLI checks this before it sends
 anything, and refuses `.`, `..` and names with `/` or `\` on every connector
-command, because they would change which resource the request reaches.
+command, because they would change which resource the request reaches. An
+agent can still have a connector whose name breaks the rule, such as a
+knowledge source named `runbook.md`: the other commands take its name, and
+`--overwrite` on `connector create` or `knowledge create` replaces it.
 
 `list-secret` prints secrets in plain text. It disables HTTP tracing for its
 own request, so `--debug` doesn't log them, but anything you pipe or save is
