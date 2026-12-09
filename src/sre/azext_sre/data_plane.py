@@ -1132,6 +1132,10 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
                     f"The agent is waiting for approval to run this command in thread '{thread_id}': {command}."
                     f"{note} Approving runs it with the agent's own identity. Approve it?")
             return
+        # The scope of the token that the agent gets on the caller's behalf to run the command: a downstream one, such
+        # as Azure Resource Manager's in the command's requiredScopes, not the agent API's own. The agent-wide oboScope
+        # overrides requiredScopes when it isn't null. It was null in every live check, so when the agent sets it is
+        # still to confirm live.
         scope = (self._call(_ApprovalShowOboScope) or {}).get("scope") or execution.get("requiredScopes")
         if not scope:
             raise CLIError(

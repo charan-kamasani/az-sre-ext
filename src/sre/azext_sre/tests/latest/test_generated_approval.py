@@ -177,7 +177,10 @@ class ApprovalCommandTests(AgentApiTestCase):
         # Approving with your permissions answers once the command has run, still saying Running.
         self._route("POST", _command_route("action"), (200, {"status": "Running", "completedTimestamp": "now"}))
         self._route("GET", _command_route("status"), (200, {"id": COMMAND, "status": "Completed"}))
-        for obo_scope, scope in ((None, ARM), ("api://agent/.default", "api://agent/.default")):
+        # Without the agent-wide oboScope, the command's requiredScopes; with it, the oboScope, here another
+        # downstream API's.
+        log_analytics = "https://api.loganalytics.io/.default"
+        for obo_scope, scope in ((None, ARM), (log_analytics, log_analytics)):
             with self.subTest(obo_scope=obo_scope):
                 self.requests.clear()
                 self.timeouts.clear()

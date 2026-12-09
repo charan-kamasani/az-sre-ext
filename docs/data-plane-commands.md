@@ -631,8 +631,10 @@ REST for agent commands (confirmed):
     `approve` prints as the service wrote it.
   - Approving a `PendingAuthorization` command asks first with the scope it runs under, and sends
     `run` again with the header `x-sreagent-obo-scope: <scope>`, so the command runs with the
-    caller's permissions. The scope comes from `GET /api/v1/agentIdentity/oboScope`, or from
-    `requiredScopes` when that returns `{"scope": null}`, as it did in the test
+    caller's permissions. The scope is that of the token the agent gets on the caller's behalf to
+    run the command, a downstream one such as Azure Resource Manager's, not the agent API's own.
+    It comes from `GET /api/v1/agentIdentity/oboScope`, or from the command's `requiredScopes`
+    when that returns `{"scope": null}`, as it did in the test
     (`https://management.core.windows.net/.default`). With neither, the CLI points to the portal.
   - Because that runs with the caller's own permissions, `--yes` alone doesn't approve it: the
     CLI fails, names `--use-my-permissions`, and says the command would run with the caller's
