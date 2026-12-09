@@ -380,13 +380,29 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertIn(f"'az sre thread list-messages --thread-id {THREAD}' with the same agent options shows the "
                       "command's status.", errors)
 
-        self._route("GET", _command_route("status"), (200, {"id": COMMAND, "status": "Running"}))
+    def test_approve_stops_waiting_with_the_status_it_last_saw(self):
+        self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
+        self._route("POST", _command_route("action"), (200, {"status": "Running"}))
         self._use_a_fake_clock()
-        with patch.object(data_plane, "APPROVAL_TIMEOUT_SECONDS", 3):
-            code, _, errors = self._run(*APPROVE, "--yes", group="approval")
-        self.assertEqual(code, 1)
-        self.assertIn("but checking on the command failed: The command was still running after 3 seconds.", errors)
-        self.assertEqual([call.args for call in self.sleep.call_args_list], [(1,), (1,), (1,)])
+        see_status = (f"'az sre thread list-messages --thread-id {THREAD}' with the same agent options shows the "
+                      "command's status.")
+        # A command still Pending hasn't started, so approve stops sooner than for one that's running.
+        for statuses, said, seconds in (
+                (("Pending",), "Pending after 2 seconds, so it hasn't started.", 2),
+                (("Pending", "Running"), "Running after 5 seconds.", 5)):
+            with self.subTest(statuses=statuses):
+                self.sleep.reset_mock()
+                self._route("GET", _command_route("status"),
+                            *((200, {"id": COMMAND, "status": status}) for status in statuses))
+                with patch.object(data_plane, "NOT_STARTED_SECONDS", 2), \
+                        patch.object(data_plane, "APPROVAL_TIMEOUT_SECONDS", 5):
+                    code, output, errors = self._run(*APPROVE, "--yes", group="approval")
+                self.assertEqual(code, 1, errors)
+                self.assertEqual(output, "")
+                self.assertIn(f"Approved agent command '{COMMAND}' in thread '{THREAD}', but the command was still "
+                              f"{said} {see_status}", errors)
+                self.assertNotIn("checking on the command failed", errors)
+                self.assertEqual(self.sleep.call_count, seconds)
 
     def test_interrupting_approve_says_the_decision_was_sent(self):
         self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))

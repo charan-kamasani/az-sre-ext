@@ -22,3 +22,7 @@ THREAD_FILTER_FIELDS = "source, title, id, incidentId, incidentStatus, threadOri
 # It's also the read timeout of the request that approves a command with the caller's permissions, which the service
 # answers only once the command has run.
 APPROVAL_TIMEOUT_SECONDS = 600
+
+# How long 'thread wait' waits for the agent to start on the last message, and 'approval approve' for the approved
+# agent command to start running, before they give up, in seconds. Both commands' help gives it.
+NOT_STARTED_SECONDS = 60

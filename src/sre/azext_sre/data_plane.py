@@ -63,7 +63,8 @@ from .aaz.latest.sre.thread import ShowSubagent as _GeneratedThreadShowSubagent
 from .custom import (
     _agent_endpoint_origin, _arg_value, _check_agent_target, _is_azuresre_https_url, _token_object_id,
     _validate_agent_url)
-from .data_plane_text import APPROVAL_TIMEOUT_SECONDS, DEFAULT_THREAD_ORDER, TEXT_VALUES_NOTE, THREAD_FILTER_FIELDS
+from .data_plane_text import (
+    APPROVAL_TIMEOUT_SECONDS, DEFAULT_THREAD_ORDER, NOT_STARTED_SECONDS, TEXT_VALUES_NOTE, THREAD_FILTER_FIELDS)
 from .roles import ADMIN_ROLE_HELP, ADMIN_ROLES, READ_ROLE_HELP, READ_ROLES, WRITE_ROLES
 
 logger = get_logger(__name__)
@@ -74,8 +75,6 @@ AGENT_API_CLIENT = "SreAgentApiClient_sre"
 
 WAIT_TIMEOUT_SECONDS = 3600
 WAIT_INTERVAL_SECONDS = 1
-# How long 'thread wait' waits for the agent to start on the last message before it gives up.
-NOT_STARTED_SECONDS = 60
 # There's no largest page, so this only bounds how much each request returns.
 MESSAGES_PAGE_SIZE = 100
 # The largest --top and --skip, since the API description declares them as 32-bit integers.
@@ -494,7 +493,7 @@ def _pending_questions(messages):
 class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMessages):
     __doc__ = f"""Wait until the agent stops working on a thread.
 
-    Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the command says so. The command fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message after 60 seconds.
+    Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the command says so. The command fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message after {NOT_STARTED_SECONDS} seconds.
     {READ_ROLE_HELP}
 
     :example: Wait up to 10 minutes for the agent's reply
@@ -1095,6 +1094,8 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
 
     ACTION = "run"
     DONE = "Approved"
+    # How many seconds the wait for the command took when it ended first, or None.
+    _gave_up_after = None
 
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
@@ -1156,28 +1157,41 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
             raise CLIError("Operation cancelled.")
 
     def _outcome(self):
-        """Wait until the approved command has run, or waits for something else."""
-        deadline = time.monotonic() + APPROVAL_TIMEOUT_SECONDS
+        """Wait until the approved command has run, or waits for something else, and return its status. Stop
+        waiting if it's still Pending after NOT_STARTED_SECONDS, so it hasn't started, or is still running after
+        APPROVAL_TIMEOUT_SECONDS, and return the last status seen; _report then fails."""
+        start = time.monotonic()
+        started = False
+        self._gave_up_after = None
         progress = self.cli_ctx.get_progress_controller()
         progress.begin()
         try:
             while True:
                 progress.add(message="Waiting for the command to run")
                 execution = self._command_status()
-                if execution.get("status") not in ("Pending", "Running"):
-                    break
-                if time.monotonic() >= deadline:
-                    raise CLIError(f"The command was still running after {APPROVAL_TIMEOUT_SECONDS} seconds.")
+                status = execution.get("status")
+                if status == "Running":
+                    started = True
+                elif status != "Pending":
+                    return execution
+                limit = APPROVAL_TIMEOUT_SECONDS if started else NOT_STARTED_SECONDS
+                if time.monotonic() - start >= limit:
+                    self._gave_up_after = limit
+                    return execution
                 time.sleep(WAIT_INTERVAL_SECONDS)
         finally:
             progress.end()
-        return execution
 
     def _report(self, done):
-        """Say how to go on when the command waits for authorization again, as 'thread wait' does when a thread
-        waits on the user, and fail when it ended without completing, such as Failed or Cancelled."""
+        """Fail when the wait ended first, naming the last status seen. Say how to go on when the command waits for
+        authorization again, as 'thread wait' does when a thread waits on the user, and fail when it ended without
+        completing, such as Failed or Cancelled."""
         execution = self._result
         status = execution.get("status")
+        if self._gave_up_after:
+            started = ", so it hasn't started" if status == "Pending" else ""
+            raise CLIError(f"{done}, but the command was still {status} after {self._gave_up_after} seconds{started}. "
+                           f"{self._see_status()}")
         if status == "PendingAuthorization":
             logger.warning(
                 "The command is waiting for approval again, because the agent's identity lacks a permission it needs: "

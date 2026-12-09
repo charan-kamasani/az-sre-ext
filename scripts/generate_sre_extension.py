@@ -232,7 +232,7 @@ DATA_PLANE_ARGS = {
         "help": {"short": "The command's ID: its id in 'az sre approval list'."},
     },
 }
-# The approval wait in 'approval approve's help, which data_plane.py waits in seconds.
+# The approval wait in 'approval approve's help, which data_plane.py waits in seconds once the command is running.
 _APPROVAL_WAIT_MINUTES = _TEXT.APPROVAL_TIMEOUT_SECONDS // 60
 _AGENT_URL_HELP = (
     "For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and "
@@ -343,10 +343,12 @@ DATA_PLANE_COMMAND_HELP = {
             "waiting with status PendingAuthorization, --use-my-permissions skips the question instead, with or "
             "without --yes, and --yes alone fails. A command waiting with status Pending runs with the agent's "
             "identity, so --use-my-permissions doesn't apply to it, and a warning says so.",
-            f"Then it waits up to {_APPROVAL_WAIT_MINUTES} minutes for the agent command to run, and prints that "
-            "command's status and output. The agent then goes on with the thread. It exits with an error if the agent "
-            "command ends without completing, such as when it fails or is cancelled. If the agent command waits with "
-            "status PendingAuthorization again, it prints the status with a warning that says how to approve it.",
+            "Then it waits for the agent command to run, and prints that command's status and output. The agent then "
+            "goes on with the thread. It exits with an error if the agent command ends without completing, such as "
+            f"when it fails or is cancelled, or if it hasn't started after {_TEXT.NOT_STARTED_SECONDS} seconds or is "
+            f"still running after {_APPROVAL_WAIT_MINUTES} minutes; the error names the command's status. If the agent "
+            "command waits with status PendingAuthorization again, it prints the status with a warning that says how "
+            "to approve it.",
             _ADMIN_ROLE_HELP,
         ],
     },

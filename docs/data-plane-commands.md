@@ -612,9 +612,13 @@ REST for agent commands (confirmed):
 - **Reject** (`cancel`) returns 200 `{"status": "Cancelled", ...}`, and the agent replies that the
   request was denied. The command's tag write never happened in the live check.
 - **Approve** (`run`) returns 200 `{"status": "Running", ...}`. The CLI then reads `/status` every
-  second until it's no longer `Pending` or `Running`, for up to 10 minutes, and prints it. In the
-  live check, an approved `az tag update` was `Completed` after about 14 seconds, with
-  `executedBy` naming the agent's identity, and the agent went on with the thread.
+  second until it's no longer `Pending` or `Running`, and prints it. In the live check, an approved
+  `az tag update` was `Completed` after about 14 seconds, with `executedBy` naming the agent's
+  identity, and the agent went on with the thread.
+  - The CLI stops waiting with an error that names the last status it saw: after 60 seconds if
+    the command is still `Pending`, since it hasn't started, and after 10 minutes if it's still
+    `Running`. In the live checks, the approved commands went straight to `Running`, so a command
+    that stays `Pending` after it's approved is covered offline only (to confirm live).
   - If the agent's own identity can't run the command, the status becomes `PendingAuthorization`
     and the item lists its `requiredScopes`. `approve` prints that status with a warning that
     gives the command to approve it again, and exits 0, as `thread wait` does when the thread waits
@@ -836,8 +840,9 @@ the earlier commands at tag `data-plane-thread-incident`.
 4. **Approval details marked "to confirm live" above:** whether a thread can wait on several
    agent commands at once, `kubectlExecution` and `psqlExecution` commands (only `azCliExecution`
    was seen), an agent whose `oboScope` isn't null, whether a command can ask for another scope
-   after it ran with the caller's permissions, and whether a gateway gives up on the long call
-   that runs it. A command that ends `Cancelled` after it was approved is covered offline only.
+   after it ran with the caller's permissions, whether an approved command can stay `Pending`, and
+   whether a gateway gives up on the long call that runs it. A command that ends `Cancelled` after
+   it was approved is covered offline only.
 5. **Which commands the agent runs without approval in review mode:** every command that changed
    resources waited, and one read-only command, `az group wait`, ran without asking, seen once.
    The `approval` help says only that the agent can ask before it runs a command, such as one
