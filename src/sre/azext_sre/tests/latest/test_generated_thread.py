@@ -843,6 +843,48 @@ class ThreadCommandTests(AgentApiTestCase):
                          {"threadId": THREAD, "state": "Idle", "reply": "What would you like me to do?"})
         self.assertEqual(self._invoke("list-messages", "-t", THREAD), messages)
 
+    def test_reply_keeps_only_the_agents_answer(self):
+        # The kinds of message the labs' threads had: the agent's prose, which stays, and the rest, which is marked.
+        def step(number, text, field):
+            return _live_message(number, "SREAgent", text, **{field: {"status": "Completed"}})
+        messages = [
+            _live_message(1, "User", "Why is checkout slow?"),
+            _live_message(2, "SREAgent", "**Planning**\n\nI should check the metrics.", messageType="Reasoning"),
+            _live_message(3, "SREAgent", "I'll check the metrics first."),
+            _live_message(4, "SREAgent", "Skill: performance-incidents (SKILL.md)", messageType="SkillRead",
+                          skillReadResult={"name": "performance-incidents"}),
+            step(5, "MCP Tool: Monitor Workspace Log Query (Completed)", "mcpToolExecution"),
+            step(6, "Terminal: python3 - <<'PY'\nprint(1)\nPY (exit 0)", "terminalResult"),
+            step(7, "Read file: memory: checkout.md", "readFileResult"),
+            step(8, "Created file: tmp/report.html (52 lines)", "fileWriteResult"),
+            step(9, "Hook: compliance-check (Completed)", "hookExecution"),
+            step(10, 'Tool Search: "cost" (2 tools)', "toolSearchToolResult"),
+            step(11, "Parallel subagent execution: 1 completed, 0 failed (Check claims)", "taskToolExecutionGroup"),
+            step(12, "Memory Search: Found 0 relevant results", "memorySearchResult"),
+            step(13, 'Web Search: "checkout latency" (18 results)', "webSearchToolResult"),
+            step(14, "Grep Search: Found 3 matches in 1 files for query 'latency'", "grepSearchResult"),
+            step(15, "Live report created: Checkout health", "liveReportCard"),
+            _live_message(16, "SREAgent", "Find VM performance specialist agent (Completed)",
+                          messageType="RemoteAgentTool", remoteAgentToolExecution={"status": "Completed"}),
+            _live_message(17, "SREAgent", "Analyzing the metric: Percentage CPU", messageType="IntermediateUpdate"),
+            _live_message(18, "SREAgent", "## Summary\nCPU was low.", messageType="IntermediateUpdate"),
+            _live_message(19, "SREAgent", '```chart-data\n{"type":"line","title":"CPU"}\n```\n'),
+            _live_message(20, "SREAgent", '```chart-data\n{"type":"areaCorrelation"}\n```\n\nRequests rose with '
+                                          "latency."),
+            _live_message(21, "SREAgent", '[SCHEDULED_TASK_CREATED]{"taskId":"1","taskName":"Weekly review"}'
+                                          "[/SCHEDULED_TASK_CREATED]"),
+            _live_message(22, "SREAgent", "Question: Which environment?",
+                          userQuestion={"question": "Which environment?", "status": "Answered"}),
+            _live_message(23, "SREAgent", "The database is the bottleneck."),
+            _live_message(24, "SREAgent", "# Session Insights\n\n## TIMELINE", messageType="TrajectoryInsight"),
+        ]
+        self._route("POST", MESSAGES, (201, {"id": EMPTY_ID, "text": "Why is checkout slow?"}))
+        self._route("GET", MESSAGES, (200, {"value": messages, "state": "Idle"}))
+        self.assertEqual(self._invoke("send", "-t", THREAD, "--message", "Why is checkout slow?")["reply"],
+                         "I'll check the metrics first.\n\nRequests rose with latency.\n\nQuestion: Which environment?"
+                         "\n\nThe database is the bottleneck.")
+        self.assertEqual(self._invoke("list-messages", "-t", THREAD), messages)
+
     def test_list_messages_pages_until_a_short_page(self):
         page = [_message("SREAgent", str(i)) for i in range(100)]
         self._route("GET", MESSAGES, (200, {"value": page, "state": "Idle"}),
@@ -1275,6 +1317,22 @@ class ThreadCommandTests(AgentApiTestCase):
                     (200, {"value": [prompt, answer], "state": "Idle"}))
         self.assertEqual(self._invoke("wait", "-t", THREAD), {"threadId": THREAD, "state": "Idle", "reply": "TASKOK"})
         self.assertEqual(self._invoke("list-messages", "-t", THREAD), [prompt, answer])
+
+    def test_wait_leaves_an_alert_or_an_http_triggers_call_out_of_the_reply(self):
+        # As in the labs: an incident platform's thread opens with the alert, and an HTTP trigger's with its call,
+        # each written as the agent's message.
+        alert = _live_message(1, "SREAgent", '```incident-alert\n{"alertId":"a1b2","alertRule":"cpu-high"}\n```\n')
+        call = _live_message(1, "SREAgent", '[HTTP_TRIGGER_EXECUTION]{"taskName":"triage","payload":{}}'
+                                            "[/HTTP_TRIGGER_EXECUTION]")
+        opener = _live_message(2, "SREAgent", "Alert received.\n\nInitiating investigation.")
+        answer = _live_message(3, "SREAgent", "CPU is back to normal.")
+        for messages, reply in (([alert, opener, answer], "Alert received.\n\nInitiating investigation.\n\nCPU is back "
+                                                          "to normal."),
+                                ([call, answer], "CPU is back to normal.")):
+            with self.subTest(first=messages[0]["text"][:20]):
+                self._route("GET", MESSAGES, (200, {"value": messages, "state": "Idle"}))
+                self.assertEqual(self._invoke("wait", "-t", THREAD),
+                                 {"threadId": THREAD, "state": "Idle", "reply": reply})
 
 
 if __name__ == "__main__":

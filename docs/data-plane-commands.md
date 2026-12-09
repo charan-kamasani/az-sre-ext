@@ -276,12 +276,12 @@ REST:
   replies were done in 2 to 5 seconds. It may only start after the call returns (to confirm
   live), so unless `--no-wait` is given, the CLI then waits like `thread wait`, which doesn't count
   on that timing.
-- Output: `{"threadId", "state", "reply"}`, where `reply` is the text of the agent's messages since
-  the last user message, without the agent's reasoning summaries, which the service marks with
-  `messageType` `Reasoning` and `list-messages` returns. With `--no-wait`, the thread the service
-  returned. If the wait fails or is interrupted after the thread was created, the CLI says so and
-  prints the `thread wait` command that keeps waiting, since running `create` again would start a
-  second thread.
+- Output: `{"threadId", "state", "reply"}`, where `reply` is the text of the agent's answer since
+  the last user message, without the agent's reasoning summaries, its notes on the way, its steps
+  with tools or data for the portal (see `thread wait`), which `list-messages` returns. With
+  `--no-wait`, the thread the service returned. If the wait fails or is interrupted after the
+  thread was created, the CLI says so and prints the `thread wait` command that keeps waiting,
+  since running `create` again would start a second thread.
 
 ### az sre thread send (built)
 
@@ -351,9 +351,11 @@ REST:
   first on every page, ahead of older messages. The CLI leaves it out until it's complete.
 - Message fields: `id`, `timeStamp`, `author` (`role` is `User` or `SREAgent`, `userId`,
   `displayName`), `text`, `isComplete`, `messageType` (`Reasoning` on the agent's reasoning
-  summaries, otherwise null), and one field per kind of content. These include
+  summaries, and, in the labs, `IntermediateUpdate`, `SkillRead`, `RemoteAgentTool` and
+  `TrajectoryInsight`; otherwise null), and one field per kind of content. These include
   `approval`, `azCliExecution`, `kubectlExecution`, `psqlExecution`, `mcpToolExecution`,
-  `hookExecution` and `userQuestion` (the question, its `options` and its `status`).
+  `hookExecution` and `userQuestion` (the question, its `options` and its `status`), and the other
+  fields of the agent's steps with tools that `thread wait` lists.
 - The CLI asks for 100 messages at a time and stops at `--top`, or at a page shorter than it asked
   for. Whether the reply being written counts toward `top` is to confirm live, so a page counts as
   short only by its full length, each page starts after the complete messages read so far, and with
@@ -375,8 +377,30 @@ Wait until the agent stops working on a thread.
 REST:
 - Polls `GET /api/v1/threads/{threadId}/messages?top=0` until `state` isn't `Processing` and the
   agent has answered the last user message, then reads the messages for the reply. In a thread a
-  scheduled task's run started, the task's prompt counts as that message, though the service
-  writes it as the agent's (see `automation scheduled-task run`).
+  scheduled task's run, an HTTP trigger's call or an incident's alert started, what that asks
+  counts as that message, though the service writes it as the agent's: between
+  `[SCHEDULED_TASK_EXECUTION]` markers (see `automation scheduled-task run`), between
+  `[HTTP_TRIGGER_EXECUTION]` markers, or, in the labs' incident threads, as a fenced
+  `incident-alert` block of the alert's JSON, which a merged alert adds again.
+- The reply is the agent's answer. Its text leaves out the messages that the labs showed aren't:
+  - those with `messageType` `Reasoning`, `IntermediateUpdate` (notes such as "Analyzing the
+    metric: ..." and "## Summary ...") or `TrajectoryInsight` ("# Session Insights", about 4,000
+    characters at the end of an investigation);
+  - the agent's steps with tools. Each sets one of these fields, and its text starts with a label:
+    `skillReadResult` ("Skill:"), `mcpToolExecution` ("MCP Tool:"), `fileWriteResult` ("Created
+    file:", "Edited file:", "Multi-edit:"), `readFileResult` ("Read file:"), `terminalResult`
+    ("Terminal:", with the whole script), `hookExecution` ("Hook:"), `toolSearchToolResult` ("Tool
+    Search:"), `taskToolExecutionGroup` ("Parallel subagent execution:"), `memorySearchResult`
+    ("Memory Search:"), `webSearchToolResult` ("Web Search:"), `grepSearchResult` ("Grep Search:"),
+    `liveReportCard` ("Live report created:") and `remoteAgentToolExecution` (such as "Find VM
+    performance specialist agent (Completed)"). Skill reads also have `messageType` `SkillRead`,
+    and the steps with other agents `RemoteAgentTool`;
+  - data for the portal: fenced `chart-data` blocks and
+    `[SCHEDULED_TASK_CREATED]{...}[/SCHEDULED_TASK_CREATED]`, keeping any text around them.
+
+  In the labs, no message the agent wrote as prose had one of those fields or types. The agent's
+  questions (`userQuestion`) and approval requests (`approval`) stay, and `list-messages` returns
+  every message.
 - Until the agent starts on a message just sent, a thread may still read `Idle`, or the `Waiting`
   or `PendingApproval` it had before (to confirm live). On the test agents the agent always started
   within 0.1 s, but the CLI doesn't count on that: it counts the run as over only after it has seen
@@ -641,8 +665,9 @@ REST:
   and any incident ID, written as the agent's (`role: SREAgent`, no `messageType`), and the agent
   then starts on it. With no user message in the thread, `thread wait` returns that message as
   part of the reply. The CLI leaves it there: unlike a scheduled task's prompt it has no markers,
-  only its heading, and whether the threads an incident platform opens start the same way is to
-  confirm live.
+  only its heading. The threads an incident platform opened in the labs started differently: with
+  the alert as a fenced `incident-alert` block, which the CLI treats as the prompt (see
+  `thread wait`), then the agent's "Alert received" message.
 - These facts come from creating incident threads with the route itself, on 2026-11-30 without an
   incident ID and in phase 1's live check on 2026-12-02 with one, where the agent answered each
   within seconds, and from the built command on 2026-12-03, with and without `--incident-id`.
@@ -1158,7 +1183,7 @@ What the generator expresses and what `azext_sre/data_plane.py` adds:
 | The agent endpoint from ARM and the `https://azuresre.dev` token | A clear error for an agent without an endpoint yet. Per-call options: no redirects, since azure-core keeps the token from a request redirected to another host but some versions send it again when that request is retried; and none of azure-core's status retries, so that `agent_api.py`'s rules decide what's sent again |
 | Requests: paths, escaped IDs, query parameters including `--orderby` and its default, and JSON bodies with `--message`, `--subagent`, `--title`, `--description` and `--incident-id` | Readable errors for the five error shapes and the HTML pages, roles on a 403, and the stopped-agent 404, also from `agent_api.py` |
 | Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, no empty message, subagent name, title, description, incident ID or search text, and thread titles up to 500 characters | `--title-contains`, and the warning when there are more threads than `--top`, on `thread list` |
-| Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, the question `send` asks before it cancels pending approvals, and `thread wait` with its approval and question hints and a reply without the agent's reasoning summaries or a scheduled task's prompt, which `create` and `send` run, saying how to keep waiting if it fails. Text the agent wrote shows its characters that aren't printable as escapes |
+| Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, the question `send` asks before it cancels pending approvals, and `thread wait` with its approval and question hints and a reply with only the agent's answer, without a trigger's prompt, which `create` and `send` run, saying how to keep waiting if it fails. Text the agent wrote shows its characters that aren't printable as escapes |
 | Operations only the CLI commands written by hand call: the lookup by alert ID, an agent command's status, the scope for a run with the caller's permissions, and the files in the agent's memory | The incident filter from `--status` and `--title-contains`, and the newest-first order, which `incident list` and `show` send without taking `--orderby`; the warning when there are more incidents than `--top`, as on `thread list`; `incident show`'s pick among several threads and its lookup by alert ID; `approval list` from the attention list and each thread's messages; and for `approve` and `reject`, the agent command found in its thread, the caller's object ID, the question with the agent command's text, its characters that aren't printable shown as escapes, the authorization scope, the long wait and the status they print |
 | | The state check after `thread cancel`, the 204 `thread rename` gets for a missing thread, `knowledge search --top` and its matches as documents, the indexer in `knowledge show-status`, the files in the agent's memory that `knowledge list` adds to its knowledge sources, read from every page and sent once, the scheduled task's ID that `run` and `list-runs` look up by `--name`, the connector names refused before sending, and the definition `connector test` sends and the failed test it reports, with the log's characters that aren't printable shown as escapes |
 
