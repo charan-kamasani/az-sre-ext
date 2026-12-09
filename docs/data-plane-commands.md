@@ -632,7 +632,7 @@ REST for agent commands (confirmed):
     that stays `Pending` after it's approved is covered offline only (to confirm live).
   - If the agent's own identity can't run the command, the status becomes `PendingAuthorization`
     and the item lists its `requiredScopes`. `approve` then exits with an error that names that
-    status and gives the command to approve it again.
+    status and gives the command that approves it with `--use-my-permissions`.
   - A command that fails for another reason went `PendingAuthorization` too when the agent's
     identity ran it: a tag update on a storage account that doesn't exist, in a group where that
     identity has Tag Contributor. Run with the caller's permissions, it then ended `Failed` with
@@ -653,6 +653,22 @@ REST for agent commands (confirmed):
   - That second call returned only when the command had finished (40 seconds in the test), so the
     CLI waits up to 10 minutes for it. The command was then `Completed`, with `executedBy` naming
     the caller. Whether a command can ask for another scope after that is to confirm live.
+  - `requiredScopes` can name several scopes, joined by commas, and the CLI sends them as they
+    are. In the lab runs, Azure Resource Manager's two scopes together, and a kubectl command's
+    three, ran with the caller's permissions. Two lists couldn't run with the caller's permissions:
+    - With a container registry's scope, `https://containerregistry.azure.net/.default`, the
+      service answered 200 `{"status": "PendingAuthorization", "reason":
+      "additional-scope-required"}`, and the command stayed `PendingAuthorization`. That scope
+      alone got 400 with Entra ID's AADSTS65002: the agent's app isn't allowed to ask for it.
+    - With the agent API's own scope, `https://azuresre.dev/.default`, the service answered 401.
+      That scope alone got 400 with AADSTS90009.
+
+    The caller's sign-in was fine: the requests before the decision, with the same token,
+    succeeded. So after a decision with the scope header, `PendingAuthorization`, a 401, or a 400
+    with an AADSTS error mean the agent couldn't get the caller's permissions for that scope.
+    `approve` then exits with an error that names the scopes and the service's answer, says that
+    approving it again won't help, and says to reject it or to give the agent's own identity the
+    permission instead.
   - If the command ends with a status other than `Completed`, such as `Failed` or `Cancelled`, it
     didn't complete, so `approve` exits with an error that gives the status and the command's
     `error`. `Failed` was seen live, both for a command run with the agent's identity and for one

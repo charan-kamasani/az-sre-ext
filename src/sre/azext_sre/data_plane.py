@@ -1014,6 +1014,8 @@ class _DecidesOnCommand(_OnAgentCommand):
     ACTION = None
     DONE = None
     _result = None
+    # The service's answer to the decision.
+    _decision = None
 
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
@@ -1076,9 +1078,11 @@ class _DecidesOnCommand(_OnAgentCommand):
     def _execute_operations(self):
         self.pre_operations()
         approval_id = _arg_value(self.ctx.args.approval_id)
+        self._decision = {}
         try:
             # A command approved with the caller's permissions has run by the time the service answers.
             self.ExecutionsAct(ctx=self.ctx)(read_timeout=APPROVAL_TIMEOUT_SECONDS)
+            self._decision = self.ctx.vars.instance.to_serialized_data() or {}
         except KeyboardInterrupt:
             logger.warning("The decision on agent command '%s' was sent, so it may have taken effect. %s",
                            approval_id, self._see_status())
@@ -1201,6 +1205,31 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
         if not approved:
             raise CLIError("Operation cancelled.")
 
+    def _with_your_permissions(self):
+        """Whether the decision asks to run the command with the caller's permissions, as for a command waiting for
+        authorization."""
+        return bool(_arg_value(self.ctx.args.x_sreagent_obo_scope))
+
+    def _cant_authorize(self, answer):
+        """The error for a command that the agent couldn't get the caller's permissions for, as the service answered,
+        such as for a scope its app isn't allowed to ask for: approving it again would fail the same way."""
+        thread_id = _arg_value(self.ctx.args.thread_id)
+        approval_id = _arg_value(self.ctx.args.approval_id)
+        return CLIError(
+            f"The agent couldn't run agent command '{approval_id}' in thread '{thread_id}' with your permissions "
+            f"({answer}): it needs permissions for {_shown(_arg_value(self.ctx.args.x_sreagent_obo_scope))} that the "
+            "agent couldn't get with your sign-in, so approving it again won't help. Reject it with 'az sre approval "
+            f"reject --thread-id {thread_id} --approval-id {approval_id}' with the same agent options, or give the "
+            "agent's own identity the permission the command needs.")
+
+    def _general_error(self, status, message, page):
+        # With the scope header, a 401, or a 400 with Entra ID's AADSTS error, means that the agent couldn't get the
+        # caller's permissions for that scope, not that the caller's sign-in failed: the requests before the decision,
+        # with the same token, succeeded.
+        if self._with_your_permissions() and (status == 401 or (status == 400 and "AADSTS" in (message or ""))):
+            return self._cant_authorize(f"{status}: {_shown((message or 'no details').split(' Trace ID:')[0])}")
+        return super()._general_error(status, message, page)
+
     def _outcome(self):
         """Wait until the approved command has run, or waits for something else, and return its status. Stop
         waiting if it's still Pending after NOT_STARTED_SECONDS, so it hasn't started, or is still running after
@@ -1230,7 +1259,8 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
     def _report(self, done):
         """Fail unless the command completed, so that it exits 0 only when the command ran, with an error that names
         the command's status: the last one seen when the wait ended first; PendingAuthorization, with how to approve
-        it again, as 'thread wait' says how to answer the agent; or how it ended, such as Failed or Cancelled."""
+        it with the caller's permissions, as 'thread wait' says how to answer the agent, or, when it already ran with
+        them, why that can't work; or how it ended, such as Failed or Cancelled."""
         execution = self._result
         status = execution.get("status")
         if self._gave_up_after:
@@ -1238,12 +1268,17 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
             raise CLIError(f"{done}, but the command was still {status} after {self._gave_up_after} seconds{started}. "
                            f"{self._see_status()}")
         if status == "PendingAuthorization":
-            scopes = _shown(execution.get("requiredScopes") or "not named")
+            if self._with_your_permissions():
+                reason = self._decision.get("reason")
+                raise self._cant_authorize(f"PendingAuthorization: {_shown(reason)}" if reason else status)
+            scopes = execution.get("requiredScopes")
+            for_scopes = f", for {_shown(scopes)}" if scopes else ""
             raise CLIError(
-                f"{done}, but the command is waiting for approval again, with status PendingAuthorization, because "
-                f"the agent's identity lacks a permission it needs: {scopes}. Approving it again runs it with your own "
-                f"permissions: 'az sre approval approve --thread-id {_arg_value(self.ctx.args.thread_id)} "
-                f"--approval-id {_arg_value(self.ctx.args.approval_id)}' with the same agent options.")
+                f"{done}, but the agent's own identity couldn't run it, so it waits for authorization "
+                "(PendingAuthorization). Approving it with --use-my-permissions runs it once with your own Azure "
+                f"permissions{for_scopes}: 'az sre approval approve --thread-id {_arg_value(self.ctx.args.thread_id)} "
+                f"--approval-id {_arg_value(self.ctx.args.approval_id)} --use-my-permissions' with the same agent "
+                "options.")
         if status != "Completed":
             error = _shown_lines(str(execution.get("error") or "").strip())
             reason = f": {error}" if error else ""

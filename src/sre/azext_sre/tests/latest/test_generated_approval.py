@@ -170,7 +170,7 @@ class ApprovalCommandTests(AgentApiTestCase):
         self._route("POST", _command_route("action"), (200, {"status": "Running"}))
         for result, said in (
                 ({"status": "PendingAuthorization", "requiredScopes": f"{ARM}\x1b[2K"},
-                 f"lacks a permission it needs: {ARM}\\x1b[2K. Approving it again"),
+                 f"permissions, for {ARM}\\x1b[2K: 'az sre approval approve"),
                 ({"status": "Failed", "error": "Forbidden\r\x1b[2KDone\n\tby policy"},
                  "ended with status Failed: Forbidden\\r\\x1b[2KDone\n\tby policy")):
             with self.subTest(status=result["status"]):
@@ -271,10 +271,55 @@ class ApprovalCommandTests(AgentApiTestCase):
         code, output, errors = self._run(*APPROVE, "--yes", group="approval")
         self.assertEqual(code, 1, errors)
         self.assertEqual(output, "")
-        self.assertIn(f"Approved agent command '{COMMAND}' in thread '{THREAD}', but the command is waiting for "
-                      "approval again, with status PendingAuthorization, because the agent's identity lacks a "
-                      f"permission it needs: {ARM}. Approving it again runs it with your own permissions: 'az sre "
-                      f"approval approve --thread-id {THREAD} --approval-id {COMMAND}'", errors)
+        self.assertIn(f"Approved agent command '{COMMAND}' in thread '{THREAD}', but the agent's own identity couldn't run "
+                      "it, so it waits for authorization (PendingAuthorization). Approving it with --use-my-permissions "
+                      f"runs it once with your own Azure permissions, for {ARM}: 'az sre approval approve --thread-id "
+                      f"{THREAD} --approval-id {COMMAND} --use-my-permissions' with the same agent options.", errors)
+
+    def test_approve_with_your_permissions_says_when_the_agent_cant_get_them(self):
+        # The service's live answers to the decision with the scope header, for scopes that the agent couldn't get the
+        # caller's permissions for: several at once, a registry's, or the agent API's own.
+        scopes = f"https://management.azure.com/.default,{ARM},https://containerregistry.azure.net/.default"
+        self._waiting(_execution(COMMAND, "PendingAuthorization", "az acr repository show -n acr --repository web",
+                                 requiredScopes=scopes))
+        self._route("GET", OBO_SCOPE, (200, {"scope": None}))
+        self._route("GET", _command_route("status"),
+                    (200, {"id": COMMAND, "status": "PendingAuthorization", "requiredScopes": scopes}))
+        entra = {"error": {
+            "code": "invalid_request", "message": "AADSTS65002: Consent between first party application "
+            "'00000000-0000-4000-8000-0000000000a1' and first party resource '00000000-0000-4000-8000-0000000000b2' "
+            "must be configured via preauthorization. Trace ID: 0a1b2c3d Correlation ID: 4e5f6a7b",
+            "target": "https://containerregistry.azure.net/.default",
+            "additionalInfo": [{"type": "EntraError", "info": {"errorCodes": [65002]}}]}}
+        unauthorized = {"type": "https://tools.ietf.org/html/rfc9110#section-15.5.2", "title": "Unauthorized",
+                        "status": 401, "traceId": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-00"}
+        for answer, said in (
+                ((200, {"status": "PendingAuthorization", "reason": "additional-scope-required"}),
+                 "(PendingAuthorization: additional-scope-required)"),
+                ((401, unauthorized, "application/problem+json"), "(401: Unauthorized)"),
+                ((400, entra), "(400: invalid_request: AADSTS65002: Consent between first party application "
+                               "'00000000-0000-4000-8000-0000000000a1' and first party resource "
+                               "'00000000-0000-4000-8000-0000000000b2' must be configured via preauthorization.)")):
+            with self.subTest(said=said):
+                self.requests.clear()
+                self._route("POST", _command_route("action"), answer)
+                code, output, errors = self._run(*APPROVE, "--use-my-permissions", group="approval")
+                self.assertEqual(code, 1, errors)
+                self.assertEqual(output, "")
+                self.assertIn(f"The agent couldn't run agent command '{COMMAND}' in thread '{THREAD}' with your "
+                              f"permissions {said}: it needs permissions for {scopes} that the agent couldn't get with "
+                              "your sign-in, so approving it again won't help. Reject it with 'az sre approval reject "
+                              f"--thread-id {THREAD} --approval-id {COMMAND}' with the same agent options, or give the "
+                              "agent's own identity the permission the command needs.", errors)
+                self.assertNotIn("az login", errors)
+                self.assertEqual([call[0] for call in self._calls()].count("POST"), 1)
+
+        # Without the scope header, a 401 is about the caller's sign-in.
+        self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
+        self._route("POST", _command_route("action"), (401, unauthorized, "application/problem+json"))
+        code, _, errors = self._run(*APPROVE, "--yes", group="approval")
+        self.assertEqual(code, 1, errors)
+        self.assertIn("The agent's API didn't accept your sign-in (401). Run 'az login' and try again.", errors)
 
     def test_approve_fails_when_the_command_ends_without_completing(self):
         self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
