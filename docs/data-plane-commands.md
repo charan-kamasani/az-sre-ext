@@ -443,13 +443,15 @@ REST:
 ## incident
 
 Incidents are threads with `source: "Incident"`, normally opened by the incident platform. Filters
-use `incidentId`, `incidentStatus` and nested `incidentDetails/...` fields, and responses show the
-first two as `status.incidentStatus.incidentId` and `status.incidentStatus.status`; there's no
-separate incidents collection. The test agents had no incident platform, so the live checks of the
-built commands used incident threads made with `POST /api/v1/threads/incidents` and an
-`incidentId` in the body, which the service kept: it was the thread's
-`status.incidentStatus.incidentId`, and the title became `#<id>: <title>`. Their status was empty
-and their `incidentDetails` null.
+use `incidentId`, `incidentStatus` and nested `incidentDetails/...` fields; there's no separate
+incidents collection. Responses show `incidentId` as `status.incidentStatus.incidentId`, and the
+`incidentStatus` the filter matches as `incidentDetails.incidentStatus`, which
+`status.incidentStatus.status` doesn't always equal (see `incident list`). The test agents had no
+incident platform, so the live checks of the built commands used incident threads made with
+`POST /api/v1/threads/incidents` and an `incidentId` in the body, which the service kept: it was
+the thread's `status.incidentStatus.incidentId`, and the title became `#<id>: <title>`. Their
+status was empty and their `incidentDetails` null. The lab runs on Dec 9 had Azure Monitor as the
+platform, and real alerts opened their incidents.
 
 ### az sre incident list (built)
 
@@ -459,7 +461,7 @@ List incident threads, most recently active first.
 
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
-| `--status` | No | | The incident's status, ignoring case, such as `active`, `acknowledged`, `mitigated` or `resolved`. Which values occur depends on the platform (to confirm live). `active`, `new` and `triggered` also match an empty status, which the test incidents had | `tolower(incidentStatus) eq '<status>'`, lowercased with each `'` doubled; for those three, `(tolower(incidentStatus) eq '<status>' or incidentStatus eq '')` |
+| `--status` | No | | The incident's status on its platform, `incidentDetails.incidentStatus`, ignoring case. The lab runs' Azure Monitor incidents had `acknowledged` and `resolved`; which values other platforms give is to confirm live. `active`, `new` and `triggered` also match an incident without a status, such as the test incidents, and an Azure Monitor incident whose alert the agent hasn't acknowledged yet | `tolower(incidentStatus) eq '<status>'`, lowercased with each `'` doubled; for those three, `(tolower(incidentStatus) eq '<status>' or incidentStatus eq '')` |
 | `--title-contains` | No | | Only incidents whose title contains this text, ignoring case | `contains(tolower(title),'<text>')`, with the text lowercased and each `'` doubled |
 | `--top` | No | 25 | Maximum number of incidents, 0 to 2147483647. If there are more, a warning gives the `--skip` value that lists the next ones | `top`, plus one, as for `thread list` |
 | `--skip` | No | 0 | Incidents to skip, for paging | `skip` |
@@ -476,6 +478,13 @@ REST:
 - In the live check, three incident threads came back newest first; `--top 1`, `--skip 1`,
   `--title-contains "o'BRIEN"`, `--status NEW` (all three) and `--status resolved` (none) gave
   what the table says.
+- In the lab runs, an Azure Monitor incident had no `incidentDetails.incidentStatus` until the
+  agent acknowledged its alert, within a minute or two; then `acknowledged`, `resolved` once the
+  alert resolved, and `acknowledged` again when another alert was merged in. Until then
+  `--status new`, `active` and `triggered` matched it. `status.incidentStatus.status` said `new`
+  before the agent acknowledged the alert. In one lab, 12 incidents had `closed` there and
+  `resolved` in `incidentDetails.incidentStatus`: `--status closed` found nothing, and
+  `--status resolved` listed such an incident.
 - Nested paths such as `incidentDetails/incidentTitle` work as filters too, but `title` is enough:
   an incident thread's title includes the incident's title.
 - `GET /api/v2/incidentManagement/incidents` looks up one incident by `incidentId` and can't list.
@@ -534,7 +543,9 @@ It counts incident threads only, and the filter applies before counting: with th
 incidents both arrays showed `[{"status": "", "count": 3}]`, `--status resolved` gave empty arrays
 and `--title-contains` counted one. So `--status` is sent as the filter, rather than picked from
 the counts, and both arrays count the same incidents. The CLI sends no `top` or `skip`, which
-would limit what's counted. Output: the counts.
+would limit what's counted. Output: the counts. `incidentStatusCounts` counts by
+`incidentDetails.incidentStatus`: in the lab runs, a new Azure Monitor incident counted under `""`
+until the agent acknowledged its alert, while its `status.incidentStatus.status` said `new`.
 
 ### az sre incident create
 

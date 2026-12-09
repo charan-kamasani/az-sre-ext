@@ -821,7 +821,9 @@ class _IncidentFilters:
         schema.filter._registered = False
         schema.status = AAZStrArg(
             options=["--status"],
-            help="Only incidents with this status, such as active or resolved, ignoring case.",
+            help="Only incidents with this status on their platform, ignoring case, such as acknowledged or "
+                 "resolved for Azure Monitor: the incident's incidentDetails.incidentStatus. active, new and "
+                 "triggered also match an incident without one.",
             fmt=AAZStrArgFormat(min_length=1),
         )
         schema.title_contains = AAZStrArg(
@@ -840,13 +842,13 @@ class _IncidentFilters:
 class IncidentList(_PagedList, _IncidentFilters, _AgentDataPlaneCommand, _GeneratedThreadList):
     __doc__ = f"""List incidents, most recently active first.
 
-    An incident is a thread whose source is Incident, such as one the agent opened for an alert from its incident platform. --status matches the incident's status from that platform, status.incidentStatus.status in the output, ignoring case; active, new and triggered also match an incident without a status.
+    An incident is a thread whose source is Incident, such as one the agent opened for an alert from its incident platform. --status matches the incident's status on that platform, incidentDetails.incidentStatus in the output, ignoring case. An Azure Monitor incident has none until the agent acknowledges its alert, then acknowledged, and resolved once the alert is resolved. active, new and triggered also match an incident without a status. status.incidentStatus.status can differ, such as new before the agent acknowledges an Azure Monitor alert, or closed for an incident whose status is resolved.
     {READ_ROLE_HELP}
 
     :example: List the 10 most recently active incidents
         az sre incident list -g myrg --agent-name myagent --top 10
-    :example: List the active incidents whose title mentions checkout
-        az sre incident list -g myrg --agent-name myagent --status active --title-contains checkout
+    :example: List the acknowledged incidents whose title mentions checkout
+        az sre incident list -g myrg --agent-name myagent --status acknowledged --title-contains checkout
     """
 
     ITEMS = "incidents"

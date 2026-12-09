@@ -18,14 +18,14 @@ from azure.cli.core.aaz import *
 class Count(AAZCommand):
     """Count incidents by incident status and by investigation status.
 
-    --status and --title-contains limit which incidents are counted, as in 'az sre incident list'. Incidents without a status count under "".
+    --status and --title-contains limit which incidents are counted, as in 'az sre incident list'. incidentStatusCounts counts by the incident's incidentDetails.incidentStatus, which --status matches. An incident without one, such as an Azure Monitor incident whose alert the agent hasn't acknowledged yet, counts under "".
     Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
     :example: Count an agent's incidents by status
         az sre incident count -g myrg --agent-name myagent
 
-    :example: Count the active incidents whose title mentions checkout
-        az sre incident count -g myrg --agent-name myagent --status active --title-contains checkout
+    :example: Count the acknowledged incidents whose title mentions checkout
+        az sre incident count -g myrg --agent-name myagent --status acknowledged --title-contains checkout
     """
 
     _aaz_info = {

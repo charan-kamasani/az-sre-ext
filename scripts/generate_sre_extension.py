@@ -322,7 +322,9 @@ DATA_PLANE_COMMAND_HELP = {
         "short": "Count incidents by incident status and by investigation status.",
         "lines": [
             "--status and --title-contains limit which incidents are counted, as in 'az sre incident list'. "
-            "Incidents without a status count under \"\".",
+            "incidentStatusCounts counts by the incident's incidentDetails.incidentStatus, which --status matches. An "
+            "incident without one, such as an Azure Monitor incident whose alert the agent hasn't acknowledged yet, "
+            "counts under \"\".",
             _READ_ROLE_HELP,
         ],
     },
@@ -442,9 +444,9 @@ DATA_PLANE_EXAMPLES = {
             "commands": ["sre incident count -g myrg --agent-name myagent"],
         },
         {
-            "name": "Count the active incidents whose title mentions checkout",
+            "name": "Count the acknowledged incidents whose title mentions checkout",
             "commands": [
-                "sre incident count -g myrg --agent-name myagent --status active --title-contains checkout",
+                "sre incident count -g myrg --agent-name myagent --status acknowledged --title-contains checkout",
             ],
         },
     ],

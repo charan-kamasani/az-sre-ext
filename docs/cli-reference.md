@@ -1149,7 +1149,7 @@ An incident is a thread the agent opened for an incident, with source Incident; 
 
 Count incidents by incident status and by investigation status.
 
---status and --title-contains limit which incidents are counted, as in 'az sre incident list'. Incidents without a status count under "". Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+--status and --title-contains limit which incidents are counted, as in 'az sre incident list'. incidentStatusCounts counts by the incident's incidentDetails.incidentStatus, which --status matches. An incident without one, such as an Azure Monitor incident whose alert the agent hasn't acknowledged yet, counts under "". Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
 **Syntax**
 
@@ -1160,7 +1160,7 @@ Count incidents by incident status and by investigation status.
 | `--agent-name` | String | No |  |  | Name of the SRE Agent. |
 | `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
-| `--status` | String | No |  |  | Only incidents with this status, such as active or resolved, ignoring case. |
+| `--status` | String | No |  |  | Only incidents with this status on their platform, ignoring case, such as acknowledged or resolved for Azure Monitor: the incident's incidentDetails.incidentStatus. active, new and triggered also match an incident without one. |
 | `--title-contains` | String | No |  |  | Only incidents whose title contains this text, ignoring case. To pass a value that starts with ' or is exactly null or ??, see https://aka.ms/cli-shorthand. |
 
 **Examples**
@@ -1170,17 +1170,17 @@ Count incidents by incident status and by investigation status.
   ```bash
   az sre incident count -g myrg --agent-name myagent
   ```
-- Count the active incidents whose title mentions checkout
+- Count the acknowledged incidents whose title mentions checkout
 
   ```bash
-  az sre incident count -g myrg --agent-name myagent --status active --title-contains checkout
+  az sre incident count -g myrg --agent-name myagent --status acknowledged --title-contains checkout
   ```
 
 ### `az sre incident list`
 
 List incidents, most recently active first.
 
-An incident is a thread whose source is Incident, such as one the agent opened for an alert from its incident platform. --status matches the incident's status from that platform, status.incidentStatus.status in the output, ignoring case; active, new and triggered also match an incident without a status. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+An incident is a thread whose source is Incident, such as one the agent opened for an alert from its incident platform. --status matches the incident's status on that platform, incidentDetails.incidentStatus in the output, ignoring case. An Azure Monitor incident has none until the agent acknowledges its alert, then acknowledged, and resolved once the alert is resolved. active, new and triggered also match an incident without a status. status.incidentStatus.status can differ, such as new before the agent acknowledges an Azure Monitor alert, or closed for an incident whose status is resolved. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
 **Syntax**
 
@@ -1193,7 +1193,7 @@ An incident is a thread whose source is Incident, such as one the agent opened f
 | `--skip` | Integer | No |  |  | Number of incidents to skip, for paging. |
 | `--top` | Integer | No | 25 |  | Maximum number of incidents to list. If there are more, a warning gives the --skip value that lists the next ones. |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
-| `--status` | String | No |  |  | Only incidents with this status, such as active or resolved, ignoring case. |
+| `--status` | String | No |  |  | Only incidents with this status on their platform, ignoring case, such as acknowledged or resolved for Azure Monitor: the incident's incidentDetails.incidentStatus. active, new and triggered also match an incident without one. |
 | `--title-contains` | String | No |  |  | Only incidents whose title contains this text, ignoring case. To pass a value that starts with ' or is exactly null or ??, see https://aka.ms/cli-shorthand. |
 
 **Examples**
@@ -1203,10 +1203,10 @@ An incident is a thread whose source is Incident, such as one the agent opened f
   ```bash
   az sre incident list -g myrg --agent-name myagent --top 10
   ```
-- List the active incidents whose title mentions checkout
+- List the acknowledged incidents whose title mentions checkout
 
   ```bash
-  az sre incident list -g myrg --agent-name myagent --status active --title-contains checkout
+  az sre incident list -g myrg --agent-name myagent --status acknowledged --title-contains checkout
   ```
 
 ### `az sre incident show`
