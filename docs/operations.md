@@ -181,7 +181,9 @@ az sre managed-resource revoke -g myrg --agent-name myagent \
 
 All three commands default to the agent's **system-assigned managed identity
 (SAMI)**, even when its knowledge graph, action configuration, or a connector
-uses a user-assigned managed identity (UAMI). To target a UAMI, pass its full
+uses a user-assigned managed identity (UAMI). An agent without a SAMI
+defaults to its only UAMI, and when it has several, the commands fail and
+list them. To target a UAMI, pass its full
 assigned ARM resource ID as `--identity` on **grant, list, and revoke**:
 
 ```bash
