@@ -50,6 +50,16 @@ def _message(role, text, **fields):
     return {"id": "m", "author": {"role": role}, "text": text, **fields}
 
 
+def _tool_approval(tool, status="Pending", command=None):
+    """A message holding an approval for a tool call, as a live run's did."""
+    return _message("SREAgent", "", approval={
+        "id": "44444444-5555-4666-8777-888888888888", "status": status, "command": command,
+        "description": f"Tool '{tool}' requires approval before execution.",
+        "display": {"toolName": tool, "parameters": [{"name": "revisionName", "value": "ca-api--0000001",
+                                                       "redacted": False, "truncated": False, "unavailable": False}]},
+        "approveScope": "none", "oboTokenScope": "https://management.core.windows.net/.default"})
+
+
 def _numbered_id(number):
     return f"00000000-0000-0000-0000-{number:012d}"
 
@@ -690,15 +700,18 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertEqual([call[:2] for call in self._calls()], [("POST", MESSAGES)])
 
     def test_send_names_every_command_waiting_in_the_thread(self):
-        # Like 'approval list', the question names a command waiting before the last user message too.
+        # Like 'approval list', the question names a command waiting before the last user message too, and what each
+        # waits for: authorization, or an approval of a tool call.
         authorizing = _message("SREAgent", "", azCliExecution={"status": "PendingAuthorization",
                                                                 "command": "az group update -n rg"})
         self._route("GET", MESSAGES, (200, {"value": [], "state": "PendingApproval"}), (200, {"value": [
-            _message("User", "Tag it"), authorizing, _message("User", "Any news?")], "state": "PendingApproval"}))
+            _message("User", "Tag it"), authorizing, _message("User", "Any news?"),
+            _tool_approval("RestartContainerApp")], "state": "PendingApproval"}))
         with patch("knack.prompting.prompt_y_n", return_value=False) as prompt:
             self._run("send", "-t", THREAD, "--message", "Stop", "--no-wait")
-        self.assertIn(f"approval on thread '{THREAD}' before it runs: az group update -n rg. Sending a message",
-                      prompt.call_args.args[0])
+        self.assertIn(f"The agent is waiting on thread '{THREAD}' for authorization to run: az group update -n rg. The "
+                      f"agent is waiting for an approval on thread '{THREAD}' that isn't an agent command, before it "
+                      "uses: RestartContainerApp. Sending a message cancels", prompt.call_args.args[0])
 
     def test_send_returns_the_reply_to_the_message(self):
         self._route("POST", MESSAGES, (201, {"id": "00000000-0000-0000-0000-000000000000", "text": "And?"}))
@@ -798,8 +811,32 @@ class ThreadCommandTests(AgentApiTestCase):
         code, output, errors = self._run("wait", "-t", THREAD)
         self.assertEqual(code, 0, errors)
         self.assertEqual(json.loads(output)["state"], "PendingApproval")
-        self.assertIn("before it runs: az group update -n rg; kubectl rollout restart deployment/web", errors)
-        self.assertIn("'az sre approval list' lists the commands waiting for approval", errors)
+        self.assertIn("before it runs: az group update -n rg. 'az sre approval list' lists the commands waiting for "
+                      "approval", errors)
+        # A command the agent's own identity couldn't run waits for authorization, not for an approval before it runs.
+        self.assertIn(f"The agent is waiting on thread '{THREAD}' for authorization to run: kubectl rollout restart "
+                      "deployment/web. The agent's own identity couldn't run it, so 'az sre approval approve "
+                      "--use-my-permissions' runs it once with your own Azure permissions;", errors)
+        self.assertNotIn("before it runs: az group update -n rg; kubectl", errors)
+
+    def test_wait_points_to_the_portal_for_other_approvals(self):
+        # A tool call waits for an approval that the 'approval' commands can't decide.
+        for messages, said in (
+                ([_message("User", "Restart it"), _tool_approval("RestartContainerApp")],
+                 f"The agent is waiting for an approval on thread '{THREAD}' that isn't an agent command, before it "
+                 "uses: RestartContainerApp. Approve or reject it in the SRE Agent portal."),
+                ([_message("User", "Tag it"), _tool_approval("RunAzCliWriteCommands", command="az tag update")],
+                 "before it uses: RunAzCliWriteCommands (az tag update). Approve or reject it in the SRE Agent portal."),
+                ([_message("User", "Restart it"), _message("SREAgent", "Restarting.")],
+                 f"The agent is waiting for an approval on thread '{THREAD}', but no agent command waits for one in its "
+                 "latest messages. Approve or reject an approval of another kind, such as a tool's, in the SRE Agent "
+                 "portal.")):
+            with self.subTest(said=said):
+                self._route("GET", MESSAGES, (200, {"value": messages, "state": "PendingApproval"}))
+                code, _, errors = self._run("wait", "-t", THREAD)
+                self.assertEqual(code, 0, errors)
+                self.assertIn(said, errors)
+                self.assertNotIn("az sre approval", errors)
 
     def test_wait_says_how_to_answer_a_question(self):
         question = _message("SREAgent", "Question: Red or blue?", userQuestion={

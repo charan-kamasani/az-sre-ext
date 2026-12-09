@@ -11,7 +11,8 @@ from knack.prompting import NoTTYException
 from azext_sre import data_plane
 
 from . import test_generated_thread
-from .test_generated_thread import CALLER, MESSAGES, NOT_FOUND, THREAD, THREADS, AgentApiTestCase, _message
+from .test_generated_thread import (
+    CALLER, MESSAGES, NOT_FOUND, THREAD, THREADS, AgentApiTestCase, _message, _tool_approval)
 
 OTHER_THREAD = "22222222-3333-4444-5555-666666666666"
 QUIET_THREAD = "44444444-5555-6666-7777-888888888888"
@@ -70,27 +71,33 @@ class ApprovalCommandTests(AgentApiTestCase):
             _message("SREAgent", "", azCliExecution=pending), _message("SREAgent", "", kubectlExecution=authorizing)],
             "state": "PendingApproval"}))
         self._route("GET", _messages_of(QUIET_THREAD), (200, {"value": [], "state": "PendingApproval"}),
-                    (200, {"value": [_message("User", "Open port 22")], "state": "PendingApproval"}))
+                    (200, {"value": [_message("User", "Open port 22"), _tool_approval("RestartContainerApp")],
+                           "state": "PendingApproval"}))
         code, output, errors = self._run("list", group="approval")
         self.assertEqual(code, 0, errors)
         self.assertEqual(json.loads(output), [_listed(THREAD, "azCliExecution", pending),
                                               _listed(THREAD, "kubectlExecution", authorizing)])
-        self.assertIn(f"Thread '{QUIET_THREAD}' is waiting for an approval that isn't an agent command. Approve or "
-                      "reject it in the SRE Agent portal.", errors)
+        self.assertIn(f"Thread '{QUIET_THREAD}' is waiting for an approval that isn't an agent command, before the agent "
+                      "uses: RestartContainerApp. Approve or reject it in the SRE Agent portal.", errors)
         # The thread waiting for an answer to the agent's question isn't read.
         self.assertEqual([call[1] for call in self._calls()], [
             NEEDS_ATTENTION, _messages_of(THREAD), _messages_of(THREAD), _messages_of(QUIET_THREAD),
             _messages_of(QUIET_THREAD)])
 
-    def test_list_of_one_thread_doesnt_warn_while_an_approved_command_runs(self):
-        running = _execution(COMMAND, "Running", "az group update -n rg --set tags.a=1")
-        self._route("GET", MESSAGES, (200, {"value": [], "state": "PendingApproval"}),
-                    (200, {"value": [_message("SREAgent", "", azCliExecution=running)], "state": "PendingApproval"}))
-        code, output, errors = self._run("list", "--thread-id", THREAD, group="approval")
-        self.assertEqual(code, 0, errors)
-        self.assertEqual(json.loads(output), [])
-        self.assertNotIn("isn't an agent command", errors)
-        self.assertEqual([call[1] for call in self._calls()], [MESSAGES, MESSAGES])
+    def test_list_of_one_thread_doesnt_warn_while_an_approved_command_runs_or_just_ran(self):
+        # The thread can still read PendingApproval while an approved command runs, and for a moment after it has run.
+        for status in ("Running", "Completed"):
+            with self.subTest(status=status):
+                approved = _execution(COMMAND, status, "az group update -n rg --set tags.a=1")
+                self._route("GET", MESSAGES, (200, {"value": [], "state": "PendingApproval"}), (200, {"value": [
+                    _message("SREAgent", "", azCliExecution=approved), _tool_approval("RestartContainerApp", "Approved")],
+                    "state": "PendingApproval"}))
+                self.requests.clear()
+                code, output, errors = self._run("list", "--thread-id", THREAD, group="approval")
+                self.assertEqual(code, 0, errors)
+                self.assertEqual(json.loads(output), [])
+                self.assertNotIn("isn't an agent command", errors)
+                self.assertEqual([call[1] for call in self._calls()], [MESSAGES, MESSAGES])
 
     def test_list_of_one_thread_lists_a_waiting_command_whatever_the_threads_state(self):
         # approve takes a command waiting for a decision whatever the thread's state, so the list shows it too.

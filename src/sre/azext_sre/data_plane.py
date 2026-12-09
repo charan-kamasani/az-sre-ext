@@ -466,17 +466,53 @@ def _pending_executions(messages):
                 yield field, execution
 
 
-def _pending_commands(messages):
-    """The text of each agent command in the messages that waits for a decision, as a question or a warning shows
-    it."""
-    for field, execution in _pending_executions(messages):
-        yield _shown(execution.get("command") or field)
+def _pending_commands(messages, status):
+    """The text of each agent command in the messages that waits with this status, Pending or PendingAuthorization,
+    as a question or a warning shows it: each once, in order."""
+    return sorted({_shown(execution.get("command") or field) for field, execution in _pending_executions(messages)
+                   if execution.get("status") == status})
 
 
-def _running(messages):
-    """Whether an agent command in the messages is running, as an approved one does until it has run."""
-    return any(isinstance(message.get(field), dict) and message[field].get("status") == "Running"
-               for message in messages for field in _EXECUTION_FIELDS)
+def _pending_tools(messages):
+    """Each tool the agent waits for an approval to use, as a question or a warning shows it, with the command it
+    would run when it names one: each once, in order. A message holds such a tool approval as its approval object, with
+    status Pending. The 'approval' commands decide agent commands only, so it's approved or rejected in the portal."""
+    tools = set()
+    for message in messages:
+        approval = message.get("approval")
+        if isinstance(approval, dict) and approval.get("status") == "Pending":
+            display = approval.get("display")
+            tool = (display.get("toolName") if isinstance(display, dict) else None) or "a tool"
+            command = approval.get("command")
+            tools.add(_shown(tool) + (f" ({_shown(command)})" if command else ""))
+    return sorted(tools)
+
+
+# What the warning after a thread ends in PendingApproval adds to each kind of wait that _waits_for describes.
+_WAIT_HINTS = {
+    "approval": "'az sre approval list' lists the commands waiting for approval, and 'az sre approval approve' or "
+                "'reject' decides one.",
+    "authorization": "The agent's own identity couldn't run it, so 'az sre approval approve --use-my-permissions' runs "
+                     "it once with your own Azure permissions; 'az sre approval reject' rejects it, and 'az sre "
+                     "approval list' gives its ID.",
+    "tool": "Approve or reject it in the SRE Agent portal.",
+}
+
+
+def _waits_for(thread_id, messages):
+    """What a thread in state PendingApproval waits for, from its messages: (kind, sentence) for the agent commands
+    waiting for approval ("approval"), those waiting for authorization ("authorization"), which the agent's own
+    identity couldn't run, and the tools waiting for approval ("tool")."""
+    approval = "; ".join(_pending_commands(messages, "Pending"))
+    if approval:
+        yield "approval", f"The agent is waiting for an approval on thread '{thread_id}' before it runs: {approval}."
+    authorization = "; ".join(_pending_commands(messages, "PendingAuthorization"))
+    if authorization:
+        yield "authorization", f"The agent is waiting on thread '{thread_id}' for authorization to run: {authorization}."
+    tools = "; ".join(_pending_tools(messages))
+    if tools:
+        yield "tool", (f"The agent is waiting for an approval on thread '{thread_id}' that isn't an agent command, "
+                       f"before it uses: {tools}.")
 
 
 def _pending_questions(messages):
@@ -587,11 +623,14 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
             raise CLIError(f"The agent's run on thread '{thread_id}' failed."
                            + (f" It said: {_shown_lines(reply)}" if reply else ""))
         if state == "PendingApproval":
-            pending = "; ".join(sorted(set(filter(None, _pending_commands(replies)))))
-            logger.warning(
-                "The agent is waiting for an approval on thread '%s'%s. 'az sre approval list' lists the commands "
-                "waiting for approval, and 'az sre approval approve' or 'reject' decides one.",
-                thread_id, f" before it runs: {pending}" if pending else "")
+            waits = list(_waits_for(thread_id, replies))
+            for kind, sentence in waits:
+                logger.warning("%s %s", sentence, _WAIT_HINTS[kind])
+            if not waits:
+                logger.warning(
+                    "The agent is waiting for an approval on thread '%s', but no agent command waits for one in its "
+                    "latest messages. Approve or reject an approval of another kind, such as a tool's, in the SRE "
+                    "Agent portal.", thread_id)
         if state == "Waiting":
             questions = "; ".join(dict.fromkeys(_pending_questions(replies)))
             logger.warning(
@@ -661,10 +700,10 @@ class _ThreadShowSubagent(_AgentDataPlaneCommand, _GeneratedThreadShowSubagent):
 
 class _ThreadState(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMessages):
     """Not registered: a thread's state and, while it waits for an approval, its messages. 'thread send' runs it to
-    name the agent commands its message would cancel, and 'approval list' runs _ThreadStateAndMessages to list them.
-    Both look for those commands in every message, not only since the last user message: a command with status
-    Pending or PendingAuthorization waits for a decision wherever it is in the thread, and 'approval approve' and
-    'reject' find one in any message."""
+    name the agent commands and tool calls its message would cancel, and 'approval list' runs _ThreadStateAndMessages
+    to list the commands. Both look for them in every message, not only since the last user message: a command with
+    status Pending or PendingAuthorization waits for a decision wherever it is in the thread, and 'approval approve'
+    and 'reject' find one in any message."""
 
     AZ_NAME = None
     # Whether to read the messages whatever the thread's state.
@@ -730,12 +769,11 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
         # agent can finish before the message arrives; if it hasn't, the service answers 422 (see _general_error).
         thread = self._call(_ThreadState, thread_id=thread_id)
         if thread["state"] == "PendingApproval":
-            commands = "; ".join(sorted(set(filter(None, _pending_commands(thread["messages"])))))
+            waiting = " ".join(sentence for _, sentence in _waits_for(thread_id, thread["messages"]))
             user_confirmation(
-                f"The agent is waiting for an approval on thread '{thread_id}'"
-                + (f" before it runs: {commands}" if commands else "")
-                + ". Sending a message cancels the pending approvals and the commands waiting on them, and the "
-                "agent works on your message instead. Send it anyway?")
+                (waiting or f"The agent is waiting for an approval on thread '{thread_id}'.")
+                + " Sending a message cancels the pending approvals and the commands waiting on them, and the agent "
+                "works on your message instead. Send it anyway?")
 
     def post_operations(self):
         super().post_operations()
@@ -896,7 +934,7 @@ class ApprovalList(ThreadListNeedsAttention):
     __doc__ = f"""List the agent commands waiting for approval.
 
     In review mode, the agent can wait for approval before it runs an Azure CLI, kubectl or psql command, such as one that changes resources. This lists the commands waiting across the agent, or in one thread with --thread-id. 'az sre approval approve' and 'reject' take a command's threadId and id.
-    A command with status PendingAuthorization was approved, but the agent's own identity lacks a permission the command needs; approving it again runs it with yours. A thread waiting for an approval of another kind is named in a warning; approve or reject that one in the SRE Agent portal.
+    A command with status PendingAuthorization was approved, but the agent's own identity lacks a permission the command needs; approving it again runs it with yours. A thread waiting for a tool approval, which isn't an agent command, is named in a warning with the tool; approve or reject that one in the SRE Agent portal.
     {READ_ROLE_HELP}
 
     :example: List the commands waiting for approval
@@ -933,13 +971,15 @@ class ApprovalList(ThreadListNeedsAttention):
         self._approvals = []
         for thread in threads:
             found = self._call(_ThreadStateAndMessages, thread_id=thread)
-            approvals = [_approval_item(thread, field, execution)
-                         for field, execution in _pending_executions(found["messages"])]
-            self._approvals.extend(approvals)
-            if found["state"] == "PendingApproval" and not approvals and not _running(found["messages"]):
+            self._approvals.extend(_approval_item(thread, field, execution)
+                                   for field, execution in _pending_executions(found["messages"]))
+            # Only a tool approval in the messages counts: right after an approved command has run, the thread can
+            # still read PendingApproval with nothing waiting.
+            tools = "; ".join(_pending_tools(found["messages"]))
+            if found["state"] == "PendingApproval" and tools:
                 logger.warning(
-                    "Thread '%s' is waiting for an approval that isn't an agent command. Approve or reject it in the "
-                    "SRE Agent portal.", thread)
+                    "Thread '%s' is waiting for an approval that isn't an agent command, before the agent uses: %s. "
+                    "Approve or reject it in the SRE Agent portal.", thread, tools)
         self.post_operations()
 
     def _output(self, *args, **kwargs):

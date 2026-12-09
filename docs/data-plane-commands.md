@@ -281,8 +281,9 @@ REST:
   check, the pending `azCliExecution`'s `status` became `Cancelled`, the item left
   `thread list-needs-attention`, and the agent answered the new message. So unless `--yes` is
   given, the CLI first reads the state with `GET .../messages?top=0`, and in `PendingApproval` it
-  reads the messages, names every command waiting in them, as `approval list` lists them, and asks
-  before sending. The question shows the
+  reads the messages and names what waits in them: each agent command waiting for approval or for
+  authorization, as `approval list` lists them, and each tool call waiting for approval. Then it
+  asks before sending. The question shows the
   characters in those commands that aren't printable, such as a carriage return or an escape
   sequence, as escapes such as `\r` or `\x1b`, so the terminal can't be made to show a different
   command.
@@ -345,8 +346,11 @@ REST:
   pending on `Question`). The API reference also lists `Completed` and `Failed`. Neither has been
   seen: a cancelled run ended `Idle`, and no run could be made to fail. A failed run may also end
   `Idle`, with the agent's message saying so as the reply (to confirm live).
-- On `PendingApproval`, the CLI names the commands waiting for approval and points to
-  `approval list`, `approve` and `reject`. On `Waiting`, it prints the question with its options and the
+- On `PendingApproval`, the CLI says what the thread waits for, from the agent's messages since the
+  last user message: commands waiting for approval, with `approval list`, `approve` and `reject`;
+  commands waiting for authorization, with `approve --use-my-permissions`; and tool calls waiting
+  for approval, with the portal. When none of these is there, it points to the portal for an
+  approval of another kind. On `Waiting`, it prints the question with its options and the
   `thread send` command that answers it. If the service reports `Failed`, the command fails, with
   the agent's last reply as the reason. Commands, questions and that reply show the characters that
   aren't printable as escapes, as `send`'s question does; a question and the reply keep their line
@@ -544,11 +548,12 @@ There are two kinds of pending item:
   `status: Pending`. These are what users approve, and what the `approval` commands handle. In the
   live checks, every command that changed resources waited, and one read-only command, `az group
   wait`, ran without asking (seen once).
-- **Tool approvals.** A message can carry an `approval` object for a tool call, which can be
-  approved once or for later calls too. None could be triggered in the live checks, so what creates
-  them and how they're decided is still to confirm live. The CLI doesn't handle them yet: `approval
-  list` warns about a thread that waits for an approval with no agent command waiting, and points
-  to the portal.
+- **Tool approvals.** A tool call can wait for approval too, as a message's `approval` object with
+  `status: Pending`, the tool in `display.toolName` and, for a tool that runs a command, the
+  command in `command`. It can be approved once or for later calls too. The lab runs on Dec 9 saw
+  one for a container app restart, and others for Azure CLI writes under a tool policy that asks
+  first. The CLI doesn't decide them yet: `approval list` and `thread create`, `send` and `wait`
+  name the tool in a warning and point to the portal.
 
 Approving runs the command with the agent's own identity. If that identity is denied, the command
 waits for authorization (`PendingAuthorization`); approving it again then runs it once with
@@ -578,6 +583,10 @@ REST:
 - Output: one item per command, with `threadId`, `id`, `status`, `command`, `description`,
   `requiredScopes`, `createdTimestamp` and `executionType`. It leaves out the rest of the
   message's object, which names the caller's account and IP address.
+- A thread in `PendingApproval` whose messages hold a tool approval waiting is named in a warning
+  with the tool, which points to the portal. Only a tool approval counts: in a lab run, a thread
+  still read `PendingApproval`, with the attention item still listed, for a few seconds after an
+  approved command had run, with nothing waiting.
 - `GET /api/v1/approvals/{threadId}` returns a bare array of the thread's tool approvals. It stayed
   `[]` while an agent command was pending, so the CLI doesn't call it yet.
 - `GET /api/v1/{executionType}/{threadId}/{executionId}/status` returns `{id, command,
