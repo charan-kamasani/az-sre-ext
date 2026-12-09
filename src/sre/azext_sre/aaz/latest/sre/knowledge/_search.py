@@ -18,14 +18,14 @@ from azure.cli.core.aaz import *
 class Search(AAZCommand):
     """Search the agent's memory.
 
-    Searches the documents in the agent's memory, which include the files added with 'az sre knowledge create', and prints the matches, most relevant first. Each match is a piece of a document of up to about 4,000 characters. A small text file's match is the file's whole stored JSON document, which prints as that document; other matches, such as the pieces of a longer file, print as text.
+    Searches the documents in the agent's memory, which include the files added with 'az sre knowledge create', and prints the matches, most relevant first, each as a document with Id, Title, Type, Filter, Contents and DerivedTypeName. A match holds up to about 4,000 characters: a small text file's match is its whole document, but a longer file's matches each hold a piece of its Contents, and only a piece that starts a text file holds its Id and Title. Fields a match doesn't hold are null.
     Needs a running agent and the SRE Agent Reader, Standard User or Administrator role on it.
 
     :example: Search the agent's memory
         az sre knowledge search -g myrg --agent-name myagent --text "restart the checkout service"
 
-    :example: Print the titles of the three best matches
-        az sre knowledge search -g myrg --agent-name myagent --text "checkout runbook" --top 3 --query "[].Title" -o tsv
+    :example: Print the text of the three best matches
+        az sre knowledge search -g myrg --agent-name myagent --text "checkout runbook" --top 3 --query "[].Contents" -o tsv
     """
 
     _aaz_info = {
