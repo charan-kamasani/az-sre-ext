@@ -220,8 +220,9 @@ REST:
   `threadOrigin`, `agentMode`, `favorite` and `modelTier`. These return 500 as filters, because
   threads don't store them: `status`, `state`, `investigationStatus`, `type` and `waitReason`.
   Nested paths such as `incidentDetails/investigationStatus` are accepted, and a thread without
-  `incidentDetails` matches neither `eq` nor `ne` on its fields. Whether they match a thread that
-  has `incidentDetails` is to confirm live, on an agent with an incident platform.
+  `incidentDetails` matches neither `eq` nor `ne` on its fields. In the lab runs, `eq` on that
+  field matched the incident threads, which have `incidentDetails`, but `ne 'Completed'` returned
+  500 while the list also held threads without it; when `ne` fails is to confirm live.
   `incidentDetails/incidentId` returns 500, likely because `incidentDetails` has no such field (to
   confirm live). `createdByUserId` holds an internal user ID, not the object ID.
 - The service renames a new thread soon after the first reply, so a title may not contain the
@@ -962,8 +963,11 @@ REST:
   Output: the `execution` object.
 - It runs paused tasks too, and the help says so. The task stayed `Paused` afterwards.
 - The run started with `success` true and `completed` false, and `list-runs` showed it with
-  `completed` true and its `durationMs` once the agent had finished. `success` was still true then;
-  whether it turns false for a run that fails is to confirm live.
+  `completed` true and its `durationMs` once the agent had stopped working on it. In the labs that
+  was also while a review-mode run's thread still waited for an approval. `success` was false only
+  for a cancelled run: it stayed true for runs that didn't do the task's job, such as one whose
+  subagent didn't exist and that got a 401 from GitHub. So the `list-runs` help says to check the
+  thread.
 - The run's thread has `source: "ScheduledTask"` and the title "Scheduled Task: <name>", and opens
   with the task's prompt as the agent's message, `[SCHEDULED_TASK_EXECUTION]{...}`, with the same
   `author` and `messageType` as the agent's own messages; only those markers tell it apart. With no
@@ -1006,7 +1010,8 @@ REST:
   prefix.
 - The service tests MCP, Kusto, AWS and GCP connectors; others, including knowledge sources, get
   400 "Test connection is only supported for MCP, KustoClient, AWSCloudProvider, and
-  GcpCloudProvider connectors." Newer service versions may add more types (to confirm live).
+  GcpCloudProvider connectors." The labs' newer service also tests Prometheus connectors, and its
+  message names them.
 - A Kusto connector made with `az sre connector create --data-source` failed its test with
   "KustoClient test connection requires extendedProperties.kustoConnectors with Kusto cluster
   URIs": its definition has no `extendedProperties`.
@@ -1033,8 +1038,9 @@ reads the connector's definition, as `connector test` does. For a knowledge sour
 definition's `dataConnectorType` is taken to be the one ARM shows, such as `KnowledgeFile` (to
 confirm live), it says that knowledge sources have no status and points to `knowledge
 show-status`, and to `knowledge list` unless `--agent-url` named the agent. Otherwise, or when the
-definition can't be read, it says the connector wasn't found. Newer service versions may also say
-what the user needs to do, such as sign in (to confirm live).
+definition can't be read, it says the connector wasn't found. In the labs the response also had
+`requiredAction`, null for every connector seen; what it says when the user must act, such as
+sign in, is to confirm live.
 
 ## response-plan (existing group)
 
@@ -1083,7 +1089,8 @@ the earlier commands at tag `data-plane-thread-incident`.
   - A new file showed `isIndexed` false, with an `errorReason`, for about a minute before it was
     indexed. In the live check on 2026-12-07, the text and file sources' files were indexed within
     10 seconds, but the web page's file stayed `isIndexed` false, with the same `errorReason`, for
-    the 9 minutes the check watched it, and a search didn't find the page's text.
+    the 9 minutes the check watched it, and a search didn't find the page's text. In the labs, no
+    web page's file was indexed in 47 to more than 70 minutes.
   - In that check, `knowledge list` sent `GET /api/v1/agentmemory/files?prefix=knowledge_` once,
     besides its two requests to Azure Resource Manager, for the connectors and the agent's
     endpoint.
@@ -1122,8 +1129,10 @@ the earlier commands at tag `data-plane-thread-incident`.
    `approve` and `reject` handle agent commands only.
 3. **Thread details marked "to confirm live" above:** when the agent starts on a sent message and
    when that message is listed, whether the reply being written counts toward `top`, how a failed
-   run ends, whether nested filters match, and what hook `disable` turns off. The next disposable
-   agent can check them.
+   run ends, when `ne` on a nested field fails, and what hook `disable` turns off. In the lab runs,
+   `eq` on `incidentDetails/investigationStatus` matched the incident threads, but
+   `ne 'Completed'` returned 500 while the list also held threads without `incidentDetails`. The
+   next disposable agent can check them.
 4. **Approval details marked "to confirm live" above:** `psqlExecution` agent commands, an agent
    whose `oboScope` isn't null, whether an agent command can ask for another scope after it ran
    with the caller's permissions, and whether an approved agent command can stay `Pending`. The lab
@@ -1158,14 +1167,15 @@ the earlier commands at tag `data-plane-thread-incident`.
      cancel within about 2 seconds;
    - `incident show` with an alert's resource ID under a resource inside a group.
 7. **Phase 2 details marked "to confirm live" above:** incident IDs longer than 1,000 characters or
-   with other characters, and whether an incident's title has a length limit; whether a scheduled
-   task's run that fails shows `success` false, what PDF and Office files' search matches look
-   like, newer connector types for `connector test`, what `connector show-status` adds when the
-   user must act, and whether a web page knowledge source's file in the agent's memory is ever
-   indexed.
+   with other characters, and whether an incident's title has a length limit; what PDF and Office
+   files' search matches look like, and what `connector show-status`'s `requiredAction` says when
+   the user must act. In the labs, `requiredAction` was null for every connector, and a web page
+   knowledge source's file was never indexed: it stayed `isIndexed` false for 47 to more than 70
+   minutes, with an `errorReason` that names an unsupported format among the possible reasons.
 8. **Kusto connectors and `connector test`:** in the phase 2 live check, a Kusto connector made
    with `az sre connector create --data-source` couldn't be tested, because the test route wants
-   `extendedProperties.kustoConnectors`.
+   `extendedProperties.kustoConnectors`. The labs tested no Kusto connector; their service also
+   tested Prometheus connectors.
 
 ## How the commands are built
 

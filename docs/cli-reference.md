@@ -3135,7 +3135,7 @@ List scheduled tasks.
 
 List a scheduled task's runs, newest first.
 
-Each run's threadId is the thread the agent worked in; 'az sre thread list-messages' shows what it did. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
+Each run's threadId is the thread the agent worked in; 'az sre thread list-messages' shows what it did. success is false for a run that was cancelled, but true for one that finished without doing the task's job, so check the thread for that. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
 **Syntax**
 
@@ -3204,7 +3204,7 @@ Resume a paused scheduled task.
 
 Run a scheduled task now.
 
-Runs the task even when it's paused, and prints the run as it starts, with completed false. Its threadId is the thread the agent works in, which 'az sre thread wait' can wait on. 'az sre automation scheduled-task list-runs' shows the run with completed true and its duration once the agent has finished. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
+Runs the task even when it's paused, and prints the run as it starts, with completed false. Its threadId is the thread the agent works in, which 'az sre thread wait' can wait on. 'az sre automation scheduled-task list-runs' shows the run with completed true and its duration once the agent has stopped working on it, which can be while the thread waits for an approval. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
 **Syntax**
 
