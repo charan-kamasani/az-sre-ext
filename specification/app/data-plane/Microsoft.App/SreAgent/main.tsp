@@ -16,8 +16,9 @@ using OpenAPI;
  * The SRE Agent's own API. Lists have no nextLink or total. Invalid OData (an unknown or unsupported filter field,
  * a syntax error, or a negative or non-numeric top or skip) returns 500 with the agent web app's HTML page instead
  * of a 400. Error bodies come in five shapes: RFC 9457 problem details, {"error": "..."}, {"error": {"code",
- * "message"}}, {"message": "..."} and a bare JSON string. Responses are open-ended objects, so fields the service
- * adds are kept.
+ * "message"}}, {"message": "..."} and a bare JSON string. Threads, messages, attention items, subagents, incident
+ * counts, agent commands, decision results and OBO scopes are open-ended objects, so fields the service adds to them
+ * are kept; fields it adds to the lists that hold them, or to an error body, aren't.
  */
 @service(#{ title: "SRE Agent data plane (provisional)" })
 @info(#{ version: "2026-11-20-preview" })

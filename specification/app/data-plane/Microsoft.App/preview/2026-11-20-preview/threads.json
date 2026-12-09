@@ -3,7 +3,7 @@
   "info": {
     "title": "SRE Agent data plane (provisional)",
     "version": "2026-11-20-preview",
-    "description": "The SRE Agent's own API. Lists have no nextLink or total. Invalid OData (an unknown or unsupported filter field,\na syntax error, or a negative or non-numeric top or skip) returns 500 with the agent web app's HTML page instead\nof a 400. Error bodies come in five shapes: RFC 9457 problem details, {\"error\": \"...\"}, {\"error\": {\"code\",\n\"message\"}}, {\"message\": \"...\"} and a bare JSON string. Responses are open-ended objects, so fields the service\nadds are kept.",
+    "description": "The SRE Agent's own API. Lists have no nextLink or total. Invalid OData (an unknown or unsupported filter field,\na syntax error, or a negative or non-numeric top or skip) returns 500 with the agent web app's HTML page instead\nof a 400. Error bodies come in five shapes: RFC 9457 problem details, {\"error\": \"...\"}, {\"error\": {\"code\",\n\"message\"}}, {\"message\": \"...\"} and a bare JSON string. Threads, messages, attention items, subagents, incident\ncounts, agent commands, decision results and OBO scopes are open-ended objects, so fields the service adds to them\nare kept; fields it adds to the lists that hold them, or to an error body, aren't.",
     "x-typespec-generated": [
       {
         "emitter": "@azure-tools/typespec-autorest"

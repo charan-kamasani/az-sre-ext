@@ -65,8 +65,12 @@ Deliberate choices:
   `modifiedTimestamp desc`, and `--top` is 25.
 - Message list: no `orderby` is declared. The service returns messages oldest
   first, which is the order the CLI wants.
-- Response models spread `Record<unknown>`, so fields the service adds are
-  kept.
+- `Thread`, `Message`, `AttentionItem`, `Subagent`, `IncidentCounts`,
+  `StatusCount`, `Execution`, `ExecutionActionResult` and `OboScope` spread
+  `Record<unknown>`, so fields the service adds to them are kept. The list
+  wrappers, `ThreadList`, `AttentionItemList` and `MessageList`, and the
+  error body, `ErrorResponse` and `ErrorDetail`, don't, so a field the
+  service adds at their top level isn't kept.
 - Every operation declares one error shape,
   `{"error": {"code", "message"}}`, because it's the only one aaz-dev
   accepts. The service returns other shapes too.
