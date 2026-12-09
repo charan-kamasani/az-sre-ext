@@ -3,10 +3,14 @@
 import json
 import unittest
 
-from .test_generated_thread import NOT_FOUND, THREAD, THREADS, AgentApiTestCase, _numbered_id, _pages
+from .test_generated_thread import (
+    NOT_FOUND, SUBSCRIPTION, THREAD, THREADS, AgentApiTestCase, _numbered_id, _pages)
 
 OTHER_THREAD = "22222222-3333-4444-5555-666666666666"
-ALERT = "33333333-4444-5555-6666-777777777777"
+# An Azure Monitor alert's ID, which the API has in lower case, and its resource ID, as the incident's portalUrl has it.
+ALERT = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d"
+ALERT_RESOURCE_ID = (f"/subscriptions/{SUBSCRIPTION}/resourcegroups/myrg/providers/microsoft.app/containerapps/web"
+                     f"/providers/Microsoft.AlertsManagement/alerts/{ALERT}")
 COUNTS = f"{THREADS}/threadsCountByStatus"
 
 
@@ -86,19 +90,44 @@ class IncidentCommandTests(AgentApiTestCase):
         self.assertIn(f"The agent has 2 threads for incident '12345', and this is the most recently active one. "
                       f"'az sre thread show --thread-id <thread-id>' shows the others: {OTHER_THREAD}.", errors)
 
-    def test_show_looks_a_guid_up_as_an_azure_monitor_alert_too(self):
+    def test_show_finds_an_alerts_incident_by_its_guid_in_any_case_or_its_resource_id(self):
+        # An ID that only matches as given, as another platform's could.
+        other_id = "0F0F0F0F-0000-4000-8000-0F0F0F0F0F0F"
+        incident, other = _incident(THREAD, ALERT, "acknowledged"), _incident(OTHER_THREAD, other_id)
+        # The API matches incident IDs exactly, as it does an incident's in the filter here.
+        self._route("GET", THREADS, lambda query: (200, {"value": [
+            thread for thread in (incident, other)
+            if f"incidentId eq '{thread['status']['incidentStatus']['incidentId']}'" in query["filter"][0]]}))
+        subscription_scoped = f"/subscriptions/{SUBSCRIPTION}/providers/Microsoft.AlertsManagement/alerts/{ALERT.upper()}"
+        for given, found in ((ALERT.upper(), incident), (ALERT_RESOURCE_ID, incident), (subscription_scoped, incident),
+                             (other_id, other)):
+            with self.subTest(given=given):
+                self.requests.clear()
+                self.assertEqual(self._invoke("show", "--incident-id", given, group="incident"), found)
+                self.assertEqual([call[:2] for call in self._calls()], [("GET", THREADS)])
+        self.requests.clear()
+        self._invoke("show", "--incident-id", ALERT.upper(), group="incident")
+        self.assertEqual(self._calls()[0][2]["filter"], [
+            f"source eq 'Incident' and (incidentId eq '{ALERT.upper()}' or incidentId eq '{ALERT}')"])
+
+    def test_show_looks_an_alert_up_by_its_guid_when_no_thread_has_it_as_its_incident_id(self):
+        # As for an alert once another one was merged into its incident, whose ID is then the newest alert's.
         by_alert = f"{THREADS}/byAlertId/{ALERT}"
         self._route("GET", THREADS, (200, {"value": []}))
-        self._route("GET", by_alert, (200, _incident(THREAD, "an-earlier-alert")))
-        self.assertEqual(self._invoke("show", "--incident-id", ALERT, group="incident"), _incident(THREAD, "an-earlier-alert"))
-        self.assertEqual([call[:2] for call in self._calls()], [("GET", THREADS), ("GET", by_alert)])
-        self.assertEqual(self._arm_lookups(), 1)
+        self._route("GET", by_alert, (200, _incident(THREAD, "a-newer-alert")))
+        for given in (ALERT, ALERT.upper(), ALERT_RESOURCE_ID):
+            with self.subTest(given=given):
+                self.requests.clear()
+                self.assertEqual(self._invoke("show", "--incident-id", given, group="incident"),
+                                 _incident(THREAD, "a-newer-alert"))
+                self.assertEqual([call[:2] for call in self._calls()], [("GET", THREADS), ("GET", by_alert)])
+                self.assertEqual(self._arm_lookups(), 1)
 
         self._route("GET", by_alert, (404, NOT_FOUND, "application/problem+json"))
-        code, _, errors = self._run("show", "--incident-id", ALERT, group="incident")
+        code, _, errors = self._run("show", "--incident-id", ALERT_RESOURCE_ID, group="incident")
         self.assertEqual(code, 3)
-        self.assertIn(f"Incident '{ALERT}' wasn't found on the agent, as an incident ID or as an Azure Monitor alert ID",
-                      errors)
+        self.assertIn(f"Incident '{ALERT_RESOURCE_ID}' wasn't found on the agent, as an incident ID or as an Azure "
+                      "Monitor alert ID.", errors)
 
     def test_show_without_a_match_exits_with_not_found(self):
         self._route("GET", THREADS, (200, {"value": []}))

@@ -87,6 +87,10 @@ _WAITING_STATUSES = ("Pending", "PendingAuthorization")
 # Incident statuses that also match an incident without a status.
 STATUSES_MATCHING_NONE = ("active", "new", "triggered")
 _GUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+# An Azure Monitor alert's resource ID, under a subscription or under the resource the alert is about.
+_ALERT_RESOURCE_ID = re.compile(
+    r"/subscriptions/[^/]+(?:/.+)?/providers/Microsoft\.AlertsManagement/alerts/(" + _GUID.pattern + ")",
+    re.IGNORECASE)
 
 
 def _optional_arg(args, name):
@@ -871,19 +875,22 @@ class IncidentCount(_IncidentFilters, _AgentDataPlaneCommand, _GeneratedIncident
 
 
 class _IncidentShowByAlertId(_AgentDataPlaneCommand, _GeneratedIncidentShowByAlertId):
-    """Not registered: 'incident show' runs it when no thread has the incident ID it was given, a GUID."""
+    """Not registered: 'incident show' runs it for an Azure Monitor alert ID that no thread has as its incident ID."""
 
-    def _not_found(self, message):
-        alert_id = _arg_value(self.ctx.args.alert_id)
-        return ResourceNotFoundError(
-            f"Incident '{alert_id}' wasn't found on the agent, as an incident ID or as an Azure Monitor alert ID.")
+
+def _alert_guid(incident_id):
+    """The Azure Monitor alert ID that incident_id gives, as the agent's API has it, a GUID in lower case: from the GUID
+    in any case, or from the alert's resource ID. None for an ID of another kind."""
+    match = _ALERT_RESOURCE_ID.fullmatch(incident_id)
+    guid = match.group(1) if match else incident_id
+    return guid.lower() if _GUID.fullmatch(guid) else None
 
 
 @register_command("sre incident show", is_preview=True)
 class IncidentShow(_AgentDataPlaneCommand, _GeneratedThreadList):
     __doc__ = f"""Show an incident's thread.
 
-    Finds the incident's thread by the incident's ID on its incident platform, which 'az sre incident list' shows as status.incidentStatus.incidentId. When the agent has several threads for the incident, the command shows the most recently active one and names the others. When none has the ID and it's a GUID, the command also looks for the thread of an Azure Monitor alert with that ID.
+    Finds the incident's thread by the incident's ID on its incident platform, which 'az sre incident list' shows as status.incidentStatus.incidentId. When the agent has several threads for the incident, the command shows the most recently active one and names the others. For Azure Monitor, the incident's ID is the alert's GUID in lower case; the command also takes the GUID in other cases, and the alert's resource ID. When no thread has the alert's ID, as for an alert once another one was merged into its incident, the command looks for the thread of the alert.
     {READ_ROLE_HELP}
 
     :example: Show the thread for an incident
@@ -902,7 +909,7 @@ class IncidentShow(_AgentDataPlaneCommand, _GeneratedThreadList):
             arg._registered = False
         schema.incident_id = AAZStrArg(
             options=["--incident-id"],
-            help="The incident's ID on its incident platform.",
+            help="The incident's ID on its incident platform. For Azure Monitor, the alert's GUID or resource ID.",
             required=True,
             fmt=AAZStrArgFormat(min_length=1),
         )
@@ -911,15 +918,24 @@ class IncidentShow(_AgentDataPlaneCommand, _GeneratedThreadList):
     def _execute_operations(self):
         self.pre_operations()
         incident_id = _arg_value(self.ctx.args.incident_id)
-        self.ctx.args.filter = f"source eq 'Incident' and incidentId eq '{_odata_string(incident_id)}'"
+        alert_id = _alert_guid(incident_id)
+        # The ID as given, and the alert's ID as the API has it when that differs.
+        clauses = [f"incidentId eq '{_odata_string(value)}'"
+                   for value in dict.fromkeys((incident_id, alert_id or incident_id))]
+        self.ctx.args.filter = "source eq 'Incident' and " + (
+            clauses[0] if len(clauses) == 1 else f"({' or '.join(clauses)})")
         # The most recently active thread comes first.
         self.ctx.args.orderby = DEFAULT_THREAD_ORDER
         self.ThreadsList(ctx=self.ctx)()
         threads = self.ctx.vars.instance.value.to_serialized_data() or []
-        if not threads and _GUID.fullmatch(incident_id):
-            threads = [self._call(_IncidentShowByAlertId, alert_id=incident_id)]
+        if not threads and alert_id:
+            try:
+                threads = [self._call(_IncidentShowByAlertId, alert_id=alert_id)]
+            except ResourceNotFoundError:
+                pass
         if not threads:
-            raise ResourceNotFoundError(f"Incident '{incident_id}' wasn't found on the agent.")
+            raise ResourceNotFoundError(f"Incident '{incident_id}' wasn't found on the agent" + (
+                ", as an incident ID or as an Azure Monitor alert ID." if alert_id else "."))
         if len(threads) > 1:
             logger.warning(
                 "The agent has %d threads for incident '%s', and this is the most recently active one. 'az sre thread "

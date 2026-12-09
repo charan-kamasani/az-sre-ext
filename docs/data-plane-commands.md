@@ -105,7 +105,7 @@ in bold.
 | `thread hook` | `list` | **`--thread-id`** | `GET /api/v1/threads/{id}/hooks` | All four roles | 3 | Planned |
 | | `enable`, `disable` | **`--thread-id`**, **`--name`** | `POST /api/v1/threads/{id}/hooks/{name}/activate` or `/deactivate` | Standard User | 3 | Planned |
 | `incident` | `list` | `--status`, `--title-contains`, `--top` (25), `--skip` | `GET /api/v1/threads?filter=source eq 'Incident' ...` | All four roles | 1 | **Built** |
-| | `show` | **`--incident-id`** | `GET /api/v1/threads?filter=source eq 'Incident' and incidentId eq '<id>'`; for a GUID nothing matches, `GET /api/v1/threads/byAlertId/{id}` | All four roles | 1 | **Built** |
+| | `show` | **`--incident-id`** | `GET /api/v1/threads?filter=source eq 'Incident' and incidentId eq '<id>'`; for an Azure Monitor alert that nothing matches, `GET /api/v1/threads/byAlertId/{id}` | All four roles | 1 | **Built** |
 | | `count` | `--status`, `--title-contains` | `GET /api/v1/threads/threadsCountByStatus?filter=` | All four roles | 1 | **Built** |
 | | `create` | **`--title`**, **`--description`** | `POST /api/v1/threads/incidents` | Standard User | 2 | Planned |
 | `approval` | `list` | `--thread-id` | `GET /api/v1/threads/needsAttention`, then each thread's messages | All four roles | 1 | **Built** |
@@ -488,7 +488,7 @@ Show an incident's thread.
 
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
-| `--incident-id` | Yes | | The incident's ID on its platform, for example an IcM number: `status.incidentStatus.incidentId` in `incident list` | `filter` |
+| `--incident-id` | Yes | | The incident's ID on its platform, for example an IcM number: `status.incidentStatus.incidentId` in `incident list`. For Azure Monitor, that's the alert's GUID in lower case; the command also takes the GUID in other cases, and the alert's resource ID | `filter` |
 
 Azure CLI's guidelines reserve `-id` options for GUIDs, and incident numbers aren't GUIDs. The
 stricter name would be `--incident`; the command keeps `--incident-id`.
@@ -497,17 +497,27 @@ REST:
 - `GET /api/v1/threads?orderby=modifiedTimestamp desc&filter=source eq 'Incident' and incidentId eq '<id>'`,
   with each `'` doubled and no `top`, so every thread of the incident comes back. A list item has
   the fields `thread show` returns (31, the same, in the live checks), so there's no second call.
+- The filter matches the ID exactly. In the lab runs, an Azure Monitor incident's `incidentId` was
+  its alert's GUID in lower case, and the GUID in upper case, or the alert's resource ID, which the
+  incident's `portalUrl` carries, found nothing. So for an alert's GUID in another case, or its
+  resource ID (`/subscriptions/<sub>/[...]/providers/Microsoft.AlertsManagement/alerts/<guid>`,
+  under the subscription or under the alert's resource), the CLI sends
+  `(incidentId eq '<id as given>' or incidentId eq '<GUID in lower case>')`.
 - One incident can have several threads, for example one per response plan that handles it (to
   confirm live). The command then shows the most recently active one, so the output is always one
   thread, and a warning names the others for `thread show`. In the live check, two threads made
-  with the same `incidentId` gave the newer one and named the older.
-- With no match and a GUID, the CLI tries `GET /api/v1/threads/byAlertId/{id}`, which takes an
-  Azure Monitor alert ID; for an Azure Monitor incident that's the thread's `incidentId`, and other
-  platforms get 404 (to confirm live). Its 404 for an unknown ID has problem details. With no
-  thread either way, the command exits with code 3, like other `show` commands.
+  with the same `incidentId` gave the newer one and named the older. In the lab runs, Azure Monitor
+  gave each incident one thread, or with merging off each alert.
+- With no match and an alert's GUID, the CLI tries `GET /api/v1/threads/byAlertId/{id}` with the
+  GUID in lower case. In two lab runs, when a second alert was merged into an incident, the
+  thread's `incidentId` became the newer alert's GUID, and the first alert's GUID found the thread
+  only this way (200). Other platforms get 404 (to confirm live). Its 404 for an unknown ID has
+  problem details. With no thread either way, the command exits with code 3, like other `show`
+  commands.
+- The thread's `incidentSource.incidentId`, for Azure Monitor the alert rule's resource ID, isn't
+  looked up: whether a filter can match it is unknown.
 - `GET /api/v2/incidentManagement/incidents?incidentId=<id>` returns the platform's own record, not
   a thread (to confirm live), and 500 without an incident platform. The CLI doesn't call it.
-- The success paths still need a check on an agent with an incident platform.
 
 ### az sre incident count (built)
 

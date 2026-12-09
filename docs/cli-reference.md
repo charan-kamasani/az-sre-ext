@@ -1213,7 +1213,7 @@ An incident is a thread whose source is Incident, such as one the agent opened f
 
 Show an incident's thread.
 
-Finds the incident's thread by the incident's ID on its incident platform, which 'az sre incident list' shows as status.incidentStatus.incidentId. When the agent has several threads for the incident, the command shows the most recently active one and names the others. When none has the ID and it's a GUID, the command also looks for the thread of an Azure Monitor alert with that ID. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+Finds the incident's thread by the incident's ID on its incident platform, which 'az sre incident list' shows as status.incidentStatus.incidentId. When the agent has several threads for the incident, the command shows the most recently active one and names the others. For Azure Monitor, the incident's ID is the alert's GUID in lower case; the command also takes the GUID in other cases, and the alert's resource ID. When no thread has the alert's ID, as for an alert once another one was merged into its incident, the command looks for the thread of the alert. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
 **Syntax**
 
@@ -1224,7 +1224,7 @@ Finds the incident's thread by the incident's ID on its incident platform, which
 | `--agent-name` | String | No |  |  | Name of the SRE Agent. |
 | `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
-| `--incident-id` | String | Yes |  |  | The incident's ID on its incident platform. |
+| `--incident-id` | String | Yes |  |  | The incident's ID on its incident platform. For Azure Monitor, the alert's GUID or resource ID. |
 
 **Examples**
 
