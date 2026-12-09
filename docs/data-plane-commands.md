@@ -283,7 +283,8 @@ REST:
   given, the CLI first reads the state with `GET .../messages?top=0`, and in `PendingApproval` it
   reads the messages and names what waits in them: each agent command waiting for approval or for
   authorization, as `approval list` lists them, and each tool call waiting for approval. Then it
-  asks before sending. The question shows the
+  asks before sending. Without a terminal, it fails with an error that names them and says that
+  `--yes` sends the message anyway, which cancels them. The question shows the
   characters in those commands that aren't printable, such as a carriage return or an escape
   sequence, as escapes such as `\r` or `\x1b`, so the terminal can't be made to show a different
   command.
@@ -602,7 +603,7 @@ REST:
 |---|---|---|---|---|
 | `--thread-id`, `-t` | Yes | | The thread's ID | Path |
 | `--approval-id` | Yes | | The command's `id` from `approval list`, a GUID | Path (`executionId`) |
-| `--yes`, `-y` | No | Off | `approve` only; rejecting runs nothing. Without it, the CLI shows the command and asks first, and without a terminal it fails and asks for `--yes`. For a command waiting for authorization, `--yes` alone fails and names `--use-my-permissions` | |
+| `--yes`, `-y` | No | Off | `approve` only; rejecting runs nothing. Without it, the CLI shows the command and asks first, and without a terminal it fails with an error that shows the command and names `--yes`. For a command waiting for authorization, `--yes` alone fails and names `--use-my-permissions` | |
 | `--use-my-permissions` | No | Off | `approve` only. Approves a command waiting for authorization without the question, with or without `--yes`; the command runs with the caller's own permissions. A command waiting with status `Pending` runs with the agent's identity, so it doesn't apply, and the CLI warns | |
 
 REST for agent commands (confirmed):

@@ -686,7 +686,11 @@ class ThreadCommandTests(AgentApiTestCase):
         with patch("knack.prompting.prompt_y_n", side_effect=NoTTYException):
             code, _, errors = self._run(*send)
         self.assertNotEqual(code, 0)
-        self.assertIn("Use --yes", errors)
+        # Without a terminal, the error names what the message would cancel, and that --yes cancels it.
+        self.assertIn(f"Unable to prompt for confirmation as no tty available. The agent is waiting for an approval on "
+                      f"thread '{THREAD}' before it runs: az group update -n rg. Sending a message cancels the pending "
+                      "approvals and the commands waiting on them, and the agent works on your message instead. To send "
+                      "it anyway, which cancels them, use --yes.", errors)
         self.assertNotIn("POST", [call[0] for call in self._calls()])
 
         with patch("knack.prompting.prompt_y_n", return_value=True):

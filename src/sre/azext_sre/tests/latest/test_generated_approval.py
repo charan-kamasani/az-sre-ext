@@ -125,7 +125,10 @@ class ApprovalCommandTests(AgentApiTestCase):
         with patch("knack.prompting.prompt_y_n", side_effect=NoTTYException):
             code, _, errors = self._run(*APPROVE, group="approval")
         self.assertNotEqual(code, 0)
-        self.assertIn("Use --yes", errors)
+        # Without a terminal, the error names the command it didn't ask about.
+        self.assertIn("Unable to prompt for confirmation as no tty available. The agent is waiting for approval to run "
+                      f"this command in thread '{THREAD}': {command}. Approving runs it with the agent's own identity. "
+                      "To approve it without the question, use --yes.", errors)
         self.assertNotIn("POST", [call[0] for call in self._calls()])
 
         self.requests.clear()

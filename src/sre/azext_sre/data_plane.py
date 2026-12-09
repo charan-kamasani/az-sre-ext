@@ -41,7 +41,6 @@ from azure.cli.core.aaz.exceptions import AAZUnknownFieldError
 from azure.cli.core.azclierror import (
     AzureInternalError, CLIError, InvalidArgumentValueError, NoTTYError, RequiredArgumentMissingError,
     ResourceNotFoundError)
-from azure.cli.core.util import user_confirmation
 from azure.core.exceptions import HttpResponseError, ServiceResponseError
 from knack import prompting
 from knack.log import get_logger
@@ -457,6 +456,22 @@ def _shown_lines(text):
     return "\n".join("\t".join(_shown(part) for part in line.split("\t")) for line in lines)
 
 
+# What Azure CLI says when it can't ask a question.
+_NO_TTY = "Unable to prompt for confirmation as no tty available."
+
+
+def _ask(question, refusal):
+    """Ask question, as Azure CLI's user_confirmation does, and fail unless the answer is yes. Without a terminal, fail
+    with refusal after Azure CLI's own message: what the question was about and how to skip it, which Azure CLI's
+    'Use --yes' alone doesn't say."""
+    try:
+        approved = prompting.prompt_y_n(question)
+    except prompting.NoTTYException as ex:
+        raise NoTTYError(f"{_NO_TTY} {refusal}") from ex
+    if not approved:
+        raise CLIError("Operation cancelled.")
+
+
 def _pending_executions(messages):
     """(message field, agent command) for each agent command in the messages that waits for a decision."""
     for message in messages:
@@ -770,10 +785,10 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
         thread = self._call(_ThreadState, thread_id=thread_id)
         if thread["state"] == "PendingApproval":
             waiting = " ".join(sentence for _, sentence in _waits_for(thread_id, thread["messages"]))
-            user_confirmation(
-                (waiting or f"The agent is waiting for an approval on thread '{thread_id}'.")
-                + " Sending a message cancels the pending approvals and the commands waiting on them, and the agent "
-                "works on your message instead. Send it anyway?")
+            statement = ((waiting or f"The agent is waiting for an approval on thread '{thread_id}'.")
+                         + " Sending a message cancels the pending approvals and the commands waiting on them, and the "
+                         "agent works on your message instead.")
+            _ask(f"{statement} Send it anyway?", f"{statement} To send it anyway, which cancels them, use --yes.")
 
     def post_operations(self):
         super().post_operations()
@@ -1200,9 +1215,9 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
                     "--use-my-permissions applies only to a command waiting for authorization. Approving agent command "
                     "'%s' runs it with the agent's own identity.", execution.get("id"))
             if not yes:
-                user_confirmation(
-                    f"The agent is waiting for approval to run this command in thread '{thread_id}': {command}."
-                    f"{note} Approving runs it with the agent's own identity. Approve it?")
+                statement = (f"The agent is waiting for approval to run this command in thread '{thread_id}': "
+                             f"{command}.{note} Approving runs it with the agent's own identity.")
+                _ask(f"{statement} Approve it?", f"{statement} To approve it without the question, use --yes.")
             return
         # The scope of the token that the agent gets on the caller's behalf to run the command: a downstream one, such
         # as Azure Resource Manager's in the command's requiredScopes, not the agent API's own. The agent-wide oboScope
@@ -1224,13 +1239,7 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
                 "first.")
         question = (f"The agent's own identity can't run this command in thread '{thread_id}': {command}.{note} "
                     f"Approving runs it once with your own Azure permissions, for {_shown(scope)}. Approve it?")
-        try:
-            approved = prompting.prompt_y_n(question)
-        except prompting.NoTTYException as ex:
-            raise NoTTYError(f"Unable to prompt for confirmation as no tty available. {why} To approve it without "
-                             "the question, use --use-my-permissions.") from ex
-        if not approved:
-            raise CLIError("Operation cancelled.")
+        _ask(question, f"{why} To approve it without the question, use --use-my-permissions.")
 
     def _with_your_permissions(self):
         """Whether the decision asks to run the command with the caller's permissions, as for a command waiting for
