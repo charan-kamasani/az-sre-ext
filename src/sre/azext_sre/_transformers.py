@@ -22,7 +22,10 @@
 #     showed the threads' evaluatedTimestamp and
 #     trajectoryGeneratedTimestamp, which read 0001-01-01T00:00:00 on every
 #     thread seen. Their tables show the IDs in columns named after the
-#     options that take them, such as ThreadId for --thread-id.
+#     options that take them, such as ThreadId for --thread-id. 'sre
+#     approval list' also shows each agent command, shortened, since the
+#     agent's description of it is often as general as "Updating Azure
+#     resource".
 #   - 'sre incident count': az's default table leaves out lists, and both
 #     of its counts are lists, so it showed nothing. Its table has a row per
 #     count.
@@ -34,6 +37,7 @@
 from collections import OrderedDict
 
 from .custom import CONNECTOR_TYPE_PORTAL_NAMES
+from .data_plane import _shown
 
 
 def _short_timestamp(value):
@@ -221,15 +225,32 @@ def incident_count_table_format(result):
 
 def approval_list_table_format(result):
     """Curated columns for 'sre approval list' -o table: the two IDs 'sre approval approve' and 'reject' take, the
-    command's status, and the agent's description of it. The command itself, which can be long, is in -o json and
-    in the question 'approve' asks."""
+    command's status, the command, shortened, and the agent's description of it, which is often as general as
+    "Updating Azure resource". -o json and the question 'approve' asks show the whole command."""
     return [
         _row(("ThreadId", item.get("threadId")),
              ("ApprovalId", item.get("id")),
              ("Status", item.get("status")),
+             ("Command", _short_command(item.get("command"))),
              ("Description", item.get("description")))
         for item in result
     ]
+
+
+# The most characters of an agent command that a table shows.
+COMMAND_WIDTH = 60
+
+
+def _short_command(command):
+    """An agent command's first line, with the characters that aren't printable escaped, as the questions about it
+    show them, cut to COMMAND_WIDTH characters. It ends with '...' when there's more."""
+    if not isinstance(command, str):
+        return command
+    lines = command.strip().splitlines() or [""]
+    first = _shown(lines[0])
+    if len(first) > COMMAND_WIDTH or len(lines) > 1:
+        return first[:COMMAND_WIDTH - 3].rstrip() + "..."
+    return first
 
 
 # Maps AZ_NAME -> table transformer, applied in commands.py right after each

@@ -89,10 +89,12 @@ class ApprovalCommandTests(AgentApiTestCase):
             _messages_of(QUIET_THREAD)])
 
         # Azure CLI's default table leaves out a field named id, which is the ID 'approve' and 'reject' take.
-        self.assertEqual(self._table("list", group="approval"), (["ThreadId", "ApprovalId", "Status", "Description"], [
-            {"ThreadId": THREAD, "ApprovalId": COMMAND, "Status": "Pending", "Description": "Updating Azure resource"},
-            {"ThreadId": THREAD, "ApprovalId": SECOND_COMMAND, "Status": "PendingAuthorization",
-             "Description": "Updating Azure resource"}]))
+        self.assertEqual(self._table("list", group="approval"), (
+            ["ThreadId", "ApprovalId", "Status", "Command", "Description"], [
+                {"ThreadId": THREAD, "ApprovalId": COMMAND, "Status": "Pending",
+                 "Command": "az group update -n rg --set tags.a=1", "Description": "Updating Azure resource"},
+                {"ThreadId": THREAD, "ApprovalId": SECOND_COMMAND, "Status": "PendingAuthorization",
+                 "Command": "kubectl rollout restart deployment/web", "Description": "Updating Azure resource"}]))
 
     def test_list_of_one_thread_doesnt_warn_while_an_approved_command_runs_or_just_ran(self):
         # The thread can still read PendingApproval while an approved agent command runs, and for a moment after it
@@ -119,6 +121,24 @@ class ApprovalCommandTests(AgentApiTestCase):
         code, output, errors = self._run("list", "--thread-id", THREAD, group="approval")
         self.assertEqual(code, 0, errors)
         self.assertEqual(json.loads(output), [_listed(THREAD, "azCliExecution", authorizing)])
+
+    def test_list_table_shortens_each_command(self):
+        # Each Command is 60 characters at most: the command's first line, with characters that aren't printable
+        # escaped, and '...' when there's more.
+        commands = {
+            COMMAND: ("az network nsg rule create -g rg --nsg-name web-nsg -n deny-5432 --priority 100 --access Deny",
+                      "az network nsg rule create -g rg --nsg-name web-nsg -n de..."),
+            SECOND_COMMAND: ("kubectl apply -f - <<'EOF'\napiVersion: v1\nkind: ConfigMap\nEOF",
+                             "kubectl apply -f - <<'EOF'..."),
+            "55555555-6666-7777-8888-999999999999": ("az group update -n rg\x1b[2K --set tags.a=1",
+                                                     "az group update -n rg\\x1b[2K --set tags.a=1"),
+        }
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "PendingApproval"}), (200, {"value": [
+            _message("SREAgent", "", azCliExecution=_execution(approval_id, "Pending", command))
+            for approval_id, (command, _) in commands.items()], "state": "PendingApproval"}))
+        _, rows = self._table("list", "--thread-id", THREAD, group="approval")
+        self.assertEqual({row["ApprovalId"]: row["Command"] for row in rows},
+                         {approval_id: shown for approval_id, (_, shown) in commands.items()})
 
     def test_approve_asks_first_then_waits_while_the_agents_identity_runs_the_command(self):
         command = "az group update -n rg --set tags.a=1"

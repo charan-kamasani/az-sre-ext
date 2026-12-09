@@ -144,6 +144,9 @@ commands take, in columns named after their options, such as `ThreadId` for `--t
 `ApprovalId` for `--approval-id`. Azure CLI's default table leaves out every field named `id`, and
 the threads' `evaluatedTimestamp` and `trajectoryGeneratedTimestamp` read `0001-01-01T00:00:00`
 on every thread seen, so these tables have their own columns (`azext_sre/_transformers.py`).
+`approval list`'s table also has a `Command` column: each command's first line, cut to 60
+characters with `...` when there's more, since the agent's description of a command is often as
+general as "Updating Azure resource".
 `incident count`'s table has a row for each count, with what it counts by, the status and the
 count, since the default table leaves out lists. The incident tables' `Status` is the incident's
 `incidentDetails.incidentStatus`, which `--status` matches and `incident count` counts, rather than
