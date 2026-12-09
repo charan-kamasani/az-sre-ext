@@ -481,7 +481,8 @@ DATA_PLANE_COMMAND_HELP = {
         "short": "Show the agent's connection to a connector.",
         "lines": [
             "Prints whether the connection is healthy, its status, such as Connecting or Connected, and the agent's "
-            "message about it. Knowledge sources have no status.",
+            "message about it. Knowledge sources have no status: 'az sre knowledge show-status' shows the agent's "
+            "indexer instead.",
             _CONNECTOR_READ_ROLE_HELP,
         ],
     },

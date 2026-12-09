@@ -5,7 +5,7 @@ import unittest
 
 from azext_sre import data_plane
 
-from .test_generated_thread import NOT_FOUND, AgentApiTestCase
+from .test_generated_thread import ENDPOINT, NOT_FOUND, AgentApiTestCase
 
 
 CONNECTORS = "/api/v2/extendedAgent/connectors"
@@ -14,6 +14,10 @@ CONNECTORS = "/api/v2/extendedAgent/connectors"
 MCP_CONNECTOR = {"name": "my-mcp", "type": "AgentConnector", "tags": None, "properties": {
     "dataConnectorType": "Mcp", "extendedProperties": {"transport": None, "endpoint": None}, "identity": "",
     "keyVaultUri": None, "endpoint": None, "source": "Agent"}}
+# A knowledge source's definition, shaped like the MCP connector's.
+KNOWLEDGE_SOURCE = {"name": "runbook.md", "type": "AgentConnector", "tags": None, "properties": {
+    "dataConnectorType": "KnowledgeFile", "extendedProperties": None, "identity": "", "keyVaultUri": None,
+    "endpoint": None, "source": "Agent"}}
 # The log of one attempt in a failed MCP connection test, shortened from a live check's. The log repeats it for the
 # second attempt.
 _MCP_ATTEMPT = """\
@@ -93,14 +97,13 @@ class ConnectorCommandTests(AgentApiTestCase):
     def test_commands_check_the_name_and_explain_a_missing_connector(self):
         self._route("GET", f"{CONNECTORS}/nope", (404, NOT_FOUND))
         self._route("GET", f"{CONNECTORS}/nope/status", (404, NOT_FOUND))
-        for command, expected in (("test", "Connector 'nope' wasn't found on the agent."),
-                                  ("show-status", "Connector 'nope' wasn't found on the agent. Knowledge sources have "
-                                                  "no status.")):
+        for command in ("test", "show-status"):
             with self.subTest(command=command):
                 self.requests.clear()
                 code, _, errors = self._run(command, "-n", "nope")
                 self.assertEqual(code, 3)
-                self.assertIn(expected, errors)
+                self.assertIn("Connector 'nope' wasn't found on the agent.", errors)
+                self.assertNotIn("nowledge", errors)
                 self.assertNotIn("POST", [call[0] for call in self._calls()])
 
                 # A name of dots would address another route once the path is normalized.
@@ -109,6 +112,26 @@ class ConnectorCommandTests(AgentApiTestCase):
                 self.assertNotEqual(code, 0)
                 self.assertIn("is not a valid connector name", errors)
                 self.assertEqual(self.requests, [])
+
+    def test_show_status_of_a_knowledge_source_points_to_the_knowledge_commands(self):
+        # The agent's API defines a knowledge source, but answers 404 for its status, as for a name it doesn't have.
+        self._route("GET", f"{CONNECTORS}/runbook.md", (200, KNOWLEDGE_SOURCE))
+        self._route("GET", f"{CONNECTORS}/runbook.md/status", (404, NOT_FOUND))
+        code, _, errors = self._run("show-status", "-n", "runbook.md")
+        self.assertEqual(code, 1)
+        self.assertIn("'runbook.md' is a knowledge source, and knowledge sources have no status. 'az sre knowledge "
+                      "show-status' shows the agent's indexer, and 'az sre knowledge list' whether each knowledge "
+                      "source's file is indexed.", errors)
+        # 'knowledge list' needs the agent's resource, which --agent-url doesn't name.
+        code, _, errors = self._run("show-status", "-n", "runbook.md", target=("--agent-url", ENDPOINT))
+        self.assertEqual(code, 1)
+        self.assertIn("'az sre knowledge show-status' shows the agent's indexer.", errors)
+
+        # When the definition can't be read either, the status is just not found.
+        self._route("GET", f"{CONNECTORS}/runbook.md", (403, None))
+        code, _, errors = self._run("show-status", "-n", "runbook.md")
+        self.assertEqual(code, 3)
+        self.assertIn("Connector 'runbook.md' wasn't found on the agent.", errors)
 
     def test_commands_name_the_roles_that_can_run_them(self):
         definition = ("GET", f"{CONNECTORS}/my-mcp")

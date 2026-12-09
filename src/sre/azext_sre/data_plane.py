@@ -38,8 +38,9 @@
 #     'knowledge show-status', the files in the agent's memory, every page
 #     of them, that custom.py's 'knowledge list' adds to its knowledge
 #     sources, the scheduled task's ID that 'run' and 'list-runs' look up by
-#     --name, and the connector definition 'connector test' sends and the
-#     failed test it reports.
+#     --name, the connector definition 'connector test' sends and the
+#     failed test it reports, and the knowledge source 'connector
+#     show-status' finds no status for.
 # Classes without @register_command keep the generated CLI command's name,
 # help, examples and preview flag, which scripts/generate_sre_extension.py
 # sets. commands.py registers the CLI commands defined here like those in
@@ -94,7 +95,7 @@ from .aaz.latest.sre.thread import Show as _GeneratedThreadShow
 from .aaz.latest.sre.thread import ShowSubagent as _GeneratedThreadShowSubagent
 from .custom import (
     _agent_endpoint_origin, _arg_value, _check_agent_target, _check_connector_name, _is_azuresre_https_url,
-    _token_object_id, _validate_agent_url)
+    _is_knowledge_type, _token_object_id, _validate_agent_url)
 from .data_plane_text import (
     APPROVAL_TIMEOUT_SECONDS, CANCEL_SECONDS, DEFAULT_THREAD_ORDER, NOT_STARTED_SECONDS, TEXT_VALUES_NOTE,
     THREAD_FILTER_FIELDS)
@@ -1893,6 +1894,21 @@ class ConnectorShowStatus(_AgentDataPlaneCommand, _GeneratedConnectorShowStatus)
         super().pre_operations()
 
     def _not_found(self, message):
-        return ResourceNotFoundError(
-            f"Connector '{_arg_value(self.ctx.args.name)}' wasn't found on the agent. Knowledge sources have no "
-            "status.")
+        # The agent answers 404 both for a name it doesn't have and for a knowledge source.
+        name = _arg_value(self.ctx.args.name)
+        if not self._is_knowledge_source(name):
+            return ResourceNotFoundError(f"Connector '{name}' wasn't found on the agent.")
+        return InvalidArgumentValueError(
+            f"'{name}' is a knowledge source, and knowledge sources have no status. 'az sre knowledge show-status' "
+            "shows the agent's indexer" + self._hint(
+                ", and 'az sre knowledge list' whether each knowledge source's file is indexed.", "."))
+
+    def _is_knowledge_source(self, name):
+        """Whether the agent's API defines a knowledge source of this name. Any error reads as no, so that it doesn't
+        replace the not-found error."""
+        try:
+            definition = self._call(_ConnectorShowDefinition, connector_name=name)
+        except Exception:  # pylint: disable=broad-except
+            return False
+        properties = definition.get("properties") if isinstance(definition, dict) else None
+        return isinstance(properties, dict) and _is_knowledge_type(properties.get("dataConnectorType"))

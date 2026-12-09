@@ -988,8 +988,12 @@ REST: `GET /api/v2/extendedAgent/connectors/{name}/status` returns 200
 `{name, type, healthy, message, details, status, executionTimeMs}`, for example
 `"status": "Connecting"` with `"healthy": false`. A working MCP connector showed `Connected`,
 `healthy` true, and `details` with `tools`, `lastHeartbeat` and `consecutivePingFailures`. A Kusto
-connector showed `type` `Mcp`. Knowledge connectors and unknown names return 404, and the CLI's
-not-found error says that knowledge sources have no status. Newer service versions may also say
+connector showed `type` `Mcp`. Knowledge connectors and unknown names return 404. The CLI then
+reads the connector's definition, as `connector test` does. For a knowledge source, whose
+definition's `dataConnectorType` is taken to be the one ARM shows, such as `KnowledgeFile` (to
+confirm live), it says that knowledge sources have no status and points to `knowledge
+show-status`, and to `knowledge list` unless `--agent-url` named the agent. Otherwise, or when the
+definition can't be read, it says the connector wasn't found. Newer service versions may also say
 what the user needs to do, such as sign in (to confirm live).
 
 ## response-plan (existing group)
