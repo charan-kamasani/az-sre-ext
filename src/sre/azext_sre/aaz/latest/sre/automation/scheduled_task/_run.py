@@ -18,7 +18,7 @@ from azure.cli.core.aaz import *
 class Run(AAZCommand):
     """Run a scheduled task now.
 
-    Runs the task even when it's paused, and prints the run as it starts, with completed false. Its threadId is the thread the agent works in, which 'az sre thread wait' can wait on. 'az sre automation scheduled-task list-runs' shows the run with completed true and its duration once the agent has finished.
+    Runs the task even when it's paused, and prints the run as it starts, with completed false. Its threadId is the thread the agent works in, which 'az sre thread wait' can wait on. 'az sre automation scheduled-task list-runs' shows the run with completed true and its duration once the agent has stopped working on it, which can be while the thread waits for an approval.
     Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
     :example: Run a scheduled task now
