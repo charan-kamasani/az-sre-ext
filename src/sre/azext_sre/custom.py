@@ -1363,6 +1363,21 @@ def _add_removals(after, before):
             _add_removals(new, old)
 
 
+def _keep_action_identity(args, agent):
+    """Fills in the identity and access level that --action-configuration leaves
+    out with the agent's current ones.
+
+    --action-configuration replaces the whole object, and the service rejects
+    one without an identity, so '{mode:Review}' alone would otherwise fail.
+    """
+    if not isinstance(_arg_value(args.action_configuration), dict):
+        return
+    current = (agent.get("properties") or {}).get("actionConfiguration") or {}
+    for arg_name, key in (("identity", "identity"), ("access_level", "accessLevel")):
+        if not has_value(getattr(args.action_configuration, arg_name)) and current.get(key) is not None:
+            setattr(args.action_configuration, arg_name, current[key])
+
+
 def _remember_unmodeled_properties(operation, session):
     data = operation.deserialize_http_content(session)
     properties = data.get("properties") if isinstance(data, dict) else None
@@ -1490,6 +1505,9 @@ class Update(_IcmIncidentPlatformGateMixin, _ModelProviderArgMixin, _ActionModeA
         if cls._args_schema is not None:
             return cls._args_schema
         schema = super()._build_arguments_schema(*args, **kwargs)
+        schema.action_configuration._help["short-summary"] = (
+            "What the agent may do and how. Without identity or access-level, the agent's current ones are kept."
+        )
         _add_experimental_settings_arg(schema)
         cls._args_schema = schema
         return cls._args_schema
@@ -1499,6 +1517,7 @@ class Update(_IcmIncidentPlatformGateMixin, _ModelProviderArgMixin, _ActionModeA
         # The agent as a request body before the update, to find what a PATCH
         # has to remove explicitly.
         self.ctx.sre_body_before = _arg_value(instance) or {}
+        _keep_action_identity(self.ctx.args, self.ctx.sre_body_before)
 
     def post_instance_update(self, instance):
         super().post_instance_update(instance)
@@ -1523,12 +1542,14 @@ class Update(_IcmIncidentPlatformGateMixin, _ModelProviderArgMixin, _ActionModeA
     class AgentsGet(_GeneratedUpdate.AgentsGet):
 
         def on_200(self, session):
-            # The generated model has no monthlyAgentUnitLimit, and a PUT that
-            # leaves it out resets the agent to the default limit.
+            # The generated model has neither monthlyAgentUnitLimit nor
+            # experimentalSettings, and a PUT that leaves them out resets the
+            # agent to the default limit and turns its feature flags off.
             data = self.deserialize_http_content(session)
             properties = data.get("properties") if isinstance(data, dict) else None
             if isinstance(properties, dict):
-                self.ctx.sre_monthly_unit_limit = properties.get("monthlyAgentUnitLimit")
+                self.ctx.sre_unmodeled_before = {
+                    key: properties[key] for key in _UNMODELED_AGENT_PROPERTIES if properties.get(key) is not None}
             super().on_200(session)
 
     class AgentsCreateOrUpdate(_SecretAgentWriteMixin, _GeneratedUpdate.AgentsCreateOrUpdate):
@@ -1541,9 +1562,9 @@ class Update(_IcmIncidentPlatformGateMixin, _ModelProviderArgMixin, _ActionModeA
         def content(self):
             body = super().content
             extra = _extra_agent_properties(self.ctx.args)
-            current_limit = getattr(self.ctx, "sre_monthly_unit_limit", None)
-            if current_limit is not None and self.method == "PUT":
-                extra.setdefault("monthlyAgentUnitLimit", current_limit)
+            if self.method == "PUT":
+                for key, value in (getattr(self.ctx, "sre_unmodeled_before", None) or {}).items():
+                    extra.setdefault(key, value)
             if self.method == "PATCH":
                 # A PATCH merges, so what the update removed (a property set to
                 # null or --remove'd, a field of a replaced object) is sent as

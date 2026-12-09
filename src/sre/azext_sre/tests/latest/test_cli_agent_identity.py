@@ -824,6 +824,28 @@ class AgentLifecycleTests(AgentCliTestCase):
             "sre", "agent", "update", "-g", "rg", "-n", "myagent", "--default-model", "null", "-o", "none")
         self.assertEqual(code, 0, errors)
 
+    def test_action_configuration_without_an_identity_keeps_the_agents(self):
+        # --action-configuration replaces the whole object, and the service rejects one without an identity. In a lab,
+        # '{mode:Review}' failed so on an agent linked to Application Insights.
+        identity = self.arm.add_identity("agent-identity")
+        action = {"mode": "Autonomous", "identity": identity, "accessLevel": "High"}
+        app_insights = {"logConfiguration": {"applicationInsightsConfiguration": {"appId": "app-1",
+                                                                                   "connectionString": "cs"}}}
+        for label, properties, method in (("PUT", {}, "PUT"),
+                                          ("PATCH on an App Insights agent", app_insights, "PATCH")):
+            with self.subTest(label):
+                self.arm.requests.clear()
+                self.arm.add_agent(identity={"type": "UserAssigned", "userAssignedIdentities": {identity: {}}},
+                                   properties={"actionConfiguration": dict(action), **copy.deepcopy(properties)})
+                for given, stored in (("{mode:Review}", {**action, "mode": "Review"}),
+                                      ("{mode:Review,access-level:Low}", {**action, "mode": "Review", "accessLevel": "Low"})):
+                    code, _, errors = self.invoke(
+                        "sre", "agent", "update", "-g", "rg", "-n", "myagent", "--action-configuration", given,
+                        "-o", "none")
+                    self.assertEqual(code, 0, errors)
+                    self.assertEqual(self.arm.agent()["properties"]["actionConfiguration"], stored)
+                self.assertEqual({m for m, _ in self.arm.writes()}, {method})
+
     def test_patch_update_removes_what_a_put_would_and_keeps_the_app_insights_link(self):
         self.arm.add_agent(tags={"env": "prod"}, properties={
             "logConfiguration": {"applicationInsightsConfiguration": {"appId": "app-1", "connectionString": "cs"}},
