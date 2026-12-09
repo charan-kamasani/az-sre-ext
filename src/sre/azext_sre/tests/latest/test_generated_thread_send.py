@@ -38,6 +38,8 @@ NEW = "Tag the group env=test."
 SENT = _message("User", NEW)
 # What the service answered a message it took, live: the message, with an empty ID.
 CREATED = {"id": EMPTY_ID, "text": NEW, "author": {"role": "User"}}
+# What 'thread send --no-wait' prints for it: the message with its thread's ID, and without the empty ID.
+PRINTED = {"threadId": THREAD, "text": NEW, "author": {"role": "User"}}
 # The limit of the wait after the message: 'thread wait's default --timeout, which send keeps.
 WAIT_LIMIT = 3600
 # How long send checks a thread that reads PendingApproval with nothing waiting before it asks.
@@ -321,7 +323,7 @@ class ThreadSendMatrixTests(AgentApiTestCase):
                               f"'az sre thread list-messages --thread-id {THREAD}'", errors)
             return
         if no_wait:
-            self.assertEqual((code, json.loads(output) if output else None), (0, CREATED), errors)
+            self.assertEqual((code, json.loads(output) if output else None), (0, PRINTED), errors)
             return
         self.assertLessEqual(clock[0] - sent_at, WAIT_LIMIT)
         self.assertEqual(code, scenario.code, errors)

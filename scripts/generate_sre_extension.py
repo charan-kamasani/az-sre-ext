@@ -384,6 +384,8 @@ DATA_PLANE_COMMAND_HELP = {
     ("sre", "thread", "send"): {
         "short": "Send a message to a thread and wait for the agent's reply.",
         "lines": [
+            "Prints the thread's ID, the agent's state and its reply. With --no-wait it prints the message as the "
+            "service took it, with the thread's ID; run 'az sre thread wait' to wait for the reply later.",
             "The agent takes one message at a time. While it's still working on the thread, run "
             "'az sre thread wait' first.",
             "When the agent is waiting for your answer to its question, the message answers it.",

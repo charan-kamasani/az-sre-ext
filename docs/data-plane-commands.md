@@ -400,7 +400,9 @@ REST:
     so an earlier turn's ending written after a message sent during a run stays in
     [Still open](#still-open), item 6.
 - Unless `--no-wait` is given, the CLI then waits like `thread wait`. Output as for `create`,
-  including when the wait fails after the message was sent.
+  including when the wait fails after the message was sent. With `--no-wait`, the
+  message the service returned, with `threadId` added and without the empty GUID as its `id`: on
+  its own it named no thread, and its `id` matched no message.
 
 ### az sre thread list-messages (built)
 
