@@ -124,13 +124,19 @@ class KnowledgeCommandTests(AgentApiTestCase):
         self.retry_waits.assert_not_called()
 
     def test_list_without_knowledge_sources_leaves_the_agents_api_alone(self):
-        self._connectors(_source("kusto1", "Kusto"))
-        code, output, errors = self._run("list")
-        self.assertEqual((code, json.loads(output)), (0, []))
-        self.assertIn("No knowledge sources found on agent 'myagent'", errors)
-        # Only the connector list: no lookup of the agent's endpoint, and no request to its API.
-        self.assertEqual(self._arm_lookups(), 1)
-        self.assertEqual(self._calls(), [])
+        # With another connector, and with none, when 'connector list' alone would advise adding a connector.
+        for connectors in ([_source("kusto1", "Kusto")], []):
+            with self.subTest(connectors=len(connectors)):
+                self.requests.clear()
+                self._connectors(*connectors)
+                code, output, errors = self._run("list")
+                self.assertEqual((code, json.loads(output)), (0, []))
+                notices = self._notices(errors)
+                self.assertEqual(len(notices), 1, notices)
+                self.assertIn("No knowledge sources found on agent 'myagent'", notices[0])
+                # Only the connector list: no lookup of the agent's endpoint, and no request to its API.
+                self.assertEqual(self._arm_lookups(), 1)
+                self.assertEqual(self._calls(), [])
 
     def test_search_keeps_top_matches_and_reads_json_ones(self):
         document = {"Id": "knowledge_runbook.md", "Title": "knowledge_runbook.md", "Type": "UserDocument",

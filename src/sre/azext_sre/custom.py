@@ -4124,10 +4124,19 @@ class KnowledgeList(AAZCommand):
         resource_group = _arg_value(self.ctx.args.resource_group)
 
         invoke = partial(_cli_invoke, self.cli_ctx)
-        result = invoke(
-            "sre", "connector", "list",
-            "--agent-name", agent_name, "--resource-group", resource_group,
-        )
+
+        # 'connector list' advises adding a connector when the agent has none; this command gives its own advice.
+        def skip_connector_advice(record):
+            return record.msg != ConnectorList.EMPTY_GUIDANCE
+
+        logger.addFilter(skip_connector_advice)
+        try:
+            result = invoke(
+                "sre", "connector", "list",
+                "--agent-name", agent_name, "--resource-group", resource_group,
+            )
+        finally:
+            logger.removeFilter(skip_connector_advice)
         items = result if isinstance(result, list) else []
         knowledge_items = [
             item for item in items
