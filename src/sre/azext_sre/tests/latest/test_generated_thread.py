@@ -829,6 +829,19 @@ class ThreadCommandTests(AgentApiTestCase):
                          {"threadId": THREAD, "state": "Idle", "reply": "That's all."})
         self.assertEqual(json.loads(next(r for r in self.requests if r.method == "POST").body), {"text": "And?"})
 
+    def test_send_no_wait_returns_the_message_with_its_thread(self):
+        # As in the labs, the service answers with the message it was sent, with an ID of zeros and no thread ID.
+        sent = {**_live_message(1, "User", "And?"), "id": EMPTY_ID}
+        without_id = {key: value for key, value in sent.items() if key != "id"}
+        stored_id = _numbered_id(7)
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "Idle"}))
+        for answer, printed in ((sent, {"threadId": THREAD, **without_id}),
+                                # An ID the service gave the message would be kept.
+                                ({**sent, "id": stored_id}, {"threadId": THREAD, **without_id, "id": stored_id})):
+            with self.subTest(id=answer["id"]):
+                self._route("POST", MESSAGES, (201, answer))
+                self.assertEqual(self._invoke("send", "-t", THREAD, "--message", "And?", "--no-wait"), printed)
+
     def test_reply_leaves_out_the_agents_reasoning(self):
         # A live run's thread after the message 'yes': the agent's reasoning summary, then its answer.
         messages = [

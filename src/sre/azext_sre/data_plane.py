@@ -137,6 +137,8 @@ _TOOL_STEP_FIELDS = (
 _NOT_ANSWER_TYPES = ("reasoning", "intermediateupdate", "trajectoryinsight")
 # Data in the agent's messages for the portal to show: a chart's, and a scheduled task's the agent created.
 _PORTAL_DATA = re.compile(r"```chart-data\b.*?```|\[SCHEDULED_TASK_CREATED\].*?\[/SCHEDULED_TASK_CREATED\]", re.S)
+# The ID in the service's answer to a request that sends a message.
+_SENT_MESSAGE_ID = "00000000-0000-0000-0000-000000000000"
 # 'thread list --orderby': the fields seen to work.
 THREAD_ORDER_FIELDS = "modifiedTimestamp, createdTimestamp and title"
 # Message fields that hold an agent command waiting for approval.
@@ -991,6 +993,15 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
         if status == 422:
             return _still_working(_arg_value(self.ctx.args.thread_id))
         return super()._general_error(status, message, page)
+
+    def _output(self, *args, **kwargs):
+        result = super()._output(*args, **kwargs)
+        if self._reply is None and isinstance(result, dict):
+            # With --no-wait: the message as the service returned it, which has no thread ID, and an ID of zeros
+            # that no command takes.
+            result = {"threadId": _arg_value(self.ctx.args.thread_id),
+                      **{key: value for key, value in result.items() if key != "id" or value != _SENT_MESSAGE_ID}}
+        return result
 
 
 class ThreadCancel(_AgentDataPlaneCommand, _GeneratedThreadCancel):
