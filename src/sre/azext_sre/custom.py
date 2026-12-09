@@ -4090,11 +4090,7 @@ class KnowledgeShow(AAZCommand):
 class KnowledgeList(AAZCommand):
     __doc__ = f"""List an SRE Agent's knowledge sources (files and web pages).
 
-    Each knowledge source's file in the agent's memory is added under memoryFiles: its name there, whether it's
-    indexed (isIndexed) and, if it isn't, why (errorReason). A new file can show an errorReason for about a minute,
-    until it's indexed, and a web page's file can stay unindexed. memoryFiles comes from the agent's own API, so it
-    needs a running agent and the SRE Agent {role_names(MEMORY_READ_ROLES)} role on it; without them, the knowledge
-    sources are listed without it.
+    Each knowledge source's file in the agent's memory is added under memoryFiles: its name there, whether it's indexed (isIndexed) and, if it isn't, why (errorReason). A new file can show an errorReason for about a minute, until it's indexed, and a web page's file can stay unindexed. memoryFiles comes from the agent's own API, so it needs a running agent and the SRE Agent {role_names(MEMORY_READ_ROLES)} role on it; without them, the knowledge sources are listed without it.
 
     :example: List knowledge sources
         az sre knowledge list -g myrg --agent-name myagent
