@@ -46,16 +46,18 @@ class IncidentCommandTests(AgentApiTestCase):
                     "orderby": ["modifiedTimestamp desc"], "top": ["26"], "filter": [expected]})])
 
     def test_list_table_shows_the_thread_and_the_incident_ids(self):
-        # Azure CLI's default table leaves out a field named id, so it showed no thread ID.
-        incident = {**_incident(THREAD, "INC0012345", "Active"), "modifiedTimestamp": "2026-12-07T22:47:05.5570971Z",
-                    "evaluatedTimestamp": "0001-01-01T00:00:00", "trajectoryGeneratedTimestamp": "0001-01-01T00:00:00"}
+        # Azure CLI's default table leaves out a field named id, so it showed no thread ID. Status is the status that
+        # --status matches, which in a lab read resolved where status.incidentStatus.status read closed.
+        incident = {**_incident(THREAD, "INC0012345", "closed"), "incidentDetails": {"incidentStatus": "resolved"},
+                    "modifiedTimestamp": "2026-12-07T22:47:05.5570971Z", "evaluatedTimestamp": "0001-01-01T00:00:00",
+                    "trajectoryGeneratedTimestamp": "0001-01-01T00:00:00"}
         # An incident from 'incident create' without --incident-id has neither an ID nor a status.
-        created = {**_incident(OTHER_THREAD, ""), "title": "Checkout latency",
+        created = {**_incident(OTHER_THREAD, ""), "title": "Checkout latency", "incidentDetails": None,
                    "modifiedTimestamp": "2026-12-07T22:47:03.0355949Z"}
         self._route("GET", THREADS, (200, {"value": [incident, created]}))
         self.assertEqual(self._table("list", group="incident"), (
             ["ThreadId", "IncidentId", "Status", "Modified", "Title"], [
-                {"ThreadId": THREAD, "IncidentId": "INC0012345", "Status": "Active",
+                {"ThreadId": THREAD, "IncidentId": "INC0012345", "Status": "resolved",
                  "Modified": "2026-12-07T22:47:05Z", "Title": "Disk full on web-1"},
                 {"ThreadId": OTHER_THREAD, "IncidentId": "", "Status": "", "Modified": "2026-12-07T22:47:03Z",
                  "Title": "Checkout latency"}]))
@@ -73,12 +75,14 @@ class IncidentCommandTests(AgentApiTestCase):
             ["ThreadId", "IncidentId", "Status", "Modified", "Title"], [
                 {"ThreadId": THREAD, "IncidentId": "", "Status": "", "Modified": "2026-12-03T21:05:10Z",
                  "Title": "Checkout latency"}]))
-        found = {**_incident(OTHER_THREAD, "INC0012345", "Active"), "modifiedTimestamp": "2026-12-07T22:47:05.5570971Z",
-                 **placeholders}
+        # A new incident, as in the labs: its status under incidentDetails stays empty until the agent acknowledges it.
+        found = {**_incident(OTHER_THREAD, "INC0012345", "new"), **placeholders,
+                 "incidentDetails": {"incidentStatus": None, "investigationStatus": "InProgress"},
+                 "modifiedTimestamp": "2026-12-07T22:47:05.5570971Z"}
         self._route("GET", THREADS, (200, {"value": [found]}))
         self.assertEqual(self._table("show", "--incident-id", "INC0012345", group="incident"), (
             ["ThreadId", "IncidentId", "Status", "Modified", "Title"], [
-                {"ThreadId": OTHER_THREAD, "IncidentId": "INC0012345", "Status": "Active",
+                {"ThreadId": OTHER_THREAD, "IncidentId": "INC0012345", "Status": "",
                  "Modified": "2026-12-07T22:47:05Z", "Title": "Disk full on web-1"}]))
 
     def test_list_warns_when_there_are_more_incidents_than_top(self):

@@ -182,14 +182,17 @@ def needs_attention_table_format(result):
 
 
 def _incident_row(thread):
-    """An incident's row: its thread's ID, the incident's ID and status on its incident platform, which an incident
-    thread holds under status.incidentStatus, when the thread was last active, and its title."""
+    """An incident's row: its thread's ID, the incident's ID on its incident platform, which an incident thread holds
+    under status.incidentStatus, the incident's status under incidentDetails, which is what 'sre incident list
+    --status' matches and 'sre incident count' counts, when the thread was last active, and its title."""
     status = thread.get("status")
     incident = status.get("incidentStatus") if isinstance(status, dict) else None
     incident = incident if isinstance(incident, dict) else {}
+    details = thread.get("incidentDetails")
+    details = details if isinstance(details, dict) else {}
     return _row(("ThreadId", thread.get("id")),
                 ("IncidentId", incident.get("incidentId")),
-                ("Status", incident.get("status")),
+                ("Status", details.get("incidentStatus")),
                 ("Modified", _short_timestamp(thread.get("modifiedTimestamp"))),
                 ("Title", thread.get("title")))
 

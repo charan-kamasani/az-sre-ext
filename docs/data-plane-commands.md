@@ -145,8 +145,12 @@ commands take, in columns named after their options, such as `ThreadId` for `--t
 the threads' `evaluatedTimestamp` and `trajectoryGeneratedTimestamp` read `0001-01-01T00:00:00`
 on every thread seen, so these tables have their own columns (`azext_sre/_transformers.py`).
 `incident count`'s table has a row for each count, with what it counts by, the status and the
-count, since the default table leaves out lists. `-o json`, and `-o table` with `--query`, show
-the fields as the agent returns them.
+count, since the default table leaves out lists. The incident tables' `Status` is the incident's
+`incidentDetails.incidentStatus`, which `--status` matches and `incident count` counts, rather than
+`status.incidentStatus.status`. In the labs the two differed: a new Azure Monitor incident's
+`incidentDetails.incidentStatus` stayed empty for up to a minute, until the agent acknowledged it,
+while the other read `new`, and one incident read `resolved` there and `closed` in the other.
+`-o json`, and `-o table` with `--query`, show the fields as the agent returns them.
 
 A command that asks first, such as `thread send` while the agent waits for an approval,
 `thread delete` or `approval approve`, fails without a terminal and changes nothing. It names the
