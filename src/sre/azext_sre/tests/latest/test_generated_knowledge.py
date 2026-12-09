@@ -9,6 +9,8 @@ FILES = "/api/v1/agentmemory/files"
 # What the service says about a file the indexer hasn't added yet, as it said it in a live check.
 NOT_INDEXED = ("File could not be indexed. Possible reasons: file is encrypted, password-protected, corrupted, or in "
                "an unsupported format.")
+# A search match that holds none of a document's fields.
+EMPTY_DOCUMENT = {"Id": None, "Title": None, "Type": None, "Filter": None, "Contents": None, "DerivedTypeName": None}
 
 
 def _source(name, connector_type):
@@ -144,7 +146,8 @@ class KnowledgeCommandTests(AgentApiTestCase):
         # A small text file's match is its stored JSON document, with a newline, as in the live checks.
         others = ['"Contents":"Restart the checkout', "Text from a PDF", "[1, 2]", *(f"match {i}" for i in range(10))]
         self._route("GET", "/api/v1/agentmemory/documents", (200, {"results": [json.dumps(document) + "\n", *others]}))
-        self.assertEqual(self._invoke("search", "--text", "checkout restart"), [document, *others[:9]])
+        self.assertEqual(self._invoke("search", "--text", "checkout restart"),
+                         [document, *({**EMPTY_DOCUMENT, "Contents": other} for other in others[:9])])
         self.assertEqual(self._calls()[0][2], {"query": ["checkout restart"]})
         self.assertEqual(len(self._invoke("search", "--text", "checkout", "--top", "2")), 2)
 
@@ -152,6 +155,22 @@ class KnowledgeCommandTests(AgentApiTestCase):
         code, _, _ = self._run("search", "--text", "checkout", "--top", "0")
         self.assertNotEqual(code, 0)
         self.assertEqual(self.requests, [])
+
+    def test_search_reads_the_pieces_of_a_longer_files_document(self):
+        # As in the labs: the pieces of a longer text file's stored JSON document, cut at spaces, with its escapes.
+        first = ('{"Id":"knowledge_zava.md","Title":"knowledge_zava.md","Type":"UserDocument","Filter":"",'
+                 '"Contents":"# Zava\\n\\nRun \\u0060kubectl get pods\\u0060 first. ')
+        middle = "Don\\u0027t restart the \\u0022api\\u0022 pod \\u2014 ever. "
+        last = 'Check \\u003Clogs\\u003E.\\n","DerivedTypeName":"UserDocument"}\n'
+        # A PDF's text stays as it is: its line break can't be in a JSON string, so its backslash isn't an escape.
+        pdf = "Disk full on C:\\temp\nClear the cache."
+        self._route("GET", "/api/v1/agentmemory/documents", (200, {"results": [middle, first, pdf, last]}))
+        self.assertEqual(self._invoke("search", "--text", "zava"), [
+            {**EMPTY_DOCUMENT, "Contents": "Don't restart the \"api\" pod \u2014 ever. "},
+            {**EMPTY_DOCUMENT, "Id": "knowledge_zava.md", "Title": "knowledge_zava.md", "Type": "UserDocument",
+             "Filter": "", "Contents": "# Zava\n\nRun `kubectl get pods` first. "},
+            {**EMPTY_DOCUMENT, "Contents": pdf},
+            {**EMPTY_DOCUMENT, "Contents": "Check <logs>.\n", "DerivedTypeName": "UserDocument"}])
 
     def test_show_status_adds_the_indexers_status(self):
         status = {"enabled": True, "documentRetrievalEnabled": True, "trajectoryRetrievalEnabled": True,

@@ -869,9 +869,15 @@ REST:
   most relevant first.
 - Each string is a piece of a document of up to about 4,000 characters. A small text file's match
   is the file's whole stored JSON document, `{"Id", "Title", "Type", "Filter", "Contents",
-  "DerivedTypeName"}` followed by a newline; a longer file's matches are pieces of its stored JSON,
-  which don't parse. PDF and Office files' matches may be plain text (to confirm live). So the CLI
-  prints a match that parses as a JSON object as that object, and any other as text.
+  "DerivedTypeName"}` followed by a newline. A longer text file's matches are pieces of that
+  JSON's text, which don't parse: in the labs they were cut at spaces, the first started with
+  `{"Id":...,"Contents":"`, the last ended with `","DerivedTypeName":"UserDocument"}`, and all
+  kept the JSON's escapes, such as `\n` and `\u0060`. PDF and Office files' matches may be plain
+  text (to confirm live).
+- So the CLI prints every match as a document with those six fields. A match that parses as a
+  JSON object prints as that object. For a piece, the CLI takes Id, Title, Type and Filter from a
+  first piece and DerivedTypeName from a last one, and reads the JSON escapes in the piece of
+  Contents when they're all valid; the fields a piece doesn't hold are null.
 - On a test agent with a small file and a 28,000-character one, every search returned all 9 pieces.
 - `q` returns 400. `k` is accepted but doesn't limit the results, so the CLI cuts the list to
   `--top` itself.
@@ -1147,7 +1153,7 @@ What the generator expresses and what `azext_sre/data_plane.py` adds:
 | Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, no empty message, subagent name, title, description, incident ID or search text, and thread titles up to 500 characters | `--title-contains`, and the warning when there are more threads than `--top`, on `thread list` |
 | Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, the question `send` asks before it cancels pending approvals, and `thread wait` with its approval and question hints and a reply without the agent's reasoning summaries or a scheduled task's prompt, which `create` and `send` run, saying how to keep waiting if it fails. Text the agent wrote shows its characters that aren't printable as escapes |
 | Operations only the CLI commands written by hand call: the lookup by alert ID, an agent command's status, the scope for a run with the caller's permissions, and the files in the agent's memory | The incident filter from `--status` and `--title-contains`, and the newest-first order, which `incident list` and `show` send without taking `--orderby`; the warning when there are more incidents than `--top`, as on `thread list`; `incident show`'s pick among several threads and its lookup by alert ID; `approval list` from the attention list and each thread's messages; and for `approve` and `reject`, the agent command found in its thread, the caller's object ID, the question with the agent command's text, its characters that aren't printable shown as escapes, the authorization scope, the long wait and the status they print |
-| | The state check after `thread cancel`, the 204 `thread rename` gets for a missing thread, `knowledge search --top` and its JSON matches, the indexer in `knowledge show-status`, the files in the agent's memory that `knowledge list` adds to its knowledge sources, read from every page and sent once, the scheduled task's ID that `run` and `list-runs` look up by `--name`, the connector names refused before sending, and the definition `connector test` sends and the failed test it reports, with the log's characters that aren't printable shown as escapes |
+| | The state check after `thread cancel`, the 204 `thread rename` gets for a missing thread, `knowledge search --top` and its matches as documents, the indexer in `knowledge show-status`, the files in the agent's memory that `knowledge list` adds to its knowledge sources, read from every page and sent once, the scheduled task's ID that `run` and `list-runs` look up by `--name`, the connector names refused before sending, and the definition `connector test` sends and the failed test it reports, with the log's characters that aren't printable shown as escapes |
 
 The generator only accepts error responses shaped like `{"error": {"code", "message"}}`, so the
 other shapes can't be declared. It also has no hook for options that change which route is called,

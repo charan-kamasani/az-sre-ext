@@ -34,7 +34,7 @@
 #     execution type, from its thread's messages, the signed-in user's object
 #     ID, and a status check, which 'reject' skips when the agent's answer
 #     gives the status;
-#   - 'knowledge search --top' and its JSON matches, the indexer in
+#   - 'knowledge search --top' and its matches as documents, the indexer in
 #     'knowledge show-status', the files in the agent's memory, every page
 #     of them, that custom.py's 'knowledge list' adds to its knowledge
 #     sources, the scheduled task's ID that 'run' and 'list-runs' look up by
@@ -1654,13 +1654,53 @@ class ApprovalReject(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedApprov
                            f"hasn't taken effect. {self._see_status()}")
 
 
+# The fields of a document in the agent's memory, as a small text file's whole document shows them.
+SEARCH_DOCUMENT_FIELDS = ("Id", "Title", "Type", "Filter", "Contents", "DerivedTypeName")
+# Where Contents start in the first piece of a longer text file's document, and how the document's last piece ends.
+_DOCUMENT_CONTENTS = ',"Contents":"'
+_DOCUMENT_END = re.compile(r'","DerivedTypeName":("(?:[^"\\]|\\.)*")\}\s*$')
+
+
+def _json_text(text):
+    """A piece of a JSON string's text with its escapes read, or the text as it is if it isn't one."""
+    try:
+        return json.loads(f'"{text}"')
+    except ValueError:
+        return text
+
+
 def _search_match(match):
-    """A search match as the JSON object it holds, as a small text file's does, or else as its text."""
+    """A search match as a document in the agent's memory, with the fields it doesn't hold null.
+
+    A small text file's match is its whole stored JSON document. A longer text file's matches are pieces of that
+    JSON's text: the first holds the document's Id, Title, Type and Filter, the last its DerivedTypeName, and each a
+    piece of its Contents. A PDF or Office file's matches are pieces of its text.
+    """
+    if not isinstance(match, str):
+        return match
     try:
         value = json.loads(match)
-    except (TypeError, ValueError):
-        return match
-    return value if isinstance(value, dict) else match
+    except ValueError:
+        value = None
+    if isinstance(value, dict):
+        return value
+    document = dict.fromkeys(SEARCH_DOCUMENT_FIELDS)
+    text = match
+    if text.startswith('{"Id":') and _DOCUMENT_CONTENTS in text:
+        head, rest = text.split(_DOCUMENT_CONTENTS, 1)
+        try:
+            fields = json.loads(head + "}")
+        except ValueError:
+            fields = None
+        if isinstance(fields, dict):
+            document.update(fields)
+            text = rest
+    end = _DOCUMENT_END.search(text)
+    if end:
+        document["DerivedTypeName"] = json.loads(end.group(1))
+        text = text[:end.start()]
+    document["Contents"] = _json_text(text)
+    return document
 
 
 class KnowledgeSearch(_AgentDataPlaneCommand, _GeneratedKnowledgeSearch):

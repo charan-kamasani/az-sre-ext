@@ -1555,7 +1555,7 @@ Each knowledge source's file in the agent's memory is added under memoryFiles: i
 
 Search the agent's memory.
 
-Searches the documents in the agent's memory, which include the files added with 'az sre knowledge create', and prints the matches, most relevant first. Each match is a piece of a document of up to about 4,000 characters. A small text file's match is the file's whole stored JSON document, which prints as that document; other matches, such as the pieces of a longer file, print as text. Needs a running agent and the SRE Agent Reader, Standard User or Administrator role on it.
+Searches the documents in the agent's memory, which include the files added with 'az sre knowledge create', and prints the matches, most relevant first, each as a document with Id, Title, Type, Filter, Contents and DerivedTypeName. A match holds up to about 4,000 characters: a small text file's match is its whole document, but a longer file's matches each hold a piece of its Contents, and only a piece that starts a text file holds its Id and Title. Fields a match doesn't hold are null. Needs a running agent and the SRE Agent Reader, Standard User or Administrator role on it.
 
 **Syntax**
 
@@ -1576,10 +1576,10 @@ Searches the documents in the agent's memory, which include the files added with
   ```bash
   az sre knowledge search -g myrg --agent-name myagent --text "restart the checkout service"
   ```
-- Print the titles of the three best matches
+- Print the text of the three best matches
 
   ```bash
-  az sre knowledge search -g myrg --agent-name myagent --text "checkout runbook" --top 3 --query "[].Title" -o tsv
+  az sre knowledge search -g myrg --agent-name myagent --text "checkout runbook" --top 3 --query "[].Contents" -o tsv
   ```
 
 ### `az sre knowledge show`
