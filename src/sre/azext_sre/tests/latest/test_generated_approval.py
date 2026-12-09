@@ -422,18 +422,45 @@ class ApprovalCommandTests(AgentApiTestCase):
                 self.assertIn("Couldn't read your object ID from your Azure sign-in", errors)
                 self.assertNotIn("POST", [call[0] for call in self._calls()])
 
-    def test_approve_says_the_decision_may_have_taken_effect_when_the_agent_doesnt_answer(self):
-        self._waiting(_execution(COMMAND, "PendingAuthorization", "az group update -n rg", requiredScopes=ARM))
+    def test_a_decision_without_an_answer_reports_the_commands_status(self):
+        # No answer came, or the gateway in front of the agent gave up, as for a command that runs with your permissions
+        # for longer than the gateway waits. The agent may have got the decision, so the command's status tells.
         self._route("GET", OBO_SCOPE, (200, {"scope": None}))
-        # No answer in time, or a gateway in front of the agent that gave up first.
-        for answer in (requests.exceptions.ReadTimeout("Read timed out."), (504, b"stream timeout", "text/plain")):
-            with self.subTest(answer=answer):
+        self._use_a_fake_clock()
+        not_received = "after 60 seconds, so the agent may not have received the decision."
+        timeout = requests.exceptions.ReadTimeout("Read timed out.")
+        for command, before, flags, answer, answered, statuses, code, said in (
+                ("approve", "PendingAuthorization", ("--use-my-permissions",), (504, b"stream timeout", "text/plain"),
+                 "504: stream timeout", ("Running", "Failed"), 1,
+                 "the command ended with status Failed: Command failed with exit code 124."),
+                ("approve", "PendingAuthorization", ("--use-my-permissions",), timeout, "Read timed out.",
+                 ("Running", "Completed"), 0, None),
+                # The agent got the decision after the first look at the command, so approve looks again.
+                ("approve", "PendingAuthorization", ("--use-my-permissions",), (504, None), "504: no details",
+                 ("PendingAuthorization", "Running", "Completed"), 0, None),
+                ("approve", "PendingAuthorization", ("--use-my-permissions",), (504, None), "504: no details",
+                 ("PendingAuthorization",), 1, f"the command is still PendingAuthorization {not_received}"),
+                ("approve", "Pending", ("--yes",), (502, None), "502: no details", ("Pending",), 1,
+                 f"the command is still Pending {not_received}"),
+                ("reject", "Pending", (), (504, None), "504: no details", ("Pending", "Cancelled"), 0, None),
+                ("reject", "Pending", (), (504, None), "504: no details", ("Pending",), 1,
+                 f"the command is still Pending {not_received}")):
+            with self.subTest(command=command, answered=answered, statuses=statuses):
                 self.requests.clear()
+                self._waiting(_execution(COMMAND, before, "az cosmosdb update -n db", requiredScopes=ARM))
                 self._route("POST", _command_route("action"), answer)
-                code, _, errors = self._run(*APPROVE, "--yes", "--use-my-permissions", group="approval")
-                self.assertEqual(code, 1)
-                self.assertIn(f"The agent didn't answer the decision on agent command '{COMMAND}'", errors)
-                self.assertIn(f"It may have taken effect: 'az sre thread list-messages --thread-id {THREAD}'", errors)
+                self._route("GET", _command_route("status"), *(
+                    (200, {"id": COMMAND, "status": status, "error": "Command failed with exit code 124."})
+                    for status in statuses))
+                exit_code, output, errors = self._run(command, "-t", THREAD, "--approval-id", COMMAND, *flags,
+                                                      group="approval")
+                self.assertEqual(exit_code, code, errors)
+                self.assertIn(f"The agent didn't answer the decision on agent command '{COMMAND}' ({answered})", errors)
+                if said:
+                    self.assertIn(said, errors)
+                    self.assertEqual(output, "")
+                else:
+                    self.assertEqual(json.loads(output)["status"], statuses[-1])
                 self.assertEqual([call[0] for call in self._calls()].count("POST"), 1)
 
     def test_approve_says_it_approved_when_checking_on_the_command_fails(self):

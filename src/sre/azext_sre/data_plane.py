@@ -1016,6 +1016,11 @@ class _DecidesOnCommand(_OnAgentCommand):
     _result = None
     # The service's answer to the decision.
     _decision = None
+    # The command's status before the decision; why the decision got no answer, such as "504: no details", or None;
+    # and whether a status read since then differed from the one before.
+    _status_before = None
+    _unanswered = None
+    _moved = False
 
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
@@ -1038,6 +1043,7 @@ class _DecidesOnCommand(_OnAgentCommand):
             raise InvalidArgumentValueError(
                 f"Agent command '{approval_id}' in thread '{thread_id}' isn't waiting for approval: its status is "
                 f"{status}.")
+        self._status_before = status
         self._prepare(thread_id, execution)
         self.ctx.args.execution_type = field
         self.ctx.args.action = self.ACTION
@@ -1079,6 +1085,8 @@ class _DecidesOnCommand(_OnAgentCommand):
         self.pre_operations()
         approval_id = _arg_value(self.ctx.args.approval_id)
         self._decision = {}
+        self._unanswered = None
+        self._moved = False
         try:
             # A command approved with the caller's permissions has run by the time the service answers.
             self.ExecutionsAct(ctx=self.ctx)(read_timeout=APPROVAL_TIMEOUT_SECONDS)
@@ -1088,19 +1096,18 @@ class _DecidesOnCommand(_OnAgentCommand):
                            approval_id, self._see_status())
             raise
         except ServiceResponseError as ex:
-            raise CLIError(
-                f"The agent didn't answer the decision on agent command '{approval_id}' ({ex}). It may have taken "
-                f"effect: {self._see_status()}") from ex
+            self._unanswered = str(ex)
         except HttpResponseError as ex:
             status = getattr(ex.response, "status_code", None)
             if status not in agent_api.GATEWAY_STATUSES:
                 raise
-            # The gateway in front of the agent gave up, which can happen after the agent got the decision, as
-            # agent_api.send says of a delete.
             _, message, _ = agent_api.read_error(ex.response)
-            raise CLIError(
-                f"The agent didn't answer the decision on agent command '{approval_id}' ({status}: "
-                f"{message or 'no details'}). It may have taken effect: {self._see_status()}") from ex
+            self._unanswered = f"{status}: {message or 'no details'}"
+        if self._unanswered:
+            # The agent can get the decision before the gateway in front of it gives up, as for a command that runs
+            # with the caller's permissions for longer than the gateway waits, so the command's status tells.
+            logger.warning("The agent didn't answer the decision on agent command '%s' (%s), so the CLI checks the "
+                           "command's status instead.", approval_id, self._unanswered)
         self.post_operations()
 
     def post_operations(self):
@@ -1118,18 +1125,38 @@ class _DecidesOnCommand(_OnAgentCommand):
         self._report(done)
 
     def _command_status(self):
-        return self._call(
+        execution = self._call(
             _ApprovalShowCommand, thread_id=_arg_value(self.ctx.args.thread_id),
             approval_id=_arg_value(self.ctx.args.approval_id),
             execution_type=_arg_value(self.ctx.args.execution_type)) or {}
+        if execution.get("status") != self._status_before:
+            self._moved = True
+        return execution
+
+    def _not_received(self):
+        """Whether the decision got no answer and the command's status hasn't changed since, so that the agent may not
+        have received it."""
+        return bool(self._unanswered) and not self._moved
 
     def _outcome(self):
-        """The command's status after the decision."""
-        return self._command_status()
+        """The command's status after the decision. After a decision without an answer, wait up to
+        NOT_STARTED_SECONDS for the status to change, since until it does, the agent may not have received it."""
+        start = time.monotonic()
+        while True:
+            execution = self._command_status()
+            if not self._not_received() or time.monotonic() - start >= NOT_STARTED_SECONDS:
+                return execution
+            time.sleep(WAIT_INTERVAL_SECONDS)
 
-    def _report(self, done):
+    def _report(self, done):  # pylint: disable=unused-argument
         """Fail unless the decision had its effect, with an error that names the command's status. done, which the
-        error starts with, says what the decision was."""
+        error starts with, says what the decision was. Subclasses call this first: it fails when the agent may not
+        have received the decision."""
+        if self._not_received():
+            raise CLIError(
+                f"The agent didn't answer the decision on agent command '{_arg_value(self.ctx.args.approval_id)}' "
+                f"({self._unanswered}), and the command is still {self._result.get('status')} after "
+                f"{NOT_STARTED_SECONDS} seconds, so the agent may not have received the decision. {self._see_status()}")
 
     def _output(self, *args, **kwargs):  # pylint: disable=unused-argument
         return self._result
@@ -1233,7 +1260,8 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
     def _outcome(self):
         """Wait until the approved command has run, or waits for something else, and return its status. Stop
         waiting if it's still Pending after NOT_STARTED_SECONDS, so it hasn't started, or is still running after
-        APPROVAL_TIMEOUT_SECONDS, and return the last status seen; _report then fails."""
+        APPROVAL_TIMEOUT_SECONDS, and return the last status seen; _report then fails. After a decision without an
+        answer, a status that hasn't changed counts as not started, since the agent may not have received it."""
         start = time.monotonic()
         started = False
         self._gave_up_after = None
@@ -1244,10 +1272,11 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
                 progress.add(message="Waiting for the command to run")
                 execution = self._command_status()
                 status = execution.get("status")
-                if status == "Running":
-                    started = True
-                elif status != "Pending":
-                    return execution
+                if not self._not_received():
+                    if status == "Running":
+                        started = True
+                    elif status != "Pending":
+                        return execution
                 limit = APPROVAL_TIMEOUT_SECONDS if started else NOT_STARTED_SECONDS
                 if time.monotonic() - start >= limit:
                     self._gave_up_after = limit
@@ -1263,6 +1292,7 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
         them, why that can't work; or how it ended, such as Failed or Cancelled."""
         execution = self._result
         status = execution.get("status")
+        super()._report(done)
         if self._gave_up_after:
             started = ", so it hasn't started" if status == "Pending" else ""
             raise CLIError(f"{done}, but the command was still {status} after {self._gave_up_after} seconds{started}. "
@@ -1302,6 +1332,7 @@ class ApprovalReject(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedApprov
 
     def _report(self, done):
         """Fail unless the rejection took effect: the command's status is then Cancelled, so the agent won't run it."""
+        super()._report(done)
         status = self._result.get("status")
         if status != "Cancelled":
             raise CLIError(f"{done}, but the command's status is {status}, not Cancelled, so the rejection hasn't "

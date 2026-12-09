@@ -681,10 +681,15 @@ REST for agent commands (confirmed):
     1, and the error names the command's status: Azure CLI documents only exit codes 0 to 3
     (success, an error, a parser error and a missing resource), so the outcomes don't get codes of
     their own.
-- The decision may have taken effect when its call gets no answer, gets a gateway error (502, 503 or
-  504) instead, or is interrupted, so the CLI then says so and which command shows the command's
-  status. A gateway may give up on the long call that runs a command with the caller's permissions
-  before the command finishes (to confirm live).
+- A gateway in front of the agent can give up on the decision's call before the agent answers. In a
+  lab run, it answered 504 after about 108 seconds to the call that ran `az cosmosdb update` with
+  the caller's permissions. The command ran on, and ended `Failed` about 50 seconds later, when the
+  agent's runner timed it out (exit code 124). So when the decision gets no answer or a gateway
+  error (502, 503 or 504), the CLI says so in a warning, reads the command's status as it does
+  after an answer, and reports how the command ended. It fails, saying the agent may not have
+  received the decision, only if the status stays what it was before the decision for 60 seconds.
+  When the decision is interrupted, the CLI says it may have taken effect and which command shows
+  the command's status.
 - In the live check, Reader got 403 from both `approve` and `reject`, the command stayed
   `Pending`, and `approval list` worked.
 
@@ -873,9 +878,8 @@ the earlier commands at tag `data-plane-thread-incident`.
 4. **Approval details marked "to confirm live" above:** whether a thread can wait on several
    agent commands at once, `kubectlExecution` and `psqlExecution` commands (only `azCliExecution`
    was seen), an agent whose `oboScope` isn't null, whether a command can ask for another scope
-   after it ran with the caller's permissions, whether an approved command can stay `Pending`, and
-   whether a gateway gives up on the long call that runs it. A command that ends `Cancelled` after
-   it was approved is covered offline only.
+   after it ran with the caller's permissions, and whether an approved command can stay `Pending`.
+   A command that ends `Cancelled` after it was approved is covered offline only.
 5. **Which commands the agent runs without approval in review mode:** every command that changed
    resources waited, and one read-only command, `az group wait`, ran without asking, seen once.
    The `approval` help says only that the agent can ask before it runs a command, such as one
