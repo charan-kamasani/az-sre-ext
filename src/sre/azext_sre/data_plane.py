@@ -1103,22 +1103,29 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
         schema = super()._build_arguments_schema(*args, **kwargs)
         schema.yes = AAZBoolArg(
             options=["--yes", "-y"],
-            help="Approve without asking first. A command waiting for authorization also needs --use-my-permissions.",
+            help="Approve without asking first. A command waiting for authorization takes --use-my-permissions "
+                 "instead; --yes alone doesn't approve it.",
         )
         schema.use_my_permissions = AAZBoolArg(
             options=["--use-my-permissions"],
-            help="With --yes, approve a command waiting for authorization, which runs with your own permissions.",
+            help="Approve a command waiting for authorization without asking first, with or without --yes; it runs "
+                 "with your own permissions. It doesn't apply to a command that runs with the agent's identity.",
         )
         return schema
 
     def _prepare(self, thread_id, execution):
         """Ask first unless --yes. A command waiting for authorization runs with the caller's own permissions, so
-        find the scope it runs with, and skip the question only with --use-my-permissions too."""
+        find the scope it runs with, and ask first unless --use-my-permissions, which --yes doesn't replace."""
         text = str(execution.get("command") or "(the agent gave no command text)")
         command = _shown(text)
         note = "" if command == text else " The command contains invisible or control characters, shown as escapes."
         yes = _arg_value(self.ctx.args.yes)
+        use_my_permissions = _arg_value(self.ctx.args.use_my_permissions)
         if execution.get("status") != "PendingAuthorization":
+            if use_my_permissions:
+                logger.warning(
+                    "--use-my-permissions applies only to a command waiting for authorization. Approving agent command "
+                    "'%s' runs it with the agent's own identity.", execution.get("id"))
             if not yes:
                 user_confirmation(
                     f"The agent is waiting for approval to run this command in thread '{thread_id}': {command}."
@@ -1130,7 +1137,7 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
                 f"The agent didn't name the permission that agent command '{execution.get('id')}' needs, so the "
                 "CLI can't approve it with yours. Approve it in the SRE Agent portal.")
         self.ctx.args.x_sreagent_obo_scope = scope
-        if yes and _arg_value(self.ctx.args.use_my_permissions):
+        if use_my_permissions:
             return
         why = (f"Agent command '{execution.get('id')}' in thread '{thread_id}' would run with your own Azure "
                f"permissions, for {_shown(scope)}, because the agent's own identity can't run it.")
@@ -1144,7 +1151,7 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
             approved = prompting.prompt_y_n(question)
         except prompting.NoTTYException as ex:
             raise NoTTYError(f"Unable to prompt for confirmation as no tty available. {why} To approve it without "
-                             "the question, use --yes with --use-my-permissions.") from ex
+                             "the question, use --use-my-permissions.") from ex
         if not approved:
             raise CLIError("Operation cancelled.")
 

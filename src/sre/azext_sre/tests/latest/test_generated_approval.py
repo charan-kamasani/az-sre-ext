@@ -207,7 +207,7 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertIn("This command needs the SRE Agent Administrator role on the agent.", errors)
         self.assertNotIn("POST", [call[0] for call in self._calls()])
 
-    def test_only_yes_with_use_my_permissions_approves_with_your_permissions_without_asking(self):
+    def test_use_my_permissions_approves_with_your_permissions_without_asking(self):
         self._waiting(_execution(COMMAND, "PendingAuthorization", "az group update -n rg --set tags.a=2",
                                  requiredScopes=ARM))
         self._route("GET", OBO_SCOPE, (200, {"scope": None}))
@@ -221,9 +221,8 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertIn(f"{why} --yes alone doesn't approve that: add --use-my-permissions, or leave out --yes to be "
                       "asked first.", errors)
         prompt.assert_not_called()
-        # Without --yes, the flag alone doesn't skip the question.
         with patch("knack.prompting.prompt_y_n", return_value=False) as prompt:
-            code, _, errors = self._run(*APPROVE, "--use-my-permissions", group="approval")
+            code, _, errors = self._run(*APPROVE, group="approval")
         self.assertNotEqual(code, 0)
         self.assertIn("Operation cancelled", errors)
         self.assertIn(f"Approving runs it once with your own Azure permissions, for {ARM}. Approve it?",
@@ -232,14 +231,27 @@ class ApprovalCommandTests(AgentApiTestCase):
             code, _, errors = self._run(*APPROVE, group="approval")
         self.assertNotEqual(code, 0)
         self.assertIn(f"Unable to prompt for confirmation as no tty available. {why} To approve it without the "
-                      "question, use --yes with --use-my-permissions.", errors)
+                      "question, use --use-my-permissions.", errors)
         self.assertNotIn("POST", [call[0] for call in self._calls()])
 
-        with patch("knack.prompting.prompt_y_n") as prompt:
-            self.assertEqual(self._invoke(*APPROVE, "--yes", "--use-my-permissions", group="approval"),
-                             {"id": COMMAND, "status": "Completed"})
-        prompt.assert_not_called()
-        self.assertEqual(self._post().headers["x-sreagent-obo-scope"], ARM)
+        for flags in (("--use-my-permissions",), ("--yes", "--use-my-permissions")):
+            with self.subTest(flags=flags):
+                self.requests.clear()
+                with patch("knack.prompting.prompt_y_n") as prompt:
+                    self.assertEqual(self._invoke(*APPROVE, *flags, group="approval"),
+                                     {"id": COMMAND, "status": "Completed"})
+                prompt.assert_not_called()
+                self.assertEqual(self._post().headers["x-sreagent-obo-scope"], ARM)
+
+    def test_use_my_permissions_doesnt_apply_to_a_command_the_agents_identity_runs(self):
+        self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
+        with patch("knack.prompting.prompt_y_n", return_value=False) as prompt:
+            code, _, errors = self._run(*APPROVE, "--use-my-permissions", group="approval")
+        self.assertNotEqual(code, 0)
+        self.assertIn("Approving runs it with the agent's own identity. Approve it?", prompt.call_args.args[0])
+        self.assertIn("--use-my-permissions applies only to a command waiting for authorization. Approving agent "
+                      f"command '{COMMAND}' runs it with the agent's own identity.", errors)
+        self.assertNotIn("POST", [call[0] for call in self._calls()])
 
     def test_approve_says_how_to_go_on_when_the_command_waits_again(self):
         self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))

@@ -594,7 +594,7 @@ REST:
 | `--thread-id`, `-t` | Yes | | The thread's ID | Path |
 | `--approval-id` | Yes | | The command's `id` from `approval list`, a GUID | Path (`executionId`) |
 | `--yes`, `-y` | No | Off | `approve` only; rejecting runs nothing. Without it, the CLI shows the command and asks first, and without a terminal it fails and asks for `--yes`. For a command waiting for authorization, `--yes` alone fails and names `--use-my-permissions` | |
-| `--use-my-permissions` | No | Off | `approve` only. With `--yes`, approves a command waiting for authorization, which runs with the caller's own permissions, without the question. Without `--yes`, the CLI still asks | |
+| `--use-my-permissions` | No | Off | `approve` only. Approves a command waiting for authorization without the question, with or without `--yes`; the command runs with the caller's own permissions. A command waiting with status `Pending` runs with the agent's identity, so it doesn't apply, and the CLI warns | |
 
 REST for agent commands (confirmed):
 - The CLI reads the thread's messages for the command, to get its `executionType`, its text and
@@ -632,8 +632,8 @@ REST for agent commands (confirmed):
     (`https://management.core.windows.net/.default`). With neither, the CLI points to the portal.
   - Because that runs with the caller's own permissions, `--yes` alone doesn't approve it: the
     CLI fails, names `--use-my-permissions`, and says the command would run with the caller's
-    permissions. Only `--yes` with `--use-my-permissions` approves it without the question.
-    Without a terminal, the CLI fails and names both.
+    permissions. `--use-my-permissions` approves it without the question, with or without `--yes`.
+    Without a terminal and without that flag, the CLI fails and names it.
   - That second call returned only when the command had finished (40 seconds in the test), so the
     CLI waits up to 10 minutes for it. The command was then `Completed`, with `executedBy` naming
     the caller. Whether a command can ask for another scope after that is to confirm live.

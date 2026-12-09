@@ -339,8 +339,10 @@ DATA_PLANE_COMMAND_HELP = {
             "resources. A command waiting with status Pending runs with the agent's own identity. If that identity "
             "lacks a permission the command needs, the command waits again, with status PendingAuthorization; "
             "approving it then runs it once with your own Azure permissions, which the agent doesn't keep.",
-            "It shows the agent command and asks before approving it. --yes skips the question, except for a command "
-            "waiting with status PendingAuthorization, which also needs --use-my-permissions.",
+            "It shows the agent command and asks before approving it, and --yes skips the question. For a command "
+            "waiting with status PendingAuthorization, --use-my-permissions skips the question instead, with or "
+            "without --yes, and --yes alone fails. A command waiting with status Pending runs with the agent's "
+            "identity, so --use-my-permissions doesn't apply to it, and a warning says so.",
             f"Then it waits up to {_APPROVAL_WAIT_MINUTES} minutes for the agent command to run, and prints that "
             "command's status and output. The agent then goes on with the thread. It exits with an error if the agent "
             "command ends without completing, such as when it fails or is cancelled. If the agent command waits with "
@@ -457,7 +459,7 @@ DATA_PLANE_EXAMPLES = {
             "name": "Approve a command waiting for authorization without the question; it runs with your permissions",
             "commands": [
                 "sre approval approve -g myrg --agent-name myagent --thread-id <thread-id> "
-                "--approval-id <approval-id> --yes --use-my-permissions",
+                "--approval-id <approval-id> --use-my-permissions",
             ],
         },
     ],
