@@ -1935,6 +1935,18 @@ def _check_connector_name(name, new=False):
             "starting with a letter and ending with a letter or digit.")
 
 
+def _check_replaced_connector_name(cli_ctx, ctx, name):
+    """Check the name of a connector that --overwrite replaces.
+
+    An agent can have a connector whose name breaks the service's rule, such as
+    'runbook.md', and --overwrite replaces it under that name. Any other name
+    must follow the rule.
+    """
+    _check_connector_name(name)
+    if not CONNECTOR_NAME_PATTERN.match(name) and _get_connector(cli_ctx, ctx, name) is None:
+        _check_connector_name(name, new=True)
+
+
 class _ConnectorNameCheckMixin:
     """Checks the connector name, including one taken from --ids, before any request."""
 
@@ -2640,7 +2652,11 @@ class ConnectorCreate(
     def pre_operations(self):
         # Not through _ConnectorNameCheckMixin, which would give this class more
         # ancestors than the lint allows. New names must also follow the service's rule.
-        _check_connector_name(_arg_value(self.ctx.args.connector_name), new=True)
+        name = _arg_value(self.ctx.args.connector_name)
+        if _arg_value(getattr(self.ctx.args, "overwrite", None)):
+            _check_replaced_connector_name(self.cli_ctx, self.ctx, name)
+        else:
+            _check_connector_name(name, new=True)
         super().pre_operations()
 
     def _output(self, *args, **kwargs):
@@ -3976,7 +3992,8 @@ class KnowledgeCreate(AAZCommand):
         data_source = _arg_value(self.ctx.args.data_source)
         overwrite = _arg_value(getattr(self.ctx.args, "overwrite", None))
 
-        _check_connector_name(name, new=True)
+        # --overwrite can keep the name of a knowledge source the agent has; checked below.
+        _check_connector_name(name, new=not overwrite)
         connector_type = KNOWLEDGE_TYPES[kind]
         if connector_type in ("KnowledgeFile", "KnowledgeText") and not file_path:
             raise CLIError(f"--file-path is required for --type {kind}.")
@@ -3986,7 +4003,9 @@ class KnowledgeCreate(AAZCommand):
             raise CLIError("--url (or --data-source) is required for --type webpage.")
         if overwrite:
             existing = _get_connector(self.cli_ctx, self.ctx, name)
-            if existing is not None and not _is_knowledge_type(_connector_type(existing)):
+            if existing is None:
+                _check_connector_name(name, new=True)
+            elif not _is_knowledge_type(_connector_type(existing)):
                 raise ResourceExistsError(
                     f"A {_connector_type(existing) or 'non-knowledge'} connector named '{name}' already "
                     f"exists on agent '{agent_name}', and --overwrite only replaces knowledge sources. "
