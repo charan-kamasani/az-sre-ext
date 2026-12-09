@@ -616,6 +616,41 @@ class ExtensionCommandCliTests(unittest.TestCase):
                 self.assertEqual([(r.host, r.body, r.auth) for r in posts],
                                  [(AGENT_HOST, '{"alert": "x"}', f"Bearer FAKE-TOKEN[{DATA_PLANE_AUDIENCE}]")])
 
+    def test_show_and_invoke_find_a_trigger_by_the_name_it_was_created_with(self):
+        # As in a lab: a trigger created through the agent's own API has its ID as its resource name.
+        trigger_id = "00000000-0000-4000-8000-0000000000c3"
+
+        def trigger(identifier):
+            return {"id": identifier, "name": "ticketing-pr-validation", "agentPrompt": "p", "triggerEnabled": True,
+                    "triggerUrl": f"https://{AGENT_HOST}/api/v1/httptriggers/trigger/{identifier}"}
+
+        for route in ("arm", "direct"):
+            with self.subTest(route=route):
+                self._reset()
+                self.service.store[("httpTriggers", trigger_id)] = trigger(trigger_id)
+                code, out, err = self._az(*self._command("http-trigger", "show", "--name", "Ticketing-PR-Validation"),
+                                          route=route)
+                self.assertEqual(code, 0, err)
+                self.assertEqual(json.loads(out)["name"], trigger_id)
+                code, _, err = self._az(*self._command("http-trigger", "invoke", "--name", "ticketing-pr-validation"),
+                                        route=route)
+                self.assertEqual(code, 0, err)
+                self.assertEqual([r.path for r in self.service.requests if r.method == "POST"],
+                                 [f"/api/v1/httptriggers/trigger/{trigger_id}"])
+
+                code, _, err = self._az(*self._command("http-trigger", "show", "--name", "nope"), route=route)
+                self.assertEqual(code, 3)
+                self.assertIn("nope", err)
+
+                # With two triggers of that name, neither is called.
+                self.service.store[("httpTriggers", "second-id")] = trigger("second-id")
+                self.service.requests.clear()
+                code, _, err = self._az(*self._command("http-trigger", "invoke", "--name", "ticketing-pr-validation"),
+                                        route=route)
+                self.assertNotEqual(code, 0)
+                self.assertIn("The agent has 2 HTTP triggers named 'ticketing-pr-validation'", err)
+                self.assertEqual([r for r in self.service.requests if r.method == "POST"], [])
+
     def test_invoke_sends_the_token_only_to_the_agents_own_endpoint(self):
         for route in ("arm", "direct"):
             for origin in (OTHER_AGENT_HOST, f"{AGENT_HOST}:8443"):

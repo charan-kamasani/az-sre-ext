@@ -2973,7 +2973,7 @@ Delete an HTTP trigger.
 
 Call an HTTP trigger now, the same way an external webhook would.
 
-Uses your Azure CLI sign-in for the call, so you need data-plane access to the agent. The call goes only to the agent's own endpoint, and redirects aren't followed.
+Uses your Azure CLI sign-in for the call, so you need data-plane access to the agent. The call goes only to the agent's own endpoint, and redirects aren't followed. --name is the trigger's resource name or the name it was created with, as for 'az sre automation http-trigger show'.
 
 **Syntax**
 
@@ -3024,6 +3024,8 @@ List HTTP triggers.
 ### `az sre automation http-trigger show`
 
 Show an HTTP trigger.
+
+--name is the trigger's resource name or the name it was created with. A trigger created through the agent's own API has its ID as its resource name, which 'az sre automation http-trigger list' shows as name, and the name it was created with as properties.value.name.
 
 **Syntax**
 

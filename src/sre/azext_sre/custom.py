@@ -6519,7 +6519,9 @@ class _PinnedExtensionShow(AAZCommand):
         agent_name = _arg_value(self.ctx.args.agent_name)
         resource_group = _arg_value(self.ctx.args.resource_group)
         extension_name = _arg_value(self.ctx.args.extension_name)
+        return self._show(agent_name, resource_group, extension_name)
 
+    def _show(self, agent_name, resource_group, extension_name):
         return _extension_resource_show(
             self.cli_ctx, agent_name, resource_group, self._EXTENSION_TYPE, extension_name,
         )
@@ -6908,12 +6910,41 @@ class AutomationHttpTriggerCreate(_PinnedExtensionCreate):
 class AutomationHttpTriggerShow(_PinnedExtensionShow):
     """Show an HTTP trigger.
 
+    --name is the trigger's resource name or the name it was created with. A trigger created through the agent's own API has its ID as its resource name, which 'az sre automation http-trigger list' shows as name, and the name it was created with as properties.value.name.
+
     :example: Show one HTTP trigger
         az sre automation http-trigger show -g myrg --agent-name myagent --name alert-webhook
     """
 
     _EXTENSION_TYPE = "httpTriggers"
     _args_schema = None
+
+    def _show(self, agent_name, resource_group, extension_name):
+        return _http_trigger(self.cli_ctx, agent_name, resource_group, extension_name)
+
+
+def _http_trigger(cli_ctx, agent_name, resource_group, name):
+    """The agent's HTTP trigger with this resource name or, when no trigger has it, with this name in its value,
+    ignoring case as Azure Resource Manager does."""
+    try:
+        return _extension_resource_show(cli_ctx, agent_name, resource_group, "httpTriggers", name)
+    except ResourceNotFoundError:
+        listed = _extension_resource_list(cli_ctx, agent_name, resource_group, "httpTriggers")
+        items = listed.get("value") if isinstance(listed, dict) else None
+        matches = [item for item in items or [] if str(_trigger_value(item).get("name") or "").lower() == name.lower()]
+        if len(matches) > 1:
+            raise CLIError(
+                f"The agent has {len(matches)} HTTP triggers named '{name}', so the CLI can't tell which one you "
+                "mean. Pass the trigger's resource name, which 'az sre automation http-trigger list' shows as name.")
+        if not matches:
+            raise
+        return matches[0]
+
+
+def _trigger_value(trigger):
+    properties = trigger.get("properties") if isinstance(trigger, dict) else None
+    value = properties.get("value") if isinstance(properties, dict) else None
+    return value if isinstance(value, dict) else {}
 
 
 def _https_origin(url):
@@ -6975,6 +7006,7 @@ class AutomationHttpTriggerInvoke(_PinnedExtensionShow):
 
     Uses your Azure CLI sign-in for the call, so you need data-plane access to the agent.
     The call goes only to the agent's own endpoint, and redirects aren't followed.
+    --name is the trigger's resource name or the name it was created with, as for 'az sre automation http-trigger show'.
 
     :example: Fire a trigger with no payload
         az sre automation http-trigger invoke -g myrg --agent-name myagent --name alert-webhook
@@ -6999,11 +7031,13 @@ class AutomationHttpTriggerInvoke(_PinnedExtensionShow):
         cls._args_schema = schema
         return schema
 
+    def _show(self, agent_name, resource_group, extension_name):
+        return _http_trigger(self.cli_ctx, agent_name, resource_group, extension_name)
+
     def _handler(self, command_args):
         trigger = super()._handler(command_args)
-        properties = trigger.get("properties") if isinstance(trigger, dict) else None
-        value = properties.get("value") if isinstance(properties, dict) else None
-        trigger_url = value.get("triggerUrl") if isinstance(value, dict) else None
+        value = _trigger_value(trigger)
+        trigger_url = value.get("triggerUrl")
         if not trigger_url:
             raise CLIError("This HTTP trigger has no triggerUrl yet, so it can't be called.")
         if not _is_azuresre_https_url(trigger_url):
