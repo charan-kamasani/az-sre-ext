@@ -61,6 +61,23 @@ class KnowledgeCommandTests(AgentApiTestCase):
             _listed(sources[6])])
         self.assertEqual(self._calls(), [("GET", FILES, {"prefix": ["knowledge_"]})])
 
+    def test_list_gives_a_file_to_the_longest_source_name_followed_by_a_dot(self):
+        # As in a lab: its setup made source zava-architecture.md through the agent's API, whose file the service
+        # named knowledge_zava-architecture.md.bin, and 'knowledge create -n zava-architecture' a file named
+        # knowledge_zava-architecture.md.
+        sources = [_source("zava-architecture.md", "KnowledgeFile"), _source("pg-networking", "KnowledgeWebPage"),
+                   _source("zava-architecture", "KnowledgeFile"), _source("runbook", "KnowledgeText")]
+        self._connectors(*sources)
+        dotted = _file("knowledge_zava-architecture.md.bin", indexed=False)
+        plain = _file("knowledge_zava-architecture.md")
+        page = _file("knowledge_pg-networking.html", indexed=False)
+        # A file name without an extension goes to the source it names, when no name is followed by a dot.
+        bare = _file("knowledge_runbook")
+        self._route("GET", FILES, (200, {"files": [dotted, page, plain, bare], "continuationToken": ""}))
+        self.assertEqual(self._invoke("list"), [
+            _listed(sources[0], [dotted]), _listed(sources[1], [page]), _listed(sources[2], [plain]),
+            _listed(sources[3], [bare])])
+
     def test_list_reads_every_page_of_files(self):
         sources = [_source("runbook", "KnowledgeFile"), _source("notes", "KnowledgeText")]
         self._connectors(*sources)

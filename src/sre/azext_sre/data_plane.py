@@ -116,10 +116,8 @@ MESSAGES_PAGE_SIZE = 100
 MAX_PAGING_VALUE = 2147483647
 # The service returns its own number of search results, so the CLI keeps the first --top.
 SEARCH_TOP = 10
-# 'knowledge create' names a knowledge source's file in the agent's memory knowledge_<name>.<extension>. Connector
-# names have no dots, so the name ends at the first one.
+# 'knowledge create' names a knowledge source's file in the agent's memory knowledge_<name>.<extension>.
 _KNOWLEDGE_FILE_PREFIX = "knowledge_"
-_KNOWLEDGE_FILE = re.compile(re.escape(_KNOWLEDGE_FILE_PREFIX) + r"([^.]+)")
 # The markers around the prompt a scheduled task's run starts its thread with.
 _TASK_PROMPT_MARKERS = ("[SCHEDULED_TASK_EXECUTION]", "[/SCHEDULED_TASK_EXECUTION]")
 # 'thread list --orderby': the fields seen to work.
@@ -1730,20 +1728,36 @@ class _KnowledgeListMemoryFiles(_AgentDataPlaneCommand, _GeneratedKnowledgeListM
         return self._files
 
 
-def knowledge_files_by_source(cli_ctx, subscription, resource_group, agent_name):
-    """The files 'knowledge create' made in the agent's memory, by their knowledge source's name in lower case, for
-    custom.py's 'knowledge list', which lists the sources through Azure Resource Manager. None if the agent's API
-    doesn't list them, as while the agent is stopped or for a role that can't read its memory: the error goes to the
-    debug log, and 'knowledge list' lists the sources without their files."""
+def _knowledge_source(file_name, names):
+    """Which of the knowledge sources' names, in lower case, file_name is the file of. The service adds an extension
+    even to a name that has a dot, as in knowledge_notes.md.bin for source notes.md, so the longest name followed by
+    a dot wins: knowledge_notes.md is then source notes's, not notes.md's. A name with nothing after it counts only
+    when no name is followed by a dot. None if no name fits."""
+    if not file_name.startswith(_KNOWLEDGE_FILE_PREFIX):
+        return None
+    rest = file_name[len(_KNOWLEDGE_FILE_PREFIX):].lower()
+    followed = [name for name in names if rest.startswith(name + ".")]
+    if followed:
+        return max(followed, key=len)
+    return rest if rest in names else None
+
+
+def knowledge_files_by_source(cli_ctx, subscription, resource_group, agent_name, names):
+    """The files 'knowledge create' made in the agent's memory for the knowledge sources with these names, by the
+    name in lower case, for custom.py's 'knowledge list', which lists the sources through Azure Resource Manager. None
+    if the agent's API doesn't list them, as while the agent is stopped or for a role that can't read its memory: the
+    error goes to the debug log, and 'knowledge list' lists the sources without their files."""
+    # Names in Azure Resource Manager ignore case.
+    names = {str(name).lower() for name in names if name}
     try:
         files = _KnowledgeListMemoryFiles(cli_ctx=cli_ctx)(command_args={
             "subscription": subscription, "resource_group": resource_group, "agent_name": agent_name,
             "prefix": _KNOWLEDGE_FILE_PREFIX})
         by_source = {}
         for file in files:
-            match = _KNOWLEDGE_FILE.match(str(file.get("name") or ""))
-            if match:
-                by_source.setdefault(match.group(1).lower(), []).append(file)
+            source = _knowledge_source(str(file.get("name") or ""), names)
+            if source:
+                by_source.setdefault(source, []).append(file)
         return by_source
     except Exception as ex:  # pylint: disable=broad-except
         logger.debug("Listing the knowledge sources without their files in the agent's memory: %s", ex)

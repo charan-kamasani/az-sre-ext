@@ -4125,7 +4125,9 @@ class KnowledgeList(AAZCommand):
             return knowledge_items
         # Imported here, since data_plane imports this module.
         from .data_plane import knowledge_files_by_source
-        files = knowledge_files_by_source(self.cli_ctx, self.ctx.subscription_id, resource_group, agent_name) or {}
+        files = knowledge_files_by_source(
+            self.cli_ctx, self.ctx.subscription_id, resource_group, agent_name,
+            [item.get("name") for item in knowledge_items]) or {}
         for item in knowledge_items:
             item_files = files.get(str(item.get("name") or "").lower())
             if item_files:

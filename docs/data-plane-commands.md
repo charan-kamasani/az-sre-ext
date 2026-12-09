@@ -1028,9 +1028,14 @@ the earlier commands at tag `data-plane-thread-incident`.
     doesn't send `pageSize`, which pages too.
   - `knowledge create` names a source's file `knowledge_<name>.<extension>`: `.txt` for
     `--type text`, also when the text comes from a `.md` file, the file's own extension for
-    `--type file`, and `.html` for `--type webpage`. The CLI gives a file to the source whose name,
-    ignoring case as Azure Resource Manager does, is the part between `knowledge_` and the first
-    dot.
+    `--type file`, and `.html` for `--type webpage`. A source's name can have a dot, and the
+    service still adds an extension: in a lab, source `zava-architecture.md`'s file was
+    `knowledge_zava-architecture.md.bin`. So the CLI gives a file to the source whose name,
+    ignoring case as Azure Resource Manager does, follows `knowledge_` and is followed by a dot,
+    the longest such name if there are several: `knowledge_zava-architecture.md` goes to source
+    `zava-architecture`, and `knowledge_zava-architecture.md.bin` to `zava-architecture.md`. A
+    file named `knowledge_` and a source's name, with nothing after it, goes to that source only
+    when no name is followed by a dot.
   - A new file showed `isIndexed` false, with an `errorReason`, for about a minute before it was
     indexed. In the live check on 2026-12-07, the text and file sources' files were indexed within
     10 seconds, but the web page's file stayed `isIndexed` false, with the same `errorReason`, for
