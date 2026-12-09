@@ -1286,6 +1286,11 @@ Noun-specific commands include:
   is refused, and a redirect fails the command instead of being followed. If
   the trigger answers with something other than JSON, `invoke` prints the
   status code and body instead of failing, because the trigger has already run.
+  A trigger created through the agent's own API, as some labs' setup scripts
+  do, has its ID as its resource name and the name it was created with only
+  in `properties.value.name`, so `show` and `invoke` look a `--name` that no
+  trigger's resource has up there, ignoring case, and fail when two triggers
+  have it. `delete` takes only the resource name.
 - `az sre response-plan create/show/list/delete/enable/disable` -- match
   incoming incidents (by platform/title/team/etc.) and route matches to
   a handling agent (portal: Incidents > "Triggers & response plans", a
