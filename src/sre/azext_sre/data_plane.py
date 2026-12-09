@@ -661,22 +661,32 @@ class _ThreadShowSubagent(_AgentDataPlaneCommand, _GeneratedThreadShowSubagent):
 
 
 class _ThreadState(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMessages):
-    """Not registered: 'thread send' runs it to see whether the thread waits for an approval."""
+    """Not registered: a thread's state and, while it waits for an approval, its messages. 'thread send' runs it to
+    name the agent commands its message would cancel, and 'approval list' runs _ThreadStateAndMessages to list them.
+    Both look for those commands in every message, not only since the last user message: a command with status
+    Pending or PendingAuthorization waits for a decision wherever it is in the thread, and 'approval approve' and
+    'reject' find one in any message."""
 
     AZ_NAME = None
+    # Whether to read the messages whatever the thread's state.
+    ALWAYS_READ_MESSAGES = False
     _result = None
 
     def _execute_operations(self):
         self.pre_operations()
         _, state = self._messages_page(0, 0)
-        commands = []
-        if state == "PendingApproval":
-            commands = sorted(set(filter(None, _pending_commands(_reply(self._list_messages())[1]))))
-        self._result = {"state": state, "pendingCommands": commands}
+        read = self.ALWAYS_READ_MESSAGES or state == "PendingApproval"
+        self._result = {"state": state, "messages": self._list_messages() if read else []}
         self.post_operations()
 
     def _output(self, *args, **kwargs):
         return self._result
+
+
+class _ThreadStateAndMessages(_ThreadState):
+    """Not registered: a thread's state and its messages, whatever the state, for 'approval list'."""
+
+    ALWAYS_READ_MESSAGES = True
 
 
 class ThreadCreate(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadCreate):
@@ -721,7 +731,7 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
         # agent can finish before the message arrives; if it hasn't, the service answers 422 (see _general_error).
         thread = self._call(_ThreadState, thread_id=thread_id)
         if thread["state"] == "PendingApproval":
-            commands = "; ".join(thread["pendingCommands"])
+            commands = "; ".join(sorted(set(filter(None, _pending_commands(thread["messages"])))))
             user_confirmation(
                 f"The agent is waiting for an approval on thread '{thread_id}'"
                 + (f" before it runs: {commands}" if commands else "")
@@ -881,22 +891,6 @@ def _approval_item(thread_id, field, execution):
     return {"threadId": thread_id, **{name: execution.get(name) for name in fields}, "executionType": field}
 
 
-class _ThreadApprovals(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMessages):
-    """Not registered: 'approval list' runs it for each thread, for the thread's state and messages."""
-
-    AZ_NAME = None
-    _result = None
-
-    def _execute_operations(self):
-        self.pre_operations()
-        _, state = self._messages_page(0, 0)
-        self._result = {"state": state, "messages": self._list_messages()}
-        self.post_operations()
-
-    def _output(self, *args, **kwargs):
-        return self._result
-
-
 # It reads what's waiting on you as 'thread list-needs-attention' does, then each listed thread's messages.
 @register_command("sre approval list", is_preview=True)
 class ApprovalList(ThreadListNeedsAttention):
@@ -939,7 +933,7 @@ class ApprovalList(ThreadListNeedsAttention):
                 if item.get("threadId") and (item.get("executionId") or "Approval" in _flags(item.get("pendingOn")))))
         self._approvals = []
         for thread in threads:
-            found = self._call(_ThreadApprovals, thread_id=thread)
+            found = self._call(_ThreadStateAndMessages, thread_id=thread)
             approvals = [_approval_item(thread, field, execution)
                          for field, execution in _pending_executions(found["messages"])]
             self._approvals.extend(approvals)

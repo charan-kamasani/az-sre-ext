@@ -689,6 +689,17 @@ class ThreadCommandTests(AgentApiTestCase):
         prompt.assert_not_called()
         self.assertEqual([call[:2] for call in self._calls()], [("POST", MESSAGES)])
 
+    def test_send_names_every_command_waiting_in_the_thread(self):
+        # Like 'approval list', the question names a command waiting before the last user message too.
+        authorizing = _message("SREAgent", "", azCliExecution={"status": "PendingAuthorization",
+                                                                "command": "az group update -n rg"})
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "PendingApproval"}), (200, {"value": [
+            _message("User", "Tag it"), authorizing, _message("User", "Any news?")], "state": "PendingApproval"}))
+        with patch("knack.prompting.prompt_y_n", return_value=False) as prompt:
+            self._run("send", "-t", THREAD, "--message", "Stop", "--no-wait")
+        self.assertIn(f"approval on thread '{THREAD}' before it runs: az group update -n rg. Sending a message",
+                      prompt.call_args.args[0])
+
     def test_send_returns_the_reply_to_the_message(self):
         self._route("POST", MESSAGES, (201, {"id": "00000000-0000-0000-0000-000000000000", "text": "And?"}))
         self._route("GET", MESSAGES, (200, {"value": [

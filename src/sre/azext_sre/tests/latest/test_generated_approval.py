@@ -91,6 +91,16 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertNotIn("isn't an agent command", errors)
         self.assertEqual([call[1] for call in self._calls()], [MESSAGES, MESSAGES])
 
+    def test_list_of_one_thread_lists_a_waiting_command_whatever_the_threads_state(self):
+        # approve takes a command waiting for a decision whatever the thread's state, so the list shows it too.
+        authorizing = _execution(COMMAND, "PendingAuthorization", "az group update -n rg --set tags.a=2",
+                                 requiredScopes=ARM)
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "Idle"}),
+                    (200, {"value": [_message("SREAgent", "", azCliExecution=authorizing)], "state": "Idle"}))
+        code, output, errors = self._run("list", "--thread-id", THREAD, group="approval")
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(json.loads(output), [_listed(THREAD, "azCliExecution", authorizing)])
+
     def test_approve_asks_first_then_waits_while_the_agents_identity_runs_the_command(self):
         command = "az group update -n rg --set tags.a=1"
         self._waiting(_execution(COMMAND, "Pending", command))

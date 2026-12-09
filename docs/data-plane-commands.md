@@ -281,7 +281,8 @@ REST:
   check, the pending `azCliExecution`'s `status` became `Cancelled`, the item left
   `thread list-needs-attention`, and the agent answered the new message. So unless `--yes` is
   given, the CLI first reads the state with `GET .../messages?top=0`, and in `PendingApproval` it
-  names the commands that would be cancelled and asks before sending. The question shows the
+  reads the messages, names every command waiting in them, as `approval list` lists them, and asks
+  before sending. The question shows the
   characters in those commands that aren't printable, such as a carriage return or an escape
   sequence, as escapes such as `\r` or `\x1b`, so the terminal can't be made to show a different
   command.
