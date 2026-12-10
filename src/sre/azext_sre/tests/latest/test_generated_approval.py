@@ -905,6 +905,48 @@ class ApprovalCommandTests(AgentApiTestCase):
                 # The decision isn't sent again.
                 self.assertEqual([call[0] for call in self._calls()].count("POST"), 1)
 
+    def test_approving_a_tool_call_without_an_answer_checks_the_approval_then_its_command(self):
+        # As for a rejection, the tool approval's record tells whether the agent got the decision. Once it did, the
+        # agent command that the agent started for the call tells how the call ended. Without an answer, the errors
+        # say only that the decision was sent.
+        approve = ("approve", "-t", THREAD, "--approval-id", TOOL_APPROVAL, "--yes")
+        self._use_a_fake_clock()
+        authorize = (f"Sent the decision on tool approval '{TOOL_APPROVAL}' in thread '{THREAD}', and the agent "
+                     f"started agent command '{STARTED}' for it, but the agent's own identity couldn't run it, so it "
+                     "waits for authorization (PendingAuthorization). Approving it with --use-my-permissions runs it "
+                     f"once with your own Azure permissions, for {ARM}: 'az sre approval approve --thread-id {THREAD} "
+                     f"--approval-id {STARTED} --use-my-permissions' with the same agent options.")
+        for answer, answered, statuses, command, code, said in (
+                ((504, b"stream timeout", "text/plain"), "504: stream timeout", ("Pending", "Pending", "Approved"),
+                 {"status": "Completed", "output": "{}"}, 0, None),
+                ((504, None), "504: no details", ("Pending",), None, 1,
+                 f"and the tool approval is still Pending after {data_plane.DECISION_SECONDS} seconds, so the agent "
+                 f"may not have received the decision. {_see_status(TOOL_APPROVAL)}"),
+                ((504, None), "504: no details", ("Pending", "Approved"),
+                 {"status": "PendingAuthorization", "requiredScopes": ARM}, 1, authorize)):
+            with self.subTest(answered=answered, statuses=statuses):
+                self.requests.clear()
+                self.sleep.reset_mock()
+                # The agent command appears in the thread once the tool approval shows the decision.
+                self._route("GET", MESSAGES, *(_tool_call_messages(_tool_record(status), then=[
+                    _started(command["status"])] if status == "Approved" else []) for status in statuses))
+                self._route("POST", DECISION, answer)
+                self._route("GET", STARTED_STATUS, (200, {"id": STARTED, **(command or {})}))
+                exit_code, output, errors = self._run(*approve, group="approval")
+                self.assertEqual(exit_code, code, errors)
+                self.assertIn(f"The agent didn't answer the decision on tool approval '{TOOL_APPROVAL}' ({answered}), "
+                              "so the CLI checks the tool approval's status instead.", errors)
+                if said:
+                    self.assertIn(said, errors)
+                    self.assertEqual(output, "")
+                else:
+                    self.assertEqual(json.loads(output), {"id": STARTED, **command})
+                if command is None:
+                    # It waited for the tool approval to show the decision, and not also for a command.
+                    self.assertEqual(self.sleep.call_count, data_plane.DECISION_SECONDS)
+                # The decision isn't sent again.
+                self.assertEqual([call[0] for call in self._calls()].count("POST"), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
