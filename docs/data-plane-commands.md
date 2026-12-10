@@ -401,9 +401,10 @@ REST:
   - data for the portal: fenced `chart-data` blocks and
     `[SCHEDULED_TASK_CREATED]{...}[/SCHEDULED_TASK_CREATED]`, keeping any text around them.
 
-  In the labs, no message the agent wrote as prose had one of those fields or types. The agent's
-  questions (`userQuestion`) and approval requests (`approval`) stay, and `list-messages` returns
-  every message.
+  In the labs, no message the agent wrote as prose had one of those fields or types. In a live check
+  on 2026-12-10, the reply after a skill read, a grep search and a memory search was only the
+  agent's answer. The agent's questions (`userQuestion`) and approval requests (`approval`) stay,
+  and `list-messages` returns every message.
 - Until the agent starts on a message just sent, a thread may still read `Idle`, or the `Waiting`
   or `PendingApproval` it had before (to confirm live). On the test agents the agent always started
   within 0.1 s, but the CLI doesn't count on that: it counts the run as over only after it has seen
@@ -914,6 +915,9 @@ REST:
   first piece and DerivedTypeName from a last one, and reads the JSON escapes in the piece of
   Contents when they're all valid; the fields a piece doesn't hold are null.
 - On a test agent with a small file and a 28,000-character one, every search returned all 9 pieces.
+  In a live check on 2026-12-10, a 9,600-character Markdown file's search returned 3 pieces, and
+  each printed as a document: the first with its Title, the last with its DerivedTypeName, and all
+  with their Contents' escapes read.
 - `q` returns 400. `k` is accepted but doesn't limit the results, so the CLI cuts the list to
   `--top` itself.
 
@@ -1035,12 +1039,13 @@ REST: `GET /api/v2/extendedAgent/connectors/{name}/status` returns 200
 `healthy` true, and `details` with `tools`, `lastHeartbeat` and `consecutivePingFailures`. A Kusto
 connector showed `type` `Mcp`. Knowledge connectors and unknown names return 404. The CLI then
 reads the connector's definition, as `connector test` does. For a knowledge source, whose
-definition's `dataConnectorType` is taken to be the one ARM shows, such as `KnowledgeFile` (to
-confirm live), it says that knowledge sources have no status and points to `knowledge
-show-status`, and to `knowledge list` unless `--agent-url` named the agent. Otherwise, or when the
-definition can't be read, it says the connector wasn't found. In the labs the response also had
-`requiredAction`, null for every connector seen; what it says when the user must act, such as
-sign in, is to confirm live.
+definition has the `dataConnectorType` ARM shows (in a live check on 2026-12-10, a file source's
+was `KnowledgeFile`, with `type` `KnowledgeItem`), it says that knowledge sources have no status
+and points to `knowledge show-status`, and to `knowledge list` unless `--agent-url` named the
+agent. Otherwise, or when the definition can't be read, it says the connector wasn't found. In
+that check, the CLI said the first for the file source and the second for an unknown name. In the
+labs the response also had `requiredAction`, null for every connector seen; what it says when the
+user must act, such as sign in, is to confirm live.
 
 ## response-plan (existing group)
 
@@ -1085,7 +1090,9 @@ the earlier commands at tag `data-plane-thread-incident`.
     the longest such name if there are several: `knowledge_zava-architecture.md` goes to source
     `zava-architecture`, and `knowledge_zava-architecture.md.bin` to `zava-architecture.md`. A
     file named `knowledge_` and a source's name, with nothing after it, goes to that source only
-    when no name is followed by a dot.
+    when no name is followed by a dot. In a live check on 2026-12-10, source `lfdoc.md`, made
+    through the agent's API, got `knowledge_lfdoc.md.bin`, and source `lfdoc`, made with
+    `knowledge create`, got `knowledge_lfdoc.md`.
   - A new file showed `isIndexed` false, with an `errorReason`, for about a minute before it was
     indexed. In the live check on 2026-12-07, the text and file sources' files were indexed within
     10 seconds, but the web page's file stayed `isIndexed` false, with the same `errorReason`, for
