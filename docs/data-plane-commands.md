@@ -646,9 +646,11 @@ REST for agent commands (confirmed):
 - `approve`'s question shows the command as the agent wrote it, except for characters that aren't
   printable, such as a line break, a carriage return or an escape sequence. Those could make the
   terminal show something other than the command that runs, so the question shows them as escapes,
-  such as `\r` or `\x1b`, and says so. The scope a command waiting for authorization runs with, in
-  the question and in the warning after approving, and the error output of a command that didn't
-  complete are shown the same way, the error output with its line breaks and tabs.
+  such as `\r` or `\x1b`, and says so. The scope that a command waiting for authorization runs with
+  is shown the same way, in the question and in the errors that name it. So are the command's
+  `requiredScopes` in the error after approving, when the command then waits for authorization;
+  the service's answer when the agent can't get the caller's permissions; and the error output of
+  a command that didn't complete, which keeps its line breaks and tabs.
 - `POST /api/v1/{executionType}/{threadId}/{executionId}/action` with
   `{"action": "run" or "cancel", "user": "<caller's object ID>"}`. `user` is required, but the
   service records the caller from the token. The CLI reads the object ID from the token it sends
