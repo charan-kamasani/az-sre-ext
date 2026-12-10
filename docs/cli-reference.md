@@ -562,7 +562,7 @@ In review mode, the agent can wait for approval before it runs an Azure CLI, kub
 
 Reject an agent command.
 
-The agent doesn't run the command, and goes on with the thread without it. Rejecting doesn't ask first. It exits with code 0 only when the rejection takes effect: the agent command's status is then Cancelled, so the agent won't run it, and it prints that status. With any other status, it exits with an error that names the status. Needs a running agent and the SRE Agent Administrator role on it.
+The agent doesn't run the agent command, and goes on with the thread without it. Rejecting doesn't ask first. It exits with code 0 only when the rejection takes effect: the agent command's status is then Cancelled, so the agent won't run it. It takes that status from the agent's answer to the rejection, and prints the answer. Only when the answer has no status, or no answer comes, does it read the agent command's status, and print that instead. With any other status, it exits with an error that names the status. Needs a running agent and the SRE Agent Administrator role on it.
 
 **Syntax**
 

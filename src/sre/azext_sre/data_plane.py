@@ -1039,7 +1039,7 @@ class _ApprovalShowCommand(_OnAgentCommand, _AgentDataPlaneCommand, _GeneratedAp
 
 class _DecidesOnCommand(_OnAgentCommand):
     """What 'approval approve' and 'reject' share: they find the agent command in its thread's messages, send the
-    decision with the signed-in account's object ID, and print the command's status. Put it before
+    decision with the signed-in account's object ID, and report the agent command's status after it. Put it before
     _AgentDataPlaneCommand in the bases."""
 
     ROLES = ADMIN_ROLES
@@ -1288,7 +1288,10 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
         """Wait until the approved command has run, or waits for something else, and return its status. Stop
         waiting if it's still Pending after NOT_STARTED_SECONDS, so it hasn't started, or is still running after
         APPROVAL_TIMEOUT_SECONDS, and return the last status seen; _report then fails. After a decision without an
-        answer, a status that hasn't changed counts as not started, since the agent may not have received it."""
+        answer, a status that hasn't changed counts as not started, since the agent may not have received it.
+
+        Unlike reject, it reads the agent command's status even after an answer. In a live check, the answer to a run
+        with the caller's permissions said Running, although the run had already finished."""
         start = time.monotonic()
         started = False
         self._gave_up_after = None
@@ -1347,7 +1350,7 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
 class ApprovalReject(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedApprovalApprove):
     __doc__ = f"""Reject an agent command.
 
-    The agent doesn't run the command, and goes on with the thread without it. Rejecting doesn't ask first. It exits with code 0 only when the rejection takes effect: the agent command's status is then Cancelled, so the agent won't run it, and it prints that status. With any other status, it exits with an error that names the status.
+    The agent doesn't run the agent command, and goes on with the thread without it. Rejecting doesn't ask first. It exits with code 0 only when the rejection takes effect: the agent command's status is then Cancelled, so the agent won't run it. It takes that status from the agent's answer to the rejection, and prints the answer. Only when the answer has no status, or no answer comes, does it read the agent command's status, and print that instead. With any other status, it exits with an error that names the status.
     {ADMIN_ROLE_HELP}
 
     :example: Reject a command the agent is waiting to run
@@ -1356,6 +1359,14 @@ class ApprovalReject(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedApprov
 
     ACTION = "cancel"
     DONE = "Rejected"
+
+    def _outcome(self):
+        """The agent command's status after the rejection, from the agent's answer to it. The answer gives the new
+        status, such as Cancelled, so a later read that lags behind it can't fail a rejection that took effect.
+        Without a status in the answer, or without an answer, read the agent command's status instead."""
+        if (self._decision or {}).get("status"):
+            return self._decision
+        return super()._outcome()
 
     def _report(self, done):
         """Fail unless the rejection took effect: the command's status is then Cancelled, so the agent won't run it."""

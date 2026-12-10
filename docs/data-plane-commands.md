@@ -651,14 +651,19 @@ REST for agent commands (confirmed):
   `{"action": "run" or "cancel", "user": "<caller's object ID>"}`. `user` is required, but the
   service records the caller from the token. The CLI reads the object ID from the token it sends
   to the agent.
-- **Reject** (`cancel`) returns 200 `{"status": "Cancelled", ...}`, and the agent replies that the
-  request was denied. The command's tag write never happened in the live check. `reject` then
-  reads the status, and exits with code 0 only when it's `Cancelled`; with any other status, it
-  exits with an error that names it.
+- **Reject** (`cancel`) returns 200 `{"status": "Cancelled", "cancelledBy", "cancelledById",
+  "cancelledTimestamp"}`, and the agent replies that the request was denied. The command's tag write
+  never happened in the live check. `reject` takes the status from that answer and prints the
+  answer, so a later read of the status that lags behind can't fail a rejection that took effect.
+  It exits with code 0 only when the status is `Cancelled`; with any other status, it exits with an
+  error that names it. When the answer has no status, or there's no answer, it reads the agent
+  command's status instead, as `approve` does.
 - **Approve** (`run`) returns 200 `{"status": "Running", ...}`. The CLI then reads `/status` every
   second until it's no longer `Pending` or `Running`, and prints it. In the live check, an approved
   `az tag update` was `Completed` after about 14 seconds, with `executedBy` naming the agent's
-  identity, and the agent went on with the thread.
+  identity, and the agent went on with the thread. `approve` doesn't take the status from the
+  answer: in a live check, the answer to a run with the caller's permissions came back after the
+  command had finished, with `completedTimestamp` set, and still said `Running`.
   - The CLI stops waiting with an error that names the last status it saw: after 60 seconds if
     the command is still `Pending`, since it hasn't started, and after 10 minutes if it's still
     `Running`. In the live checks and the lab runs, approved commands left `Pending` within about
@@ -720,11 +725,11 @@ REST for agent commands (confirmed):
   lab run, it answered 504 after about 108 seconds to the call that ran `az cosmosdb update` with
   the caller's permissions. The command ran on, and ended `Failed` about 50 seconds later, when the
   agent's runner timed it out (exit code 124). So when the decision gets no answer or a gateway
-  error (502, 503 or 504), the CLI says so in a warning, reads the command's status as it does
-  after an answer, and reports how the command ended. It fails, saying the agent may not have
-  received the decision, only if the status stays what it was before the decision for 60 seconds.
-  When the decision is interrupted, the CLI says it may have taken effect and which command shows
-  the command's status.
+  error (502, 503 or 504), the CLI says so in a warning, reads the agent command's status, as
+  `approve` does after an answer, and reports how the command ended. It fails, saying the agent
+  may not have received the decision, only if the status stays what it was before the decision
+  for 60 seconds. When the decision is interrupted, the CLI says it may have taken effect and
+  which command shows the command's status.
 - In the live check, Reader got 403 from both `approve` and `reject`, the command stayed
   `Pending`, and `approval list` worked.
 

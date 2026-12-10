@@ -347,27 +347,49 @@ class ApprovalCommandTests(AgentApiTestCase):
     def test_reject_cancels_without_asking(self):
         self._waiting(_execution(COMMAND, "PendingAuthorization", "kubectl delete pod web-1", requiredScopes=ARM),
                       kind="kubectlExecution")
-        self._route("POST", _command_route("action", "kubectlExecution"), (200, {"status": "Cancelled"}))
-        self._route("GET", _command_route("status", "kubectlExecution"), (200, {"id": COMMAND, "status": "Cancelled"}))
+        # An answer shaped like the one a live run's rejection got.
+        answer = {"status": "Cancelled", "cancelledBy": "Someone <someone@example.com>", "cancelledById": CALLER,
+                  "cancelledTimestamp": "2026-11-30T16:55:20.1714908Z"}
+        self._route("POST", _command_route("action", "kubectlExecution"), (200, answer))
+        # A read of the agent command's status that lags behind the rejection would still give the status before it.
+        self._route("GET", _command_route("status", "kubectlExecution"),
+                    (200, {"id": COMMAND, "status": "PendingAuthorization"}))
         with patch("knack.prompting.prompt_y_n") as prompt:
-            self.assertEqual(self._invoke("reject", "-t", THREAD, "--approval-id", COMMAND, group="approval"),
-                             {"id": COMMAND, "status": "Cancelled"})
+            self.assertEqual(self._invoke("reject", "-t", THREAD, "--approval-id", COMMAND, group="approval"), answer)
         prompt.assert_not_called()
         self.assertEqual(json.loads(self._post().body), {"action": "cancel", "user": CALLER})
         self.assertEqual([call[:2] for call in self._calls()], [
-            ("GET", MESSAGES), ("POST", _command_route("action", "kubectlExecution")),
-            ("GET", _command_route("status", "kubectlExecution"))])
+            ("GET", MESSAGES), ("POST", _command_route("action", "kubectlExecution"))])
 
     def test_reject_fails_unless_the_command_is_then_cancelled(self):
-        self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
-        self._route("POST", _command_route("action"), (200, {"status": "Running"}))
-        self._route("GET", _command_route("status"), (200, {"id": COMMAND, "status": "Running"}))
-        code, output, errors = self._run("reject", "-t", THREAD, "--approval-id", COMMAND, group="approval")
-        self.assertEqual(code, 1, errors)
-        self.assertEqual(output, "")
-        self.assertIn(f"Rejected agent command '{COMMAND}' in thread '{THREAD}', but the command's status is Running, "
-                      f"not Cancelled, so the rejection hasn't taken effect. 'az sre thread list-messages --thread-id "
-                      f"{THREAD}' with the same agent options shows the command's status.", errors)
+        self._waiting(_execution(COMMAND, "Pending", "kubectl delete pod web-1"), kind="kubectlExecution")
+        reject = ("reject", "-t", THREAD, "--approval-id", COMMAND)
+        action_route = _command_route("action", "kubectlExecution")
+        status_route = _command_route("status", "kubectlExecution")
+        not_cancelled = (f"Rejected agent command '{COMMAND}' in thread '{THREAD}', but the command's status is "
+                         f"Running, not Cancelled, so the rejection hasn't taken effect. 'az sre thread list-messages "
+                         f"--thread-id {THREAD}' with the same agent options shows the command's status.")
+        # The answer's status decides, without a read of the agent command's status.
+        self._route("POST", action_route, (200, {"status": "Running"}))
+        self._route("GET", status_route, (200, {"id": COMMAND, "status": "Cancelled"}))
+        code, output, errors = self._run(*reject, group="approval")
+        self.assertEqual((code, output), (1, ""), errors)
+        self.assertIn(not_cancelled, errors)
+        self.assertNotIn(status_route, [call[1] for call in self._calls()])
+
+        # Without a status in the answer, the agent command's status decides, read for its kind, and reject prints it.
+        self._route("POST", action_route, (200, {}))
+        for status, expected in (("Running", 1), ("Cancelled", 0)):
+            with self.subTest(status=status):
+                self.requests.clear()
+                self._route("GET", status_route, (200, {"id": COMMAND, "status": status}))
+                code, output, errors = self._run(*reject, group="approval")
+                self.assertEqual(code, expected, errors)
+                if expected:
+                    self.assertIn(not_cancelled, errors)
+                else:
+                    self.assertEqual(json.loads(output), {"id": COMMAND, "status": "Cancelled"})
+                self.assertIn(status_route, [call[1] for call in self._calls()])
 
     def test_decisions_need_a_command_that_waits_for_one(self):
         self._waiting(_execution(COMMAND, "Completed", "az group update -n rg --set tags.a=1"))
@@ -406,10 +428,10 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertEqual(code, 3)
         self.assertIn(named, errors)
 
-        # The status check after the decision names it too.
-        self._route("POST", _command_route("action"), (200, {"status": "Cancelled"}))
+        # The status check after an approval names it too.
+        self._route("POST", _command_route("action"), (200, {"status": "Running"}))
         self._route("GET", _command_route("status"), (404, NOT_FOUND, "application/problem+json"))
-        code, _, errors = self._run(*reject, group="approval")
+        code, _, errors = self._run(*APPROVE, "--yes", group="approval")
         self.assertEqual(code, 3)
         self.assertIn(f"but checking on the command failed: {named}", errors)
 
