@@ -150,9 +150,9 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    A route that's only called by another CLI command goes in
    `DATA_PLANE_UNREGISTERED_COMMANDS`, and a CLI command that should ask
    before it runs gets the question in `DATA_PLANE_CONFIRMATIONS`. In
-   `data_plane.py`, its `AZ_CONFIRMATION` then asks that question with
-   `_ask`, as `thread delete`'s does, so that without a terminal the error
-   says what the question was about.
+   `data_plane.py`, its `AZ_CONFIRMATION` then asks that question through
+   `_asks_first`, as `thread delete`'s does, so that without a terminal the
+   error says what the question was about.
 3. **Generate.** Run the generator as described above. The diff should touch
    only the Swagger, the new CLI command's files, its group's `__init__.py`
    (and `__cmd_group.py` for a new group) and `docs/cli-reference.md`, and a
@@ -211,6 +211,8 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    A new wait can use `_poll`, as `thread cancel` does: it checks every
    second, with progress, until a check gives a result or the wait's timeout
    passes.
+   A CLI command that saves a file takes the `_SavesFile` mixin, which adds
+   `--file` and `--overwrite`, as `thread download-file` does.
 5. **Test.** Add offline tests in a `test_generated_<group>.py` next to
    [`test_generated_thread.py`](src/sre/azext_sre/tests/latest/test_generated_thread.py),
    in a subclass of its `AgentApiTestCase`, which runs the real CLI against a

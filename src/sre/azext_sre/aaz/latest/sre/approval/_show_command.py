@@ -12,7 +12,7 @@ from azure.cli.core.aaz import *
 
 
 class ShowCommand(AAZCommand):
-    """Show an agent command's status. Called by 'sre approval approve' and 'reject'.
+    """Show an agent command's status. Called by 'sre approval show', 'approve' and 'reject'.
     """
 
     _aaz_info = {

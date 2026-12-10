@@ -48,8 +48,10 @@ CANCEL_SECONDS = 60
 # seconds, couldn't be ruled out. The help of 'thread wait' gives it.
 REPLY_GRACE_SECONDS = 5
 
-# Why 'thread delete' asks first: its question starts with it, and so does its error without a terminal.
+# Why 'thread delete' and 'knowledge file delete' ask first: each question starts with it, and so does its error without
+# a terminal.
 THREAD_DELETE_WARNING = "Deleting a thread also deletes the scheduled tasks that run in it."
+KNOWLEDGE_FILE_DELETE_WARNING = "The agent will no longer find the file's content."
 
 # The help of the groups whose class custom.py defines, which replaces the generated group when the extension loads:
 # the class takes it as its docstring, and the generator gives the generated group the same help, with the lines
@@ -69,4 +71,9 @@ SCHEDULED_TASK_GROUP_HELP = """Manage scheduled tasks that run the agent on a cr
 
 Runs the agent against a prompt, optionally bounded to a time window or
 a maximum run count.
+"""
+RESPONSE_PLAN_GROUP_HELP = """Route incidents to a subagent (portal: Triggers & response plans).
+
+Match criteria use ARM; linked instructions and 'sre response-plan preview'
+use the agent API.
 """

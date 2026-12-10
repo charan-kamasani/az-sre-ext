@@ -102,7 +102,7 @@ STARTS = {
     "a tool waiting for approval": Start(
         [(0, "PendingApproval", [EARLIER, _tool_approval("RestartContainerApp")])],
         [EARLIER, _tool_approval("RestartContainerApp", status="Cancelled"), SENT], "PendingApproval",
-        "before it uses: RestartContainerApp"),
+        "before it runs: RestartContainerApp(revisionName=ca-api--0000001)"),
     # As recorded: the thread reads Processing as soon as the service takes the message, and the agent command's
     # message stays before the new one, where only its status changes.
     "an approved agent command running": Start(
@@ -188,7 +188,7 @@ def _scenarios(running):
         "a tool waits for approval": Scenario(
             [_phase(0, None), _phase(1, "Processing"),
              _phase(4, "PendingApproval", _tool_approval("RunAzCliWriteCommands"))], None, 0,
-            "Approve or reject it in the SRE Agent portal.", None),
+            "before it runs: RunAzCliWriteCommands(revisionName=ca-api--0000001)", None),
         "the agent runs an approved agent command, then answers": Scenario(
             [_phase(0, None), _phase(1, "Processing"), _phase(2, "PendingApproval", _command("Running", OTHER)),
              _phase(32, "Processing", _command("Completed", OTHER)),
