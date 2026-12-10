@@ -660,11 +660,15 @@ class AgentCreateTests(AgentCliTestCase):
 
     def test_create_waits_for_the_settings_update_to_finish(self):
         self.arm.patch_is_async = True
-        code, _, errors = self.invoke(*self.CREATE, "--monthly-unit-limit", "700",
-                                      "--experimental-settings", '{"EnableWorkspaceTools": true}', "-o", "none")
+        code, output, errors = self.invoke(*self.CREATE, "--monthly-unit-limit", "700",
+                                           "--experimental-settings", '{"EnableWorkspaceTools": true}', "-o", "json")
         self.assertEqual(code, 0, errors)
         self.assertEqual(self.arm.writes("/agents/myagent")[-1], ("PATCH", {"properties": {
             "experimentalSettings": {"EnableWorkspaceTools": True}, "monthlyAgentUnitLimit": 700}}))
+        # The output shows what the PATCH set: in a lab, its absence looked like the flags weren't set.
+        properties = json.loads(output)["properties"]
+        self.assertEqual((properties.get("experimentalSettings"), properties.get("monthlyAgentUnitLimit")),
+                         ({"EnableWorkspaceTools": True}, 700))
         code, _, errors = self.invoke("sre", "agent", "update", "-g", "rg", "-n", "myagent", "--tags", "env=prod",
                                       "-o", "none")
         self.assertEqual(code, 0, errors)

@@ -1231,6 +1231,14 @@ class _ExperimentalSettingsOnCreateMixin:
         def content(self):
             return {"properties": _extra_agent_properties(self.ctx.args)}
 
+        def on_200_201(self, session):
+            _remember_unmodeled_properties(self, session)
+            super().on_200_201(session)
+
+    def _output(self, *args, **kwargs):
+        # The generated model drops the properties the PATCH set, as 'agent update' shows them.
+        return _with_unmodeled_properties(self.ctx, super()._output(*args, **kwargs))
+
 
 class _ActionModeEnum(AAZArgEnum):
     """The generated --action-configuration mode enum without 'ReadOnly'."""
