@@ -21,6 +21,13 @@ its own API.
    `PLAN.md`.
 5. Update `docs/cli-reference.md` and the other `docs/` guides when the
    command surface or a confirmed payload shape changes.
+6. Write comments and docstrings for a reader who takes them as true, as
+   agents do. Existing ones follow these rules as they change:
+   - Say "agent command" for what the agent runs, such as an Azure CLI or
+     kubectl call that waits for approval, and "CLI command" for an `az`
+     command. Never write a bare "command".
+   - Give the why where it matters, not only what the code does.
+   - Write one idea per sentence.
 
 Install the repository-tracked commit hook once per checkout:
 
