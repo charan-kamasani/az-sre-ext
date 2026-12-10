@@ -1368,7 +1368,9 @@ def _keep_action_identity(args, agent):
     out with the agent's current ones.
 
     --action-configuration replaces the whole object, and the service rejects
-    one without an identity, so '{mode:Review}' alone would otherwise fail.
+    one without an identity, so '{mode:Review}' alone would otherwise fail. An
+    agent without an action configuration gets the identity 'agent create'
+    gives one: see _agent_action_identity.
     """
     if not isinstance(_arg_value(args.action_configuration), dict):
         return
@@ -1376,6 +1378,24 @@ def _keep_action_identity(args, agent):
     for arg_name, key in (("identity", "identity"), ("access_level", "accessLevel")):
         if not has_value(getattr(args.action_configuration, arg_name)) and current.get(key) is not None:
             setattr(args.action_configuration, arg_name, current[key])
+    if not has_value(args.action_configuration.identity):
+        args.action_configuration.identity = _agent_action_identity(agent.get("identity") or {})
+
+
+def _agent_action_identity(identity):
+    """The agent's only user-assigned identity, or "system" when it has only a
+    system-assigned one, as 'agent create' fills in an action configuration's
+    identity."""
+    user_assigned = [key for key in identity.get("userAssignedIdentities") or {} if isinstance(key, str)]
+    if len(user_assigned) == 1:
+        return user_assigned[0]
+    if not user_assigned and "systemassigned" in str(identity.get("type") or "").replace(" ", "").lower():
+        return "system"
+    raise InvalidArgumentValueError(
+        "--action-configuration has no identity, and the agent has "
+        + ("more than one user-assigned identity" if user_assigned else "no managed identity")
+        + ". Add the one its actions run as, for example --action-configuration "
+        "\"{identity:RESOURCE_ID,access-level:Low,mode:Review}\".")
 
 
 def _remember_unmodeled_properties(operation, session):
@@ -1506,7 +1526,9 @@ class Update(_IcmIncidentPlatformGateMixin, _ModelProviderArgMixin, _ActionModeA
             return cls._args_schema
         schema = super()._build_arguments_schema(*args, **kwargs)
         schema.action_configuration._help["short-summary"] = (
-            "What the agent may do and how. Without identity or access-level, the agent's current ones are kept."
+            "What the agent may do and how. Without identity or access-level, the agent's current ones are kept. "
+            "On an agent without an action configuration, actions then run as its only user-assigned identity, or "
+            "as \"system\" when it has only a system-assigned identity."
         )
         _add_experimental_settings_arg(schema)
         cls._args_schema = schema

@@ -417,7 +417,7 @@ PagerDuty and ServiceNow set the same agent property as the portal's Incidents >
 | `--force-string` | String | No |  | `true`, `t`, `yes`, `y`, `1`, `false`, `f`, `no`, `n`, `0` | When using 'set' or 'add', preserve string literals instead of attempting to convert to JSON. |
 | `-n`, `--name`, `--agent-name` | String | Yes |  |  | The name of the Agent |
 | `--resource-group`, `-g` | String | Yes |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
-| `--action-configuration` | Object | No |  |  | What the agent may do and how. Without identity or access-level, the agent's current ones are kept. |
+| `--action-configuration` | Object | No |  |  | What the agent may do and how. Without identity or access-level, the agent's current ones are kept. On an agent without an action configuration, actions then run as its only user-assigned identity, or as "system" when it has only a system-assigned identity. |
 | `--agent-identity` | Object | No |  |  | Agent identity configuration for accessing resources |
 | `--default-model` | Object | No |  |  | Default AI model configuration for the agent |
 | `--incident-management-configuration`, `--incident-config` | Object | No |  |  | Incident management configurations |
