@@ -1062,16 +1062,18 @@ class _DecidesOnCommand(_OnAgentCommand):
     before it reads the thread."""
 
     ROLES = ADMIN_ROLES
-    # The decision's action, and what the command says it did.
+    # The API action the decision sends: run or cancel.
     ACTION = None
+    # The past-tense word for the decision in the CLI command's messages: Approved or Rejected.
     DONE = None
     _result = None
     # The service's answer to the decision.
     _decision = None
-    # The command's status before the decision; why the decision got no answer, such as "504: no details", or None;
-    # and whether a status read since then differed from the one before.
+    # The agent command's status before the decision.
     _status_before = None
+    # Why the decision got no answer, such as "504: no details". None when it got one.
     _unanswered = None
+    # Whether a status read after the decision differed from the one before it.
     _moved = False
 
     @classmethod
@@ -1079,7 +1081,8 @@ class _DecidesOnCommand(_OnAgentCommand):
         if cls._args_schema is not None:
             return cls._args_schema
         schema = super()._build_arguments_schema(*args, **kwargs)
-        # The command fills these in.
+        # The CLI command fills in these hidden arguments itself: the execution type, the action, the user and the
+        # OBO scope header.
         for arg in (schema.execution_type, schema.action, schema.user, schema.x_sreagent_obo_scope):
             arg._registered = False
             arg._required = False
@@ -1102,9 +1105,9 @@ class _DecidesOnCommand(_OnAgentCommand):
         self.ctx.args.user = self._object_id()
 
     def _find(self, thread_id, approval_id):
-        """The message field that holds the agent command, and the command, from the thread's messages."""
+        """The message field that holds the agent command, and the agent command, from the thread's messages."""
         messages = self._call(ThreadListMessages, thread_id=thread_id)
-        for message in reversed(messages):
+        for message in messages:
             for field in _EXECUTION_FIELDS:
                 execution = message.get(field)
                 if isinstance(execution, dict) and str(execution.get("id")).lower() == approval_id.lower():
@@ -1218,7 +1221,7 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
 
     ACTION = "run"
     DONE = "Approved"
-    # How many seconds the wait for the command took when it ended first, or None.
+    # When the wait timed out before the agent command finished: how many seconds it waited. Otherwise None.
     _gave_up_after = None
 
     @classmethod
@@ -1304,10 +1307,13 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
         return super()._general_error(status, message, page)
 
     def _outcome(self):
-        """Wait until the approved command has run, or waits for something else, and return its status. Stop
-        waiting if it's still Pending after NOT_STARTED_SECONDS, so it hasn't started, or is still running after
-        APPROVAL_TIMEOUT_SECONDS, and return the last status seen; _report then fails. After a decision without an
-        answer, a status that hasn't changed counts as not started, since the agent may not have received it.
+        """Wait until the approved agent command is no longer Pending or Running, and return its status: Completed,
+        Failed or Cancelled once it has finished, or PendingAuthorization when it waits for authorization.
+
+        The wait times out when the agent command is still Pending after NOT_STARTED_SECONDS, so it hasn't started,
+        or still Running after APPROVAL_TIMEOUT_SECONDS. It then returns the last status read, and _report fails.
+        After a decision without an answer, a status that hasn't changed counts as not started: the agent may not
+        have received the decision.
 
         Unlike reject, it reads the agent command's status even after an answer. In a live check, the answer to a run
         with the caller's permissions said Running, although the run had already finished."""
@@ -1335,10 +1341,14 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
             progress.end()
 
     def _report(self, done):
-        """Fail unless the command completed, so that it exits 0 only when the command ran, with an error that names
-        the command's status: the last one seen when the wait ended first; PendingAuthorization, with how to approve
-        it with the caller's permissions, as 'thread wait' says how to answer the agent, or, when it already ran with
-        them, why that can't work; or how it ended, such as Failed or Cancelled."""
+        """Fail unless the agent command completed, so that approve exits with code 0 only then. Each error names the
+        agent command's status, and adds what fits it:
+        - after a decision without an answer, when the status didn't move: _DecidesOnCommand._report's error;
+        - when the wait timed out: the last status read, and whether the agent command had started;
+        - PendingAuthorization after a run with the agent's identity: how to approve it with the caller's permissions,
+          as 'thread wait' says how to answer the agent;
+        - PendingAuthorization after a run with the caller's permissions: why approving it again can't work;
+        - any other status, such as Failed or Cancelled: the agent command's error, when it has one."""
         execution = self._result
         status = execution.get("status")
         super()._report(done)
