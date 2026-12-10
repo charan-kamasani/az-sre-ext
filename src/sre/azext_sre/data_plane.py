@@ -142,7 +142,7 @@ MAX_PAGING_VALUE = 2147483647
 # results, so the CLI keeps the first --top.
 SEARCH_TOP = 10
 # 'response-plan preview': how many days back it looks, as the portal's preview does by default, and how many
-# incidents it lists. The query takes up to 5,000 incidents a page, and the command asks for one more than --top.
+# incidents it lists. The query takes up to 5,000 incidents a page, and the CLI command asks for one more than --top.
 PREVIEW_DAYS = 7
 PREVIEW_TOP = 50
 MAX_PREVIEW_TOP = 4999
@@ -640,8 +640,8 @@ def _ask(question, refusal):
 
 
 def _tool_call_text(approval):
-    """What a tool approval lets the agent do: its command, for a tool that runs one, such as an Azure CLI write, or
-    else its tool and parameters, or None when the record names neither."""
+    """What a tool approval lets the agent do: its command field, such as an Azure CLI write's, or else its tool and
+    parameters, or None when the record names neither."""
     command = approval.get("command")
     if isinstance(command, str) and command.strip():
         return command
@@ -680,9 +680,10 @@ def _pending_commands(messages, status):
 
 
 def _started_command(messages, approval):
-    """(message field, ID) of the agent command that the agent started for an approved tool call that runs a command,
-    or None if the messages have none: the first agent command after the tool approval with its command, and with its
-    agentContextId when both have one. The tool approval's toolCallId is null, so it doesn't link them."""
+    """(message field, ID) of the agent command that the agent started for an approved tool call with a command
+    field, or None if the messages have none. It's the first agent command after the tool approval with the same
+    command field, and with its agentContextId when both have one. The tool approval's toolCallId is null, so it
+    doesn't link them."""
     after = False
     for message in messages:
         record = message.get(_TOOL_APPROVAL_FIELD)
@@ -1426,9 +1427,11 @@ class ThreadHookList(_AgentDataPlaneCommand, _GeneratedThreadHookList):
 
 
 class _TogglesHook:
-    """What 'thread hook enable' and 'disable' share: they print the hook as 'thread hook list' lists it after the
-    change, rather than the service's message, and a 404 for an unknown hook names the hook. Put it before
-    _AgentDataPlaneCommand in the bases."""
+    """What 'thread hook enable' and 'disable' share. They print the hook as 'thread hook list' lists it after the
+    change, rather than the service's message. A 404 for an unknown hook names the hook.
+
+    Put it before _AgentDataPlaneCommand in the bases, so that its ROLES and _not_found replace
+    _AgentDataPlaneCommand's. Its hooks call super(), so the hooks of the classes after it still run."""
 
     ROLES = WRITE_ROLES
     _hook = None
@@ -1509,9 +1512,11 @@ def _thread_file_path(thread_id, name):
 
 
 class _SavesFile:
-    """--file and --overwrite, for a command that saves what it downloads, and the checks, before the download, that
-    --file is in a folder that exists and isn't a file that's there without --overwrite. Put it before
-    _AgentDataPlaneCommand in the bases."""
+    """--file and --overwrite, for a CLI command that saves what it downloads. _file_path checks, before the download,
+    that --file is in a folder that exists and isn't a file that's there without --overwrite. _save writes the file.
+
+    Put it before _AgentDataPlaneCommand in the bases, as every mixin goes, so that what it defines comes first in the
+    MRO. Its _build_arguments_schema calls super(), so the options of the classes after it are still added."""
 
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
@@ -2004,7 +2009,7 @@ class _DecidesOnCommand(_OnApproval):  # pylint: disable=too-many-instance-attri
     # sre_tool_decision.
     _tool_approval = None
     # (message field, ID) of the agent command whose status tells how the decision ended: the one decided, or the one
-    # the agent started for an approved tool call that runs a command. None until there is one.
+    # the agent started for an approved tool call with a command field. None until there is one.
     _command = None
 
     @classmethod
@@ -2361,9 +2366,9 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
         """For an agent command, its status once the wait for it ends (see _command_outcome).
 
         For a tool approval, the record once it shows the decision, as _DecidesOnCommand._outcome reads it. Approving a
-        tool call that runs a command, such as an Azure CLI write, doesn't run it: the agent then runs the command as
-        an agent command. So that agent command is waited for the same way, and approve exits with code 0 only when it
-        completed."""
+        tool call with a command field, such as an Azure CLI write, doesn't run that command: the agent then runs it
+        as an agent command. So that agent command is waited for the same way, and approve exits with code 0 only when
+        it completed."""
         if self._tool_approval is None:
             return self._command_outcome()
         approval = super()._outcome()
@@ -2429,11 +2434,11 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
     def _report(self, done):
         """Fail unless the approval took effect, so that approve exits with code 0 only then. An agent command, or the
         one the agent started for an approved tool call, must have completed. A tool approval's status must be
-        Approved, or Authorized for one that waited for authorization, and one that runs a command must have started
-        it. Each error names the status, and adds what fits it:
+        Approved, or Authorized for one that waited for authorization, and one with a command field must have started
+        an agent command. Each error names the status, and adds what fits it:
         - after a decision without an answer, when the status didn't move: _DecidesOnCommand._report's error;
         - a tool approval with another status: how to check on it;
-        - a tool call that runs a command, when no agent command for it appeared: why the CLI can't tell whether it
+        - a tool call with a command field, when no agent command for it appeared: why the CLI can't tell whether it
           ran;
         - when the wait timed out: the last status read, and whether the agent command had started;
         - PendingAuthorization after a run with the agent's identity: how to approve it with the caller's permissions,
@@ -2620,7 +2625,7 @@ class KnowledgeFileList(_AgentDataPlaneCommand, _GeneratedKnowledgeFileList):
         if cls._args_schema is not None:
             return cls._args_schema
         schema = super()._build_arguments_schema(*args, **kwargs)
-        # The command reads every page.
+        # The CLI command reads every page.
         schema.page_size._registered = False
         schema.continuation_token._registered = False
         return schema
@@ -2956,7 +2961,7 @@ class ResponsePlanPreview(_AgentDataPlaneCommand, _GeneratedResponsePlanPreview)
         return schema
 
     class IncidentManagementQueryIncidents(_GeneratedResponsePlanPreview.IncidentManagementQueryIncidents):
-        """aaz-dev gives the query, an open-ended object, no options, so the command builds it."""
+        """aaz-dev gives the query, an open-ended object, no options, so the CLI command builds it."""
 
         @property
         def content(self):
@@ -2969,7 +2974,7 @@ class ResponsePlanPreview(_AgentDataPlaneCommand, _GeneratedResponsePlanPreview)
         super().pre_operations()
 
     def _criteria(self):
-        """The match criteria the command's options give, as 'response-plan create' saves them."""
+        """The match criteria the CLI command's options give, as 'response-plan create' saves them."""
         criteria = {}
         for key, attr in RESPONSE_PLAN_LIST_CRITERIA + RESPONSE_PLAN_TEXT_CRITERIA:
             if key in _AZ_MONITOR_CRITERIA:
@@ -3057,9 +3062,12 @@ def _endpoint_agent_name(endpoint):
 
 
 class _OnLiveReports:
-    """For the live-report commands. The agent's API takes the agent's name in the route, which the command fills in
-    from --agent-name or else, with --agent-url, from the endpoint, as the portal does; the route ignores its case.
-    A 404 names the report. Put it before _AgentDataPlaneCommand in the bases."""
+    """For the live-report CLI commands. The agent's API takes the agent's name in the route. The CLI command fills it
+    in from --agent-name, or else, with --agent-url, from the endpoint, as the portal does; the route ignores its
+    case. A 404 names the report.
+
+    Put it before _AgentDataPlaneCommand in the bases, so that its _not_found replaces _AgentDataPlaneCommand's. Its
+    hooks call super(), so the hooks of the classes after it still run."""
 
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
@@ -3127,7 +3135,7 @@ class LiveReportDownload(_SavesFile, _OnLiveReports, _AgentDataPlaneCommand, _Ge
         if cls._args_schema is not None:
             return cls._args_schema
         schema = super()._build_arguments_schema(*args, **kwargs)
-        # Without it, the command reads the report's current version.
+        # Without it, the CLI command reads the report's current version.
         schema.version._required = False
         return schema
 
