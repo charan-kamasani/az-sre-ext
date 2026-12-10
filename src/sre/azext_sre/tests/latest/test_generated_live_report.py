@@ -85,6 +85,15 @@ class LiveReportCommandTests(AgentApiTestCase):
         self.assertEqual(self.requests, [])
         self.assertFalse(os.path.exists(target))
 
+    def test_download_needs_a_folder_that_exists(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        missing = os.path.join(directory.name, "missing", "report.html")
+        code, _, errors = self._run("download", "--report-id", REPORT, "--file", missing)
+        self.assertEqual(code, 1)
+        self.assertIn(f"The folder of --file '{missing}' doesn't exist.", errors)
+        self.assertEqual(self.requests, [])
+
 
 if __name__ == "__main__":
     unittest.main()
