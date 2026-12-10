@@ -1009,13 +1009,13 @@ class ApprovalList(ThreadListNeedsAttention):
             found = self._call(_ThreadStateAndMessages, thread_id=thread)
             self._approvals.extend(_approval_item(thread, field, execution)
                                    for field, execution in _pending_executions(found["messages"]))
-            # Only a tool approval in the messages counts: right after an approved command has run, the thread can
-            # still read PendingApproval with nothing waiting.
+            # The warning needs a tool approval in a message's approval field, not only the thread's state. Right after
+            # an approved agent command has run, the thread can still read PendingApproval with nothing waiting.
             tools = "; ".join(_pending_tools(found["messages"]))
             if found["state"] == "PendingApproval" and tools:
                 logger.warning(
-                    "Thread '%s' is waiting for an approval that isn't an agent command, before the agent uses: %s. "
-                    "Approve or reject it in the SRE Agent portal.", thread, tools)
+                    "Approve or reject the tool approval on thread '%s' in the SRE Agent portal. The CLI can't decide "
+                    "tool approvals yet. The agent waits to use: %s.", thread, tools)
         self.post_operations()
 
     def _output(self, *args, **kwargs):

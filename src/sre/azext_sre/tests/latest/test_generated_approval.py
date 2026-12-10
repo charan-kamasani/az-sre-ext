@@ -77,8 +77,8 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertEqual(code, 0, errors)
         self.assertEqual(json.loads(output), [_listed(THREAD, "azCliExecution", pending),
                                               _listed(THREAD, "kubectlExecution", authorizing)])
-        self.assertIn(f"Thread '{QUIET_THREAD}' is waiting for an approval that isn't an agent command, before the agent "
-                      "uses: RestartContainerApp. Approve or reject it in the SRE Agent portal.", errors)
+        self.assertIn(f"Approve or reject the tool approval on thread '{QUIET_THREAD}' in the SRE Agent portal. The CLI "
+                      "can't decide tool approvals yet. The agent waits to use: RestartContainerApp.", errors)
         # The thread waiting for an answer to the agent's question isn't read.
         self.assertEqual([call[1] for call in self._calls()], [
             NEEDS_ATTENTION, _messages_of(THREAD), _messages_of(THREAD), _messages_of(QUIET_THREAD),
@@ -96,7 +96,7 @@ class ApprovalCommandTests(AgentApiTestCase):
                 code, output, errors = self._run("list", "--thread-id", THREAD, group="approval")
                 self.assertEqual(code, 0, errors)
                 self.assertEqual(json.loads(output), [])
-                self.assertNotIn("isn't an agent command", errors)
+                self.assertNotIn("tool approval", errors)
                 self.assertEqual([call[1] for call in self._calls()], [MESSAGES, MESSAGES])
 
     def test_list_of_one_thread_lists_a_waiting_command_whatever_the_threads_state(self):

@@ -614,10 +614,12 @@ REST:
 - Output: one item per command, with `threadId`, `id`, `status`, `command`, `description`,
   `requiredScopes`, `createdTimestamp` and `executionType`. It leaves out the rest of the
   message's object, which names the caller's account and IP address.
-- A thread in `PendingApproval` whose messages hold a tool approval waiting is named in a warning
-  with the tool, which points to the portal. Only a tool approval counts: in a lab run, a thread
-  still read `PendingApproval`, with the attention item still listed, for a few seconds after an
-  approved command had run, with nothing waiting.
+- A thread in `PendingApproval` whose messages hold a tool approval waiting gets a warning that
+  leads with what to do: approve or reject it in the portal, since the CLI can't decide tool
+  approvals yet. The warning names the thread and the tool. It needs the tool approval in a
+  message's `approval` field, not only the thread's state: in a lab run, a thread still read
+  `PendingApproval`, with the attention item still listed, for a few seconds after an approved
+  command had run, with nothing waiting.
 - `GET /api/v1/approvals/{threadId}` returns a bare array of the thread's tool approvals, the same
   objects as the messages' `approval`. It stayed `[]` while an agent command was pending, and in a
   lab run it also held a decided record, with status `Authorized`, for each attempt to run an
