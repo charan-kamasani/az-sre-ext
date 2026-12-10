@@ -46,6 +46,10 @@ def _see_status(approval_id=COMMAND):
 TOOL_APPROVAL = "77777777-8888-4999-aaaa-bbbbbbbbbbbb"
 DECISION = f"/api/v1/approvals/{THREAD}/{TOOL_APPROVAL}/decision"
 TAG_WRITE = "az tag update --resource-id /subscriptions/x/resourceGroups/rg --operation Merge --tags a=1"
+# The agent command the agent starts for an approved tool call, and the agent context both name.
+STARTED = "88888888-9999-4aaa-bbbb-cccccccccccc"
+STARTED_STATUS = f"/api/v1/azCliExecution/{THREAD}/{STARTED}/status"
+CONTEXT = "99999999-aaaa-4bbb-8ccc-dddddddddddd"
 
 
 def _tool_record(status, **fields):
@@ -53,14 +57,24 @@ def _tool_record(status, **fields):
     return {"id": TOOL_APPROVAL, "threadId": THREAD, "description": "Permission rule requires approval for this tool.",
             "status": status, "createdTimestamp": "2026-12-09T23:06:09.5649013Z", "decisionTimestamp": None,
             "oboTokenScope": ARM, "decisionUser": None, "approveScope": "none", "command": TAG_WRITE,
+            "agentContextId": CONTEXT, "toolCallId": None,
             "promotionPattern": "RunAzCliWriteCommands(*az tag *)",
             "display": {"toolName": "RunAzCliWriteCommands", "parameters": [{"name": "command", "value": TAG_WRITE}]},
             "perInvocationApproval": False, **fields}
 
 
-def _tool_call_messages(*approvals, state="PendingApproval"):
+def _tool_call_messages(*approvals, state="PendingApproval", then=()):
+    """The thread's messages: the user's, each tool approval's, then each agent command in then."""
     return 200, {"value": [_message("User", "Tag it"), *(_message("SREAgent", "", approval=approval)
-                                                          for approval in approvals)], "state": state}
+                                                          for approval in approvals),
+                           *(_message("SREAgent", "", azCliExecution=execution) for execution in then)],
+                 "state": state}
+
+
+def _started(status="Running", command=TAG_WRITE, **fields):
+    """The agent command that the agent started for an approved tool call, as in a live check: with the call's command
+    and agentContextId, and a toolCallId of its own."""
+    return _execution(STARTED, status, command, **{"agentContextId": CONTEXT, "toolCallId": "call_1", **fields})
 
 
 def _messages_of(thread_id):
@@ -718,8 +732,10 @@ class ApprovalCommandTests(AgentApiTestCase):
             with self.subTest(allow_in_thread=allow):
                 self.requests.clear()
                 self._route("GET", MESSAGES, _tool_call_messages(_tool_record("Pending")),
-                            _tool_call_messages(_tool_record("Approved"), state="Processing"))
+                            _tool_call_messages(_tool_record("Approved"), state="Processing", then=[_started()]))
                 self._route("POST", DECISION, (200, {"status": "Approved", "decisionMakerName": "someone"}))
+                self._route("GET", STARTED_STATUS, (200, {"id": STARTED, "status": "Running"}),
+                            (200, {"id": STARTED, "status": "Completed", "output": "{}"}))
                 with patch("knack.prompting.prompt_y_n", return_value=True) as prompt:
                     result = self._invoke(*approve, *(("--allow-in-thread",) if allow else ()), group="approval")
                 question = prompt.call_args.args[0]
@@ -727,8 +743,8 @@ class ApprovalCommandTests(AgentApiTestCase):
                               f"{TAG_WRITE}. Approving lets it make the call with its own identity.", question)
                 self.assertEqual("calls like it in this thread without asking: RunAzCliWriteCommands(*az tag *)."
                                  in question, allow)
-                # The record in the thread's messages, once it shows the decision.
-                self.assertEqual(result, _tool_record("Approved"))
+                # The status of the agent command the agent started for the call, once it completed.
+                self.assertEqual(result, {"id": STARTED, "status": "Completed", "output": "{}"})
                 post = self._post()
                 self.assertEqual(json.loads(post.body), {"status": "Approved", "user": CALLER, "scope": ARM,
                                                          "approveScope": "thread" if allow else "none"})
@@ -753,13 +769,69 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertNotIn("POST", [call[0] for call in self._calls()])
 
         self._route("GET", MESSAGES, _tool_call_messages(_tool_record("PendingAuthorization")),
-                    _tool_call_messages(_tool_record("Authorized")))
-        self.assertEqual(self._invoke(*approve, "--use-my-permissions", group="approval")["status"], "Authorized")
+                    _tool_call_messages(_tool_record("Authorized"), then=[_started("Completed")]))
+        self._route("GET", STARTED_STATUS, (200, {"id": STARTED, "status": "Completed"}))
+        self.assertEqual(self._invoke(*approve, "--use-my-permissions", group="approval")["status"], "Completed")
         post = self._post()
         # As the portal does: the decision names the approval's scope, and the header the one to run it with.
         self.assertEqual(json.loads(post.body), {"status": "Authorized", "user": CALLER, "scope": ARM,
                                                  "approveScope": "none"})
         self.assertEqual(post.headers["x-sreagent-obo-scope"], ARM)
+
+    def test_approve_of_a_tool_call_exits_0_only_when_its_command_completes(self):
+        # Approving the call doesn't run its command: the agent then runs it as an agent command, which can fail, or
+        # wait for authorization when the agent's identity lacks the permission, as in a live check.
+        approve = ("approve", "-t", THREAD, "--approval-id", TOOL_APPROVAL, "--yes")
+        self._route("POST", DECISION, (200, {"status": "Approved"}))
+        self._use_a_fake_clock()
+        done = f"Approved tool approval '{TOOL_APPROVAL}' in thread '{THREAD}', and the agent started agent command " \
+               f"'{STARTED}' for it, but"
+        for status, fields, said in (
+                ("PendingAuthorization", {"requiredScopes": ARM},
+                 f"{done} the agent's own identity couldn't run it, so it waits for authorization "
+                 "(PendingAuthorization). Approving it with --use-my-permissions runs it once with your own Azure "
+                 f"permissions, for {ARM}: 'az sre approval approve --thread-id {THREAD} --approval-id {STARTED} "
+                 "--use-my-permissions' with the same agent options."),
+                ("Failed", {"error": "ResourceNotFound"},
+                 f"{done} the agent command ended with status Failed: ResourceNotFound. {_see_status(STARTED)}"),
+                ("Pending", {}, f"{done} the agent command was still Pending after {data_plane.NOT_STARTED_SECONDS} "
+                                f"seconds, so it hasn't started. {_see_status(STARTED)}")):
+            with self.subTest(status=status):
+                self._route("GET", MESSAGES, _tool_call_messages(_tool_record("Pending")),
+                            _tool_call_messages(_tool_record("Approved"), then=[_started(status)]))
+                self._route("GET", STARTED_STATUS, (200, {"id": STARTED, "status": status, **fields}))
+                code, output, errors = self._run(*approve, group="approval")
+                self.assertEqual(code, 1, errors)
+                self.assertEqual(output, "")
+                self.assertIn(said, errors)
+
+        # An agent command before the approval, or with another command or agent context, isn't the call's, so after
+        # NOT_STARTED_SECONDS approve can't tell whether the agent ran it.
+        earlier = _started("Completed")
+        others = [_started("Completed", command="az group show -n rg"),
+                  _started("Completed", agentContextId="00000000-1111-4222-8333-444444444444")]
+        self._route("GET", MESSAGES, _tool_call_messages(_tool_record("Pending")), (200, {"value": [
+            _message("SREAgent", "", azCliExecution=earlier), _message("SREAgent", "", approval=_tool_record("Approved")),
+            *(_message("SREAgent", "", azCliExecution=execution) for execution in others)]}))
+        self.requests.clear()
+        code, _, errors = self._run(*approve, group="approval")
+        self.assertEqual(code, 1, errors)
+        self.assertIn(f"Approved tool approval '{TOOL_APPROVAL}' in thread '{THREAD}', but no agent command for it "
+                      f"appeared in the thread within {data_plane.NOT_STARTED_SECONDS} seconds, so the CLI can't tell "
+                      f"whether the agent ran it. 'az sre thread wait --thread-id {THREAD}' with the same agent "
+                      "options waits for the agent's reply.", errors)
+        self.assertNotIn(STARTED_STATUS, [call[1] for call in self._calls()])
+
+    def test_approve_of_a_tool_call_without_a_command_exits_0_once_its_approval_is_recorded(self):
+        # Such a tool call isn't run as an agent command, so there's nothing more to follow.
+        restart = {"command": None, "display": {"toolName": "RestartContainerApp",
+                                                "parameters": [{"name": "name", "value": "web"}]}}
+        self._route("GET", MESSAGES, _tool_call_messages(_tool_record("Pending", **restart)),
+                    _tool_call_messages(_tool_record("Approved", **restart)))
+        self._route("POST", DECISION, (200, {"status": "Approved"}))
+        result = self._invoke("approve", "-t", THREAD, "--approval-id", TOOL_APPROVAL, "--yes", group="approval")
+        self.assertEqual(result, _tool_record("Approved", **restart))
+        self.assertEqual([call[1] for call in self._calls()], [MESSAGES, DECISION, MESSAGES])
 
     def test_reject_cancels_a_tool_call(self):
         reject = ("reject", "-t", THREAD, "--approval-id", TOOL_APPROVAL)

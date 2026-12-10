@@ -661,10 +661,15 @@ DATA_PLANE_COMMAND_HELP = {
             "agent can't get your permissions for the agent command, as for a scope its app isn't allowed to ask for, "
             "the error says so: approving it again won't help, so reject it or give the agent's own identity the "
             "permission instead.",
-            "For a tool call, it prints the approval as the agent recorded the decision, and the agent goes on with "
-            "the thread; 'az sre thread wait' waits for its reply. --allow-in-thread also lets the agent make later "
-            "calls like it in the same thread without asking: the calls that match the approval's promotionPattern, "
-            "such as RunAzCliWriteCommands(*az tag *).",
+            "For a tool call that runs a command, such as an Azure CLI write, the agent runs the command as an agent "
+            "command once the call is approved. approve then waits for that agent command the same way, prints its "
+            "status, and exits with code 0 only when it completes; it fails as above otherwise, and for "
+            "PendingAuthorization the error gives the command that approves that agent command with "
+            "--use-my-permissions. For a tool call without a command, it prints the approval as the agent recorded "
+            "the decision, and exit code 0 means only that the approval was recorded; 'az sre thread wait' waits for "
+            "the agent's reply. --allow-in-thread also lets the agent make later calls like it in the same thread "
+            "without asking: the calls that match the approval's promotionPattern, such as "
+            "RunAzCliWriteCommands(*az tag *).",
             _ADMIN_ROLE_HELP,
         ],
     },

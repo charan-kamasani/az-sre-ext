@@ -672,6 +672,26 @@ def _pending_commands(messages, status):
                    if record.get("status") == status})
 
 
+def _started_command(messages, approval):
+    """(message field, ID) of the agent command that the agent started for an approved tool call that runs a command,
+    or None if the messages have none: the first agent command after the tool approval with its command, and with its
+    agentContextId when both have one. The tool approval's toolCallId is null, so it doesn't link them."""
+    after = False
+    for message in messages:
+        record = message.get(_TOOL_APPROVAL_FIELD)
+        if isinstance(record, dict) and str(record.get("id")).lower() == str(approval.get("id")).lower():
+            after = True
+            continue
+        for field in _EXECUTION_FIELDS if after else ():
+            execution = message.get(field)
+            if (isinstance(execution, dict) and execution.get("id")
+                    and execution.get("command") == approval.get("command")
+                    and (not execution.get("agentContextId") or not approval.get("agentContextId")
+                         or execution["agentContextId"] == approval["agentContextId"])):
+                return field, execution["id"]
+    return None
+
+
 # What the warning after a thread ends in PendingApproval adds to each kind of wait that _waits_for describes.
 _WAIT_HINTS = {
     "approval": "'az sre approval list' lists the agent commands and tool calls waiting for approval, and 'az sre "
@@ -1736,9 +1756,12 @@ class _DecidesOnCommand(_OnApproval):  # pylint: disable=too-many-instance-attri
     _moved = False
     # When the decision was sent, by time.monotonic(). 'approval approve' counts its whole wait from then.
     _sent_at = None
-    # The tool approval being decided, or None for an agent command, and the options of the decision on it.
+    # The tool approval being decided, or None for an agent command. The options of the decision on it are the ctx's
+    # sre_tool_decision.
     _tool_approval = None
-    _tool_decision = None
+    # (message field, ID) of the agent command whose status tells how the decision ended: the one decided, or the one
+    # the agent started for an approved tool call that runs a command. None until there is one.
+    _command = None
 
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
@@ -1763,18 +1786,20 @@ class _DecidesOnCommand(_OnApproval):  # pylint: disable=too-many-instance-attri
                 f"{_kind_name(field).capitalize()} '{approval_id}' in thread '{thread_id}' isn't waiting for approval: "
                 f"its status is {status}.")
         self._status_before = status
+        self._command = None
         if field == _TOOL_APPROVAL_FIELD:
             self._tool_approval = record
             decision = {"decision": self.DECISION, "scope": record.get("oboTokenScope"),
                         **self._prepare_tool_call(thread_id, record), "user": self._object_id()}
             # An option left out gets its default.
-            self._tool_decision = {name: value for name, value in decision.items() if value is not None}
+            self.ctx.sre_tool_decision = {name: value for name, value in decision.items() if value is not None}
             return
-        self._tool_approval = self._tool_decision = None
-        self._prepare(thread_id, record)
+        self._tool_approval = None
         # _find matches --approval-id ignoring case, but the API's routes may not, so they get the agent command's ID
         # as its message has it.
-        self.ctx.args.approval_id = str(record.get("id"))
+        self._command = (field, str(record.get("id")))
+        self._prepare(thread_id, record)
+        self.ctx.args.approval_id = self._command[1]
         self.ctx.args.execution_type = field
         self.ctx.args.action = self.ACTION
         self.ctx.args.user = self._object_id()
@@ -1792,7 +1817,7 @@ class _DecidesOnCommand(_OnApproval):  # pylint: disable=too-many-instance-attri
 
     def _what(self):
         """What has the status that tells whether the decision took effect."""
-        return "the tool approval" if self._tool_approval is not None else "the agent command"
+        return "the tool approval" if self._tool_approval is not None and self._command is None else "the agent command"
 
     def _object_id(self):
         """The signed-in account's object ID, read from the token the agent's API gets."""
@@ -1808,7 +1833,8 @@ class _DecidesOnCommand(_OnApproval):  # pylint: disable=too-many-instance-attri
         return object_id
 
     def _see_status(self):
-        return _see_approval_status(_arg_value(self.ctx.args.thread_id), _arg_value(self.ctx.args.approval_id))
+        return _see_approval_status(_arg_value(self.ctx.args.thread_id),
+                                    self._command[1] if self._command else _arg_value(self.ctx.args.approval_id))
 
     def _with_your_permissions(self):
         """Whether the decision asks to run the agent command with the caller's permissions, as for an agent command
@@ -1830,7 +1856,7 @@ class _DecidesOnCommand(_OnApproval):  # pylint: disable=too-many-instance-attri
         try:
             if self._tool_approval is not None:
                 self._decision = self._call(
-                    _ApprovalDecide, thread_id=thread_id, approval_id=approval_id, **self._tool_decision) or {}
+                    _ApprovalDecide, thread_id=thread_id, approval_id=approval_id, **self.ctx.sre_tool_decision) or {}
             else:
                 self.ExecutionsAct(ctx=self.ctx)(**options)
                 self._decision = self.ctx.vars.instance.to_serialized_data() or {}
@@ -1873,10 +1899,10 @@ class _DecidesOnCommand(_OnApproval):  # pylint: disable=too-many-instance-attri
         self._report(done)
 
     def _command_status(self):
+        field, command_id = self._command
         execution = self._call(
-            _ApprovalShowCommand, thread_id=_arg_value(self.ctx.args.thread_id),
-            approval_id=_arg_value(self.ctx.args.approval_id),
-            execution_type=_arg_value(self.ctx.args.execution_type)) or {}
+            _ApprovalShowCommand, thread_id=_arg_value(self.ctx.args.thread_id), approval_id=command_id,
+            execution_type=field) or {}
         if execution.get("status") != self._status_before:
             self._moved = True
         return execution
@@ -2087,8 +2113,40 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
         return super()._general_error(status, message, page)
 
     def _outcome(self):
-        """For an agent command, wait until it's no longer Pending or Running, and return its status: Completed,
-        Failed or Cancelled once it has finished, or PendingAuthorization when it waits for authorization.
+        """For an agent command, its status once the wait for it ends (see _command_outcome).
+
+        For a tool approval, the record once it shows the decision, as _DecidesOnCommand._outcome reads it. Approving a
+        tool call that runs a command, such as an Azure CLI write, doesn't run it: the agent then runs the command as
+        an agent command. So that agent command is waited for the same way, and approve exits with code 0 only when it
+        completed."""
+        if self._tool_approval is None:
+            return self._command_outcome()
+        approval = super()._outcome()
+        if (self._not_received() or approval.get("status") not in ("Approved", "Authorized")
+                or not approval.get("command")):
+            return approval
+        started = self._command_started_for(approval)
+        if started is None:
+            return approval
+        self._command = started
+        return self._command_outcome()
+
+    def _command_started_for(self, approval):
+        """(message field, ID) of the agent command that the agent started for an approved tool call, from the thread's
+        messages, or None if none appears within NOT_STARTED_SECONDS. In the live checks it appeared within a second
+        of the decision."""
+        thread_id = _arg_value(self.ctx.args.thread_id)
+        start = time.monotonic()
+        while True:
+            started = _started_command(self._call(ThreadListMessages, thread_id=thread_id), approval)
+            if started is not None or time.monotonic() - start >= NOT_STARTED_SECONDS:
+                return started
+            time.sleep(WAIT_INTERVAL_SECONDS)
+
+    def _command_outcome(self):
+        """Wait until the agent command is no longer Pending or Running, and return its status: Completed, Failed or
+        Cancelled once it has finished, or PendingAuthorization when it waits for authorization. The agent command is
+        the one approved, or the one the agent started for an approved tool call.
 
         The wait times out when the agent command is still Pending NOT_STARTED_SECONDS after the decision's request
         ended, so it hasn't started, or once APPROVAL_TIMEOUT_SECONDS have passed since the decision was sent. A run
@@ -2099,11 +2157,7 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
         Unlike reject, it reads the agent command's status even after an answer. In a live check, the answer to a run
         with the caller's permissions said Running, although the run had already finished. And an answer that says
         PendingAuthorization ends the wait at once, since it shows that the agent couldn't get the caller's
-        permissions.
-
-        For a tool approval, return the record once it shows the decision, as _DecidesOnCommand._outcome reads it."""
-        if self._tool_approval is not None:
-            return super()._outcome()
+        permissions."""
         start = time.monotonic()
         deadline = self._sent_at + APPROVAL_TIMEOUT_SECONDS
         started = False
@@ -2129,23 +2183,34 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
             progress.end()
 
     def _report(self, done):
-        """Fail unless the approval took effect, so that approve exits with code 0 only then. A tool approval's status
-        must then be Approved, or Authorized for one that waited for authorization. An agent command must have
-        completed. Each error names the status, and adds what fits it:
+        """Fail unless the approval took effect, so that approve exits with code 0 only then. An agent command, or the
+        one the agent started for an approved tool call, must have completed. A tool approval's status must be
+        Approved, or Authorized for one that waited for authorization, and one that runs a command must have started
+        it. Each error names the status, and adds what fits it:
         - after a decision without an answer, when the status didn't move: _DecidesOnCommand._report's error;
         - a tool approval with another status: how to check on it;
+        - a tool call that runs a command, when no agent command for it appeared: why the CLI can't tell whether it
+          ran;
         - when the wait timed out: the last status read, and whether the agent command had started;
         - PendingAuthorization after a run with the agent's identity: how to approve it with the caller's permissions,
           as 'thread wait' says how to answer the agent;
         - PendingAuthorization after a run with the caller's permissions: why approving it again can't work;
         - any other status, such as Failed or Cancelled: the agent command's error, when it has one."""
         super()._report(done)
+        thread_id = _arg_value(self.ctx.args.thread_id)
         if self._tool_approval is not None:
-            status = self._result.get("status")
-            if status not in ("Approved", "Authorized"):
-                raise CLIError(f"{done}, but the tool approval's status is {status}, so the approval hasn't taken "
-                               f"effect. {self._see_status()}")
-            return
+            if self._command is None:
+                status = self._result.get("status")
+                if status not in ("Approved", "Authorized"):
+                    raise CLIError(f"{done}, but the tool approval's status is {status}, so the approval hasn't taken "
+                                   f"effect. {self._see_status()}")
+                if self._result.get("command"):
+                    raise CLIError(
+                        f"{done}, but no agent command for it appeared in the thread within {NOT_STARTED_SECONDS} "
+                        "seconds, so the CLI can't tell whether the agent ran it. 'az sre thread wait --thread-id "
+                        f"{thread_id}' with the same agent options waits for the agent's reply.")
+                return
+            done = f"{done}, and the agent started agent command '{self._command[1]}' for it"
         execution = self._result
         status = execution.get("status")
         if self._gave_up_after:
@@ -2161,9 +2226,8 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
             raise CLIError(
                 f"{done}, but the agent's own identity couldn't run it, so it waits for authorization "
                 "(PendingAuthorization). Approving it with --use-my-permissions runs it once with your own Azure "
-                f"permissions{for_scopes}: 'az sre approval approve --thread-id {_arg_value(self.ctx.args.thread_id)} "
-                f"--approval-id {_arg_value(self.ctx.args.approval_id)} --use-my-permissions' with the same agent "
-                "options.")
+                f"permissions{for_scopes}: 'az sre approval approve --thread-id {thread_id} --approval-id "
+                f"{self._command[1]} --use-my-permissions' with the same agent options.")
         if status != "Completed":
             error = _shown_lines(str(execution.get("error") or "").strip())
             reason = f": {error}" if error else ""
