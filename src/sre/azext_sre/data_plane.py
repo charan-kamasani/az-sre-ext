@@ -437,7 +437,7 @@ def _reply(messages):
 
     The service answers a sent message with an empty ID, so the reply starts after the last message a user
     wrote. The text leaves out the agent's reasoning summaries, but the messages returned keep them, so the
-    checks for pending commands and questions read every message the agent wrote."""
+    check for the agent's questions reads every message it wrote since then."""
     start = 0
     for index, message in enumerate(messages):
         if _is_user(message):
@@ -637,19 +637,22 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
                 time.sleep(min(interval, limit - elapsed))
         finally:
             progress.end()
-        reply, replies = _reply(self._list_messages(skip=self._from))
+        # An agent command waiting for a decision can be anywhere in the thread, as 'thread send' and 'approval list'
+        # find it. So while the thread waits for an approval, read all of it. The reply still starts after the last
+        # user message.
+        messages = self._list_messages(skip=0 if state == "PendingApproval" else self._from)
+        reply, replies = _reply(messages)
         if state == "Failed":
             raise CLIError(f"The agent's run on thread '{thread_id}' failed."
                            + (f" It said: {_shown_lines(reply)}" if reply else ""))
         if state == "PendingApproval":
-            waits = list(_waits_for(thread_id, replies))
+            waits = list(_waits_for(thread_id, messages))
             for kind, sentence in waits:
                 logger.warning("%s %s", sentence, _WAIT_HINTS[kind])
             if not waits:
                 logger.warning(
-                    "The agent is waiting for an approval on thread '%s', but no agent command waits for one in its "
-                    "latest messages. Approve or reject an approval of another kind, such as a tool's, in the SRE "
-                    "Agent portal.", thread_id)
+                    "The agent is waiting for an approval on thread '%s', but no agent command or tool call in its "
+                    "messages waits for one. Approve or reject that approval in the SRE Agent portal.", thread_id)
         if state == "Waiting":
             questions = "; ".join(dict.fromkeys(_pending_questions(replies)))
             logger.warning(
@@ -719,10 +722,10 @@ class _ThreadShowSubagent(_AgentDataPlaneCommand, _GeneratedThreadShowSubagent):
 
 class _ThreadState(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMessages):
     """Not registered: a thread's state and, while it waits for an approval, its messages. 'thread send' runs it to
-    name the agent commands and tool calls its message would cancel, and 'approval list' runs _ThreadStateAndMessages
-    to list the commands. Both look for them in every message, not only since the last user message: a command with
-    status Pending or PendingAuthorization waits for a decision wherever it is in the thread, and 'approval approve'
-    and 'reject' find one in any message."""
+    name the agent commands and tool calls its message would cancel. 'approval list' runs _ThreadStateAndMessages to
+    list the agent commands. Like 'thread wait', both look for them in every message, not only since the last user
+    message. An agent command with status Pending or PendingAuthorization waits for a decision wherever it is in the
+    thread, and 'approval approve' and 'reject' find one in any message."""
 
     AZ_NAME = None
     # Whether to read the messages whatever the thread's state.

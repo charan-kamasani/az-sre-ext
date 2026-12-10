@@ -347,15 +347,15 @@ REST:
   pending on `Question`). The API reference also lists `Completed` and `Failed`. Neither has been
   seen: a cancelled run ended `Idle`, and no run could be made to fail. A failed run may also end
   `Idle`, with the agent's message saying so as the reply (to confirm live).
-- On `PendingApproval`, the CLI says what the thread waits for, from the agent's messages since the
-  last user message: commands waiting for approval, with `approval list`, `approve` and `reject`;
-  commands waiting for authorization, with `approve --use-my-permissions`; and tool calls waiting
-  for approval, with the portal. When none of these is there, it points to the portal for an
-  approval of another kind. On `Waiting`, it prints the question with its options and the
-  `thread send` command that answers it. If the service reports `Failed`, the command fails, with
-  the agent's last reply as the reason. Commands, questions and that reply show the characters that
-  aren't printable as escapes, as `send`'s question does; a question and the reply keep their line
-  breaks and tabs.
+- On `PendingApproval`, the CLI reads the whole thread, as `send` and `approval list` do, since a
+  command waiting for a decision can be anywhere in it. It says what the thread waits for:
+  commands waiting for approval, with `approval list`, `approve` and `reject`; commands waiting for
+  authorization, with `approve --use-my-permissions`; and tool calls waiting for approval, with the
+  portal. When none of these is there, it points to the portal for that approval. On `Waiting`, it
+  prints the question with its options and the `thread send` command that answers it. If the
+  service reports `Failed`, the command fails, with the agent's last reply as the reason. Commands,
+  questions and that reply show the characters that aren't printable as escapes, as `send`'s
+  question does; a question and the reply keep their line breaks and tabs.
 - Output as for `create`.
 
 ### az sre thread cancel
