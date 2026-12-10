@@ -232,9 +232,9 @@ def incident_count_table_format(result):
 
 def approval_list_table_format(result):
     """Curated columns for 'sre approval list' -o table: the two IDs 'sre approval approve' and 'reject' take, whether
-    it's an agent command or a tool call, its status, the command or tool call, shortened, and the agent's description
-    of it, which is often as general as "Updating Azure resource". -o json and the question 'approve' asks show the
-    whole command."""
+    it's an agent command or a tool call, its status, its command field, shortened, and the agent's description of
+    it, which is often as general as "Updating Azure resource". -o json and the question 'approve' asks show the whole
+    command field."""
     return [
         _row(("ThreadId", item.get("threadId")),
              ("ApprovalId", item.get("id")),
@@ -290,7 +290,7 @@ def response_plan_preview_table_format(result):
 
 
 def live_report_list_table_format(result):
-    """Curated columns for 'sre live-report list' -o table: the report ID the other 'sre live-report' commands take,
+    """Curated columns for 'sre live-report list' -o table: the report ID the other 'sre live-report' CLI commands take,
     its name, its current version, when it last changed, and the thread where the agent wrote it."""
     return [
         _row(("ReportId", item.get("id")),
