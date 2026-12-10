@@ -407,9 +407,83 @@ class ThreadCommandTests(AgentApiTestCase):
     def test_agent_url_skips_the_arm_lookup(self):
         # -g is ignored with --agent-url, so a configured default group doesn't get in the way.
         self._route("GET", f"{THREADS}/{THREAD}", (200, {"id": THREAD}))
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "Idle"}))
         self.assertEqual(self._invoke("show", "-t", THREAD, target=("--agent-url", f"{ENDPOINT}/ignored", "-g", "rg")),
-                         {"id": THREAD})
+                         {"id": THREAD, "state": "Idle"})
         self.assertEqual(self._arm_lookups(), 0)
+
+    def test_show_adds_the_threads_run_state(self):
+        # The thread has no run state; the list of its messages has it, and top=0 reads it without the messages.
+        self._route("GET", f"{THREADS}/{THREAD}", (200, {"id": THREAD, "status": {"actionsStatus": None}}))
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "PendingApproval"}))
+        self.assertEqual(self._invoke("show", "-t", THREAD),
+                         {"id": THREAD, "status": {"actionsStatus": None}, "state": "PendingApproval"})
+        self.assertEqual(self._calls()[1], ("GET", MESSAGES, {"top": ["0"], "skip": ["0"]}))
+        # A state the service gives the thread itself is kept.
+        self._route("GET", f"{THREADS}/{THREAD}", (200, {"id": THREAD, "state": "Archived"}))
+        self.assertEqual(self._invoke("show", "-t", THREAD), {"id": THREAD, "state": "Archived"})
+
+    def test_hook_enable_and_disable_print_the_hook_and_name_an_unknown_one(self):
+        hooks = f"{THREADS}/{THREAD}/hooks"
+        listed = [{"name": "system__readonly_guard", "activationMode": "required", "isActive": True},
+                  {"name": "compliance-check", "activationMode": "ondemand", "isActive": True}]
+        self._route("GET", hooks, (200, {"hooks": listed}))
+        self.assertEqual(self._invoke("hook", "list", "-t", THREAD), listed)
+        # The service ignores the case of the hook's name, and answers with a message, not the hook.
+        self._route("POST", f"{hooks}/Compliance-Check/activate",
+                    (200, {"message": "Hook 'Compliance-Check' activated for thread"}))
+        self.assertEqual(self._invoke("hook", "enable", "-t", THREAD, "-n", "Compliance-Check"), listed[1])
+        # An unknown hook and a missing thread both get 404, with different bodies.
+        self._route("POST", f"{hooks}/nope/deactivate", (404, {"error": "Hook 'nope' not found."}))
+        code, _, errors = self._run("hook", "disable", "-t", THREAD, "-n", "nope")
+        self.assertEqual(code, 3)
+        self.assertIn(f"Hook 'nope' wasn't found on the agent. 'az sre thread hook list --thread-id {THREAD}'", errors)
+        self._route("POST", f"{hooks}/nope/deactivate", (404, NOT_FOUND, "application/problem+json"))
+        code, _, errors = self._run("hook", "disable", "-t", THREAD, "-n", "nope")
+        self.assertEqual(code, 3)
+        self.assertIn(f"Thread '{THREAD}' wasn't found on the agent.", errors)
+
+    def test_download_file_saves_the_file_the_agents_reply_links(self):
+        # The reply links /api/files/<path>, which gets 400 as written; the path works after the thread's ID, with its
+        # slashes. The pipeline would fail to decode a type such as image/png, and a web page is a file here.
+        content = b"\x89PNG\r\n\x1a\n<!doctype html>"
+        path = f"/api/files/{THREAD}/tmp/ThreadFiles/{THREAD}/my%20chart.png"
+        self._route("GET", path, (200, content, "image/png"))
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        folder = directory.name
+        target = os.path.join(folder, "chart.png")
+        link = f"/api/files/tmp/ThreadFiles/{THREAD}/my%20chart.png"
+        self.assertEqual(self._invoke("download-file", "-t", THREAD, "--name", link, "--file", target),
+                         {"file": target, "size": len(content), "contentType": "image/png"})
+        with open(target, "rb") as file:
+            self.assertEqual(file.read(), content)
+        self.assertEqual(self.requests[-1].headers["Accept"], "*/*")
+        # The same file by a URL whose path starts with the thread's ID, or by its path in the thread, which isn't
+        # a link, so it isn't unquoted.
+        for name in (f"{ENDPOINT}/api/files/{THREAD}/tmp/ThreadFiles/{THREAD}/my%20chart.png?exactPath=true",
+                     f"tmp/ThreadFiles/{THREAD}/my chart.png"):
+            self._invoke("download-file", "-t", THREAD, "--name", name, "--file", target, "--overwrite")
+        self.assertEqual([call[1] for call in self._calls()], [path] * 3)
+        # Nothing is sent for a file that's there, a memory, another thread's file or a path out of the thread.
+        self.requests.clear()
+        other = os.path.join(folder, "other.png")
+        for name, file, expected in (
+                ("chart.png", target, "already exists. Use --overwrite to replace it."),
+                ("/api/files/memories/synthesizedKnowledge/x.md", other, "is one of the agent's memories"),
+                (f"/api/files/{EMPTY_ID}/x.png", other, f"is a file in thread '{EMPTY_ID}', not in thread"),
+                ("tmp/../../x.png", other, "isn't a file's name, its path in the thread or the link to it")):
+            with self.subTest(name=name):
+                code, _, errors = self._run("download-file", "-t", THREAD, "--name", name, "--file", file)
+                self.assertNotEqual(code, 0)
+                self.assertIn(expected, errors)
+        self.assertEqual(self.requests, [])
+        # A missing file and a missing thread get the same 404.
+        self._route("GET", f"/api/files/{THREAD}/nope.png", (404, NOT_FOUND, "application/problem+json"))
+        code, _, errors = self._run("download-file", "-t", THREAD, "--name", "nope.png", "--file", other)
+        self.assertEqual(code, 3)
+        self.assertIn(f"The agent has no file 'nope.png' in thread '{THREAD}', or the thread doesn't exist.", errors)
+        self.assertFalse(os.path.exists(other))
 
     def test_target_options_are_checked_before_sending(self):
         for target, expected in (
@@ -484,13 +558,14 @@ class ThreadCommandTests(AgentApiTestCase):
         self.retry_waits.assert_not_called()
         # A GET is sent again after throttling or a gateway error, waiting longer each time.
         self._route("GET", f"{THREADS}/{THREAD}", (429, None), (503, None), (200, {"id": THREAD}))
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "Idle"}))
         code, output, errors = self._run("show", "-t", THREAD)
         self.assertEqual(code, 0, errors)
-        self.assertEqual(json.loads(output), {"id": THREAD})
+        self.assertEqual(json.loads(output), {"id": THREAD, "state": "Idle"})
         self.assertIn("The agent's API answered 503; trying again in 10 seconds.", errors)
         self.assertEqual([call.args for call in self.retry_waits.call_args_list], [(5,), (10,)])
         self.assertEqual([call[:2] for call in self._calls()], [
-            ("GET", THREADS), ("POST", THREADS), *[("GET", f"{THREADS}/{THREAD}")] * 3])
+            ("GET", THREADS), ("POST", THREADS), *[("GET", f"{THREADS}/{THREAD}")] * 3, ("GET", MESSAGES)])
 
     def test_a_post_is_retried_when_the_service_asks(self):
         self._route("POST", THREADS, (503, {"error": "Busy"}, None, {"Retry-After": "1"}),
@@ -765,16 +840,17 @@ class ThreadCommandTests(AgentApiTestCase):
 
     def test_send_asks_before_cancelling_a_pending_approval(self):
         pending = _message("SREAgent", "", azCliExecution={"status": "Pending", "command": "az group update -n rg"})
+        tool_call = _message("SREAgent", "", approval={"status": "Pending", "command": "az tag update --tags a=1"})
         self._route("GET", MESSAGES, (200, {"value": [], "state": "PendingApproval"}),
-                    (200, {"value": [_message("User", "Tag it"), pending], "state": "PendingApproval"}))
+                    (200, {"value": [_message("User", "Tag it"), pending, tool_call], "state": "PendingApproval"}))
         self._route("POST", MESSAGES, (201, {"id": "00000000-0000-0000-0000-000000000000", "text": "Stop"}))
         send = ("send", "-t", THREAD, "--message", "Stop", "--no-wait")
         with patch("knack.prompting.prompt_y_n", return_value=False) as prompt:
             code, _, errors = self._run(*send)
         self.assertNotEqual(code, 0)
         self.assertIn("Operation cancelled", errors)
-        self.assertIn(f"approval on thread '{THREAD}' before it runs: az group update -n rg. Sending a message cancels "
-                      "the pending approvals and the agent commands waiting on them", prompt.call_args.args[0])
+        self.assertIn(f"approval on thread '{THREAD}' before it runs: az group update -n rg; az tag update --tags a=1. "
+                      "Sending a message cancels", prompt.call_args.args[0])
         self.assertNotIn("POST", [call[0] for call in self._calls()])
 
         # Without a terminal, the error names what the message would cancel, and that --yes cancels it.
@@ -784,10 +860,10 @@ class ThreadCommandTests(AgentApiTestCase):
                     code, _, errors = self._run(*send)
                 self.assertNotEqual(code, 0)
                 self.assertIn(f"Unable to prompt for confirmation as no tty available. The agent is waiting for "
-                              f"an approval on thread '{THREAD}' before it runs: az group update -n rg. Sending "
-                              "a message cancels the pending approvals and the agent commands waiting on them, and "
-                              "the agent works on your message instead. To send it anyway, which cancels them, use "
-                              "--yes.", errors)
+                              f"an approval on thread '{THREAD}' before it runs: az group update -n rg; az tag update "
+                              "--tags a=1. Sending a message cancels the pending approvals and the agent commands "
+                              "waiting on them, and the agent works on your message instead. To send it anyway, which "
+                              "cancels them, use --yes.", errors)
                 self.assertNotIn("POST", [call[0] for call in self._calls()])
 
         with patch("knack.prompting.prompt_y_n", return_value=True):
@@ -801,24 +877,26 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertEqual([call[:2] for call in self._calls()], [("POST", MESSAGES)])
 
     def test_send_and_wait_name_every_command_waiting_in_the_thread(self):
-        # Like 'approval list', they name an agent command waiting before the last user message too, and what each
-        # waits for: authorization, or an approval of a tool call.
+        # Like 'approval list', they name an agent command or tool call waiting before the last user message too, and
+        # what each waits for: an approval, as a tool call does, or authorization.
         authorizing = _message("SREAgent", "", azCliExecution={"status": "PendingAuthorization",
                                                                 "command": "az group update -n rg"})
         self._route("GET", MESSAGES, _pages([
-            _message("User", "Tag it"), authorizing, _message("User", "Any news?"),
-            _tool_approval("RestartContainerApp")], state="PendingApproval"))
+            _message("User", "Tag it"), authorizing, _tool_approval("RestartContainerApp"),
+            _message("User", "Any news?"), _message("SREAgent", "Both still wait for a decision.")],
+            state="PendingApproval"))
+        tool = (f"The agent is waiting for an approval on thread '{THREAD}' before it runs: "
+                "RestartContainerApp(revisionName=ca-api--0000001).")
         authorization = f"The agent is waiting on thread '{THREAD}' for authorization to run: az group update -n rg."
-        tool = (f"The agent is waiting for an approval on thread '{THREAD}' that isn't an agent command, before it "
-                "uses: RestartContainerApp.")
         with patch("knack.prompting.prompt_y_n", return_value=False) as prompt:
             self._run("send", "-t", THREAD, "--message", "Stop", "--no-wait")
-        self.assertIn(f"{authorization} {tool} Sending a message cancels", prompt.call_args.args[0])
+        self.assertIn(f"{tool} {authorization} Sending a message cancels", prompt.call_args.args[0])
 
         code, _, errors = self._run("wait", "-t", THREAD)
         self.assertEqual(code, 0, errors)
-        self.assertIn(authorization, errors)
         self.assertIn(tool, errors)
+        self.assertIn(authorization, errors)
+        self.assertNotIn("SRE Agent portal", errors)
 
     def test_send_returns_the_reply_to_the_message(self):
         self._route("POST", MESSAGES, (201, {"id": "00000000-0000-0000-0000-000000000000", "text": "And?"}))
@@ -966,37 +1044,29 @@ class ThreadCommandTests(AgentApiTestCase):
                                         stored[100:350])
 
     def test_wait_points_to_pending_approvals(self):
+        # Agent commands and tool approvals both wait for a decision; a decided tool approval doesn't.
         pending = _message("SREAgent", "", azCliExecution={"status": "Pending", "command": "az group update -n rg"})
         authorizing = _message("SREAgent", "", kubectlExecution={
             "status": "PendingAuthorization", "command": "kubectl rollout restart deployment/web"})
-        self._route("GET", MESSAGES, (200, {"value": [_message("User", "Tag it"), pending, authorizing],
-                                            "state": "PendingApproval"}))
+        tool_call = _message("SREAgent", "", approval={"status": "Pending", "command": None, "display": {
+            "toolName": "RestartContainerApp", "parameters": [{"name": "name", "value": "web"}]}})
+        decided = _message("SREAgent", "", approval={"status": "Approved", "command": "az tag update --tags a=1"})
+        self._route("GET", MESSAGES, (200, {"value": [_message("User", "Tag it"), decided, pending, authorizing,
+                                                      tool_call], "state": "PendingApproval"}))
         code, output, errors = self._run("wait", "-t", THREAD)
         self.assertEqual(code, 0, errors)
         self.assertEqual(json.loads(output)["state"], "PendingApproval")
-        self.assertIn("before it runs: az group update -n rg. 'az sre approval list' lists the agent commands waiting "
-                      "for approval", errors)
+        self.assertIn(f"The agent is waiting for an approval on thread '{THREAD}' before it runs: "
+                      "RestartContainerApp(name=web); az group update -n rg. 'az sre approval list' lists the agent "
+                      "commands and tool calls waiting for approval", errors)
         # An agent command that the agent's own identity couldn't run waits for authorization, not for an approval
         # before it runs.
         self.assertIn(f"The agent is waiting on thread '{THREAD}' for authorization to run: kubectl rollout restart "
                       "deployment/web. The agent's own identity couldn't run it, so 'az sre approval approve "
                       "--use-my-permissions' runs it once with your own Azure permissions;", errors)
-        self.assertNotIn("before it runs: az group update -n rg; kubectl", errors)
-
-    def test_wait_points_to_the_portal_for_other_approvals(self):
-        # A tool call waits for an approval that the 'approval' CLI commands can't decide.
-        for messages, said in (
-                ([_message("User", "Restart it"), _tool_approval("RestartContainerApp")],
-                 f"The agent is waiting for an approval on thread '{THREAD}' that isn't an agent command, before it "
-                 "uses: RestartContainerApp. Approve or reject it in the SRE Agent portal."),
-                ([_message("User", "Tag it"), _tool_approval("RunAzCliWriteCommands", command="az tag update")],
-                 "before it uses: RunAzCliWriteCommands (az tag update). Approve or reject it in the SRE Agent portal.")):
-            with self.subTest(said=said):
-                self._route("GET", MESSAGES, (200, {"value": messages, "state": "PendingApproval"}))
-                code, _, errors = self._run("wait", "-t", THREAD)
-                self.assertEqual(code, 0, errors)
-                self.assertIn(said, errors)
-                self.assertNotIn("az sre approval", errors)
+        self.assertNotIn("az group update -n rg; kubectl", errors)
+        self.assertNotIn("az tag update", errors)
+        self.assertNotIn("SRE Agent portal", errors)
 
     def test_wait_keeps_checking_a_pending_approval_with_nothing_waiting(self):
         # After an approved agent command has run, the thread can still read PendingApproval with nothing waiting for

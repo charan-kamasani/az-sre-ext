@@ -110,7 +110,8 @@ from .aaz.latest.sre.identity import Wait as _GeneratedIdentityWait
 from . import agent_api
 from .agent_api import DataPlaneRouteUnavailableError
 from .data_plane_text import (
-    AUTOMATION_GROUP_HELP, CONNECTOR_GROUP_HELP, KNOWLEDGE_GROUP_HELP, SCHEDULED_TASK_GROUP_HELP)
+    AUTOMATION_GROUP_HELP, CONNECTOR_GROUP_HELP, KNOWLEDGE_GROUP_HELP, RESPONSE_PLAN_GROUP_HELP,
+    SCHEDULED_TASK_GROUP_HELP)
 from .roles import MEMORY_READ_ROLES, ROLES as _AGENT_ROLES, role_names
 
 logger = get_logger(__name__)
@@ -7597,10 +7598,7 @@ def _incident_filter_toggle_schema(cls, schema):
 # the filter through incidentFilterId. The portal grid lists the filter.
 @register_command_group("sre response-plan")
 class _ResponsePlanGroup(AAZCommandGroup):
-    """Route incidents to a subagent (portal: Triggers & response plans).
-
-    Match criteria use ARM; linked instructions use the agent API.
-    """
+    __doc__ = RESPONSE_PLAN_GROUP_HELP
 
 
 RESPONSE_PLAN_PLATFORMS = ("AzMonitor", "PagerDuty", "ServiceNow", "Icm")
@@ -7714,8 +7712,9 @@ def _response_plan_save_handlers(cli_ctx, agent_name, resource_group, handlers, 
     return result
 
 
-def _add_response_plan_criteria_args(schema):
-    """Match criteria and handler options shared by response-plan create/update."""
+def _add_response_plan_match_args(schema):
+    """The match criteria of response-plan create and update that aren't Azure Monitor's own, which
+    'response-plan preview' takes too."""
     schema.priorities = AAZListArg(
         options=["--priority"],
         help="Space-separated priority or severity levels to match (for example Sev0 Sev1 or P1 P2"
@@ -7746,6 +7745,11 @@ def _add_response_plan_criteria_args(schema):
         + (" (IcM team IDs are numeric)" if _show_internal_features() else "") + ". Portal: Owning team.",
     )
     schema.owning_teams.Element = AAZStrArg()
+
+
+def _add_response_plan_criteria_args(schema):
+    """Match criteria and handler options shared by response-plan create/update."""
+    _add_response_plan_match_args(schema)
     schema.merge_enabled = AAZBoolArg(
         options=["--merge-enabled"],
         help="Merge related incidents into one investigation thread. Service default: true.",

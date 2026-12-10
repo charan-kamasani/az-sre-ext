@@ -197,7 +197,12 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    gives the options left out their defaults, as the command line does.
    A list paged with `--top` and `--skip` also takes the `_PagedList` mixin,
    before `_AgentDataPlaneCommand` like the other mixins. It warns when there
-   are more items than `--top`, since the API returns no next-page link.
+   are more items than `--top`, since the API returns no next-page link. A
+   CLI command with a question in `DATA_PLANE_CONFIRMATIONS` takes the
+   `_AsksFirst` mixin. When there's no one to answer, it cancels the CLI
+   command with a hint to use `--yes`, as `thread delete` does. A CLI
+   command that saves a file takes the `_SavesFile` mixin, which adds
+   `--file` and `--overwrite`, as `thread download-file` does.
 5. **Test.** Add offline tests in a `test_generated_<group>.py` next to
    [`test_generated_thread.py`](src/sre/azext_sre/tests/latest/test_generated_thread.py),
    in a subclass of its `AgentApiTestCase`, which runs the real CLI against a

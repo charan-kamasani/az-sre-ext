@@ -164,35 +164,54 @@ DATA_PLANE_COMMANDS = {
     ("/api/v1/agentmemory/documents", "get"): ("sre", "knowledge", "search"),
     ("/api/v1/agentmemory/status", "get"): ("sre", "knowledge", "show-status"),
     ("/api/v1/agentmemory/indexer-status", "get"): ("sre", "knowledge", "show-indexer-status"),
-    ("/api/v1/agentmemory/files", "get"): ("sre", "knowledge", "list-memory-files"),
+    ("/api/v1/agentmemory/files", "get"): ("sre", "knowledge", "file", "list"),
     ("/api/v1/scheduledtasks", "get"): ("sre", "automation", "scheduled-task", "list-ids"),
     ("/api/v1/scheduledtasks/{}/execute", "post"): ("sre", "automation", "scheduled-task", "run"),
     ("/api/v1/scheduledtasks/{}/executions", "get"): ("sre", "automation", "scheduled-task", "list-runs"),
     ("/api/v2/extendedagent/connectors/{}", "get"): ("sre", "connector", "show-definition"),
     ("/api/v2/extendedagent/connectors/{}/testconnection", "post"): ("sre", "connector", "test"),
     ("/api/v2/extendedagent/connectors/{}/status", "get"): ("sre", "connector", "show-status"),
+    ("/api/v1/threads/{}/hooks", "get"): ("sre", "thread", "hook", "list"),
+    ("/api/v1/threads/{}/hooks/{}/activate", "post"): ("sre", "thread", "hook", "enable"),
+    ("/api/v1/threads/{}/hooks/{}/deactivate", "post"): ("sre", "thread", "hook", "disable"),
+    ("/api/v1/threads/{}/agentmode", "post"): ("sre", "thread", "update"),
+    ("/api/files/{}/{}", "get"): ("sre", "thread", "download-file"),
+    ("/api/v1/approvals/{}/{}/decision", "post"): ("sre", "approval", "decide"),
+    ("/api/v1/agentmemory/rebuildindex", "post"): ("sre", "knowledge", "reindex"),
+    ("/api/v1/agentmemory/document/{}", "delete"): ("sre", "knowledge", "file", "delete"),
+    ("/api/v2/incidentmanagement/incidents/query", "post"): ("sre", "response-plan", "preview"),
+    ("/api/v2/incidentmanagement/incidentfilters/{}", "get"): ("sre", "response-plan", "show-filter"),
+    ("/api/v1/agents/{}/reports", "get"): ("sre", "live-report", "list"),
+    ("/api/v1/agents/{}/reports/{}", "get"): ("sre", "live-report", "show"),
+    ("/api/v1/agents/{}/reports/{}/versions", "get"): ("sre", "live-report", "list-versions"),
+    ("/api/v1/agents/{}/reports/{}/versions/{}", "get"): ("sre", "live-report", "download"),
 }
 # CLI commands generated without @register_command: data_plane.py calls them to
 # check 'thread create --subagent' and 'send --subagent', for
-# 'incident show', for 'approval approve' and 'reject', for
-# 'knowledge show-status', to find a scheduled task's ID by its name, and to
-# read the connector 'connector test' sends. custom.py's 'knowledge list'
-# calls list-memory-files, through data_plane.py, for the index state of its
+# 'incident show', for 'approval show', 'approve' and 'reject', for
+# 'knowledge show-status', to find a scheduled task's ID by its name, to read
+# the connector 'connector test' sends, and to read the plan
+# 'response-plan preview --name' previews. custom.py's 'knowledge list' calls
+# 'knowledge file list', through data_plane.py, for the index state of its
 # knowledge sources.
 DATA_PLANE_UNREGISTERED_COMMANDS = (
     ("sre", "thread", "show-subagent"),
     ("sre", "incident", "show-by-alert-id"),
     ("sre", "approval", "show-command"),
     ("sre", "approval", "show-obo-scope"),
+    ("sre", "approval", "decide"),
     ("sre", "knowledge", "show-indexer-status"),
-    ("sre", "knowledge", "list-memory-files"),
     ("sre", "automation", "scheduled-task", "list-ids"),
     ("sre", "connector", "show-definition"),
+    ("sre", "response-plan", "show-filter"),
 )
 DATA_PLANE_PREVIEW_GROUPS = (
     ("sre", "thread"),
+    ("sre", "thread", "hook"),
     ("sre", "incident"),
     ("sre", "approval"),
+    ("sre", "knowledge", "file"),
+    ("sre", "live-report"),
 )
 # The question a CLI command asks before it runs, which --yes skips. aaz-dev
 # gives every delete CLI command a generic one.
@@ -200,6 +219,10 @@ DATA_PLANE_CONFIRMATIONS = {
     ("sre", "thread", "delete"): (
         "Deleting a thread also deletes the scheduled tasks that run in it. Are you sure you want to perform this "
         "operation?"
+    ),
+    ("sre", "knowledge", "file", "delete"): (
+        "The agent will no longer find the file's content. Are you sure you want to delete the file from the agent's "
+        "memory?"
     ),
 }
 # Object arguments flattened into individual options:
@@ -214,6 +237,7 @@ DATA_PLANE_FLATTEN_ARGS = {
 }
 _WRITE_ROLES = _ROLES.role_names(_ROLES.WRITE_ROLES)
 _ADMIN_ROLES = _ROLES.role_names(_ROLES.ADMIN_ROLES)
+_MEMORY_READ_ROLES = _ROLES.role_names(_ROLES.MEMORY_READ_ROLES)
 _READ_ROLE_HELP = _ROLES.READ_ROLE_HELP
 _WRITE_ROLE_HELP = _ROLES.WRITE_ROLE_HELP
 _ADMIN_ROLE_HELP = _ROLES.ADMIN_ROLE_HELP
@@ -227,6 +251,14 @@ _CONNECTOR_WRITE_ROLE_HELP = _ROLES.CONNECTOR_WRITE_ROLE_HELP
 # where the command needs other words.
 _THREAD_ID_ARG = {"options": ["t", "thread-id"]}
 _CONNECTOR_NAME_ARG = {"options": ["n", "name"]}
+_HOOK_NAME_ARG = {
+    "options": ["n", "name"],
+    "help": {"short": "The hook's name, as 'az sre thread hook list' lists it. Case is ignored."},
+}
+_REPORT_ID_ARG = {
+    "options": ["report-id"],
+    "help": {"short": "The report's ID, which starts with livereport-, as 'az sre live-report list' lists it."},
+}
 DATA_PLANE_ARGS = {
     (("sre", "thread", "show"), "$Path.threadId"): _THREAD_ID_ARG,
     (("sre", "thread", "list-messages"), "$Path.threadId"): _THREAD_ID_ARG,
@@ -298,7 +330,7 @@ DATA_PLANE_ARGS = {
     (("sre", "approval", "approve"), "$Path.threadId"): _THREAD_ID_ARG,
     (("sre", "approval", "approve"), "$Path.executionId"): {
         "options": ["approval-id"],
-        "help": {"short": "The agent command's ID: its id in 'az sre approval list'."},
+        "help": {"short": "The ID of the agent command or tool approval: its id in 'az sre approval list'."},
     },
     # Azure CLI's global --query takes the name the service gives this parameter.
     (("sre", "knowledge", "search"), "$Query.query"): {
@@ -307,6 +339,45 @@ DATA_PLANE_ARGS = {
     },
     (("sre", "connector", "test"), "$Path.connectorName"): _CONNECTOR_NAME_ARG,
     (("sre", "connector", "show-status"), "$Path.connectorName"): _CONNECTOR_NAME_ARG,
+    (("sre", "thread", "hook", "list"), "$Path.threadId"): _THREAD_ID_ARG,
+    (("sre", "thread", "hook", "enable"), "$Path.threadId"): _THREAD_ID_ARG,
+    (("sre", "thread", "hook", "enable"), "$Path.hookName"): _HOOK_NAME_ARG,
+    (("sre", "thread", "hook", "disable"), "$Path.threadId"): _THREAD_ID_ARG,
+    (("sre", "thread", "hook", "disable"), "$Path.hookName"): _HOOK_NAME_ARG,
+    (("sre", "thread", "update"), "$Path.threadId"): _THREAD_ID_ARG,
+    (("sre", "thread", "update"), "$body.agentMode"): {
+        "options": ["mode"],
+        "group": "",
+        "help": {
+            "short": "Review: ask before actions such as Azure CLI writes. Autonomous: act without asking. ReadOnly: "
+                     "only read.",
+        },
+    },
+    (("sre", "thread", "download-file"), "$Path.threadId"): _THREAD_ID_ARG,
+    (("sre", "thread", "download-file"), "$Path.filePath"): {
+        "options": ["n", "name"],
+        "help": {
+            "short": "The file's name, its path in the thread, or the link to it in the agent's reply, which starts "
+                     "with /api/files/.",
+        },
+    },
+    (("sre", "approval", "decide"), "$Path.threadId"): _THREAD_ID_ARG,
+    (("sre", "knowledge", "file", "list"), "$Query.prefix"): {
+        "help": {"short": "Only the files whose names start with this, such as knowledge_."},
+    },
+    (("sre", "knowledge", "file", "delete"), "$Path.fileName"): {
+        "options": ["n", "name"],
+        "help": {"short": "The file's name, as 'az sre knowledge file list' lists it."},
+    },
+    (("sre", "response-plan", "show-filter"), "$Path.filterName"): {"options": ["n", "name"]},
+    (("sre", "live-report", "show"), "$Path.reportId"): _REPORT_ID_ARG,
+    (("sre", "live-report", "list-versions"), "$Path.reportId"): _REPORT_ID_ARG,
+    (("sre", "live-report", "download"), "$Path.reportId"): _REPORT_ID_ARG,
+    (("sre", "live-report", "download"), "$Path.versionNumber"): {
+        "options": ["version"],
+        "help": {"short": "The version to download, as 'az sre live-report list-versions' lists it. Default: the "
+                          "current one."},
+    },
 }
 # Minutes shown in approve's and send's help; data_plane.py uses the same value in seconds.
 _APPROVAL_WAIT_MINUTES = _TEXT.APPROVAL_TIMEOUT_SECONDS // 60
@@ -334,12 +405,40 @@ DATA_PLANE_GROUP_HELP = {
         ],
     },
     ("sre", "approval"): {
-        "short": "Approve or reject the agent commands an SRE Agent waits to run.",
+        "short": "Approve or reject what an SRE Agent waits to do.",
         "lines": [
             "In review mode, the agent can ask before it runs an agent command, such as an Azure CLI, kubectl or "
-            "psql call that changes resources. These CLI commands call the agent's own API, so the agent must be "
-            "running and you need an SRE Agent role on it. Listing takes any SRE Agent role; approving or rejecting "
-            f"takes {_ADMIN_ROLES}. " + _AGENT_URL_HELP,
+            "psql call that changes resources, or before it uses a tool, such as Azure CLI writes under a permission "
+            "rule that says ask. These CLI commands call the agent's own API, so the agent must be running and you "
+            "need an SRE Agent role on it. Listing and showing take any SRE Agent role; approving or rejecting takes "
+            f"{_ADMIN_ROLES}. " + _AGENT_URL_HELP,
+        ],
+    },
+    ("sre", "thread", "hook"): {
+        "short": "Turn an SRE Agent's hooks on or off for one thread.",
+        "lines": [
+            "Hooks are created for the whole agent with 'az sre hook create'. An on-demand hook runs only in the "
+            "threads where it's turned on, and an always-on hook in every thread where it isn't turned off. These "
+            "commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it. "
+            f"Listing takes any SRE Agent role; turning a hook on or off takes {_WRITE_ROLES}. " + _AGENT_URL_HELP,
+        ],
+    },
+    ("sre", "knowledge", "file"): {
+        "short": "List and delete the files in an SRE Agent's memory.",
+        "lines": [
+            "The agent's memory holds the files of knowledge sources and files uploaded directly to the agent's API. "
+            "These commands call the agent's own API, so the agent must be running and you need an SRE Agent role on "
+            f"it: listing takes {_MEMORY_READ_ROLES}, and deleting takes {_ADMIN_ROLES}. " + _AGENT_URL_HELP,
+        ],
+    },
+    ("sre", "live-report"): {
+        "short": "View the live reports an SRE Agent wrote.",
+        "lines": [
+            "A live report is a web page the agent writes and saves when you ask it to in a thread, such as with 'az "
+            "sre thread create'; it can query the agent's connectors each time it's opened. These commands list the "
+            "reports and their versions, give each report's link in the SRE Agent portal, and download a version's "
+            "HTML. They call the agent's own API, so the agent must be running and you need any SRE Agent role on "
+            "it. " + _AGENT_URL_HELP,
         ],
     },
     # Groups whose class custom.py defines, which replaces the generated group when the extension loads. The class
@@ -348,6 +447,7 @@ DATA_PLANE_GROUP_HELP = {
     ("sre", "knowledge"): _group_help(_TEXT.KNOWLEDGE_GROUP_HELP),
     ("sre", "automation"): _group_help(_TEXT.AUTOMATION_GROUP_HELP),
     ("sre", "automation", "scheduled-task"): _group_help(_TEXT.SCHEDULED_TASK_GROUP_HELP),
+    ("sre", "response-plan"): _group_help(_TEXT.RESPONSE_PLAN_GROUP_HELP),
 }
 DATA_PLANE_COMMAND_HELP = {
     ("sre", "thread", "list"): {
@@ -368,7 +468,12 @@ DATA_PLANE_COMMAND_HELP = {
     },
     ("sre", "thread", "show"): {
         "short": "Show a thread.",
-        "lines": [_READ_ROLE_HELP],
+        "lines": [
+            "Adds the thread's run state as state, which the thread itself doesn't have: Processing while the agent "
+            "works on it, PendingApproval while it waits for an approval, Waiting while it waits for your answer to "
+            "its question, and Idle otherwise.",
+            _READ_ROLE_HELP,
+        ],
     },
     ("sre", "thread", "create"): {
         "short": "Start a thread and wait for the agent's reply.",
@@ -445,10 +550,6 @@ DATA_PLANE_COMMAND_HELP = {
     },
     ("sre", "knowledge", "show-indexer-status"): {
         "short": "Show the status of the agent's memory indexer. Called by 'sre knowledge show-status'.",
-    },
-    ("sre", "knowledge", "list-memory-files"): {
-        "short": "List the files in the agent's memory, a page at a time, with whether each is indexed. Called by "
-                 "'sre knowledge list'.",
     },
     ("sre", "automation", "scheduled-task", "run"): {
         "short": "Run a scheduled task now.",
@@ -534,36 +635,176 @@ DATA_PLANE_COMMAND_HELP = {
         ],
     },
     ("sre", "approval", "show-command"): {
-        "short": "Show an agent command's status. Called by 'sre approval approve' and 'reject'.",
+        "short": "Show an agent command's status. Called by 'sre approval show', 'approve' and 'reject'.",
     },
     ("sre", "approval", "approve"): {
-        "short": "Approve an agent command and wait until it has run.",
+        "short": "Approve what the agent waits to do: an agent command, which it then waits to run, or a tool call.",
         "lines": [
             "In review mode, the agent can wait for approval before it runs an agent command, such as one that "
-            "changes resources. An agent command waiting with status Pending runs with the agent's own identity once "
-            "approved. An agent command that failed with that identity, such as for lack of a permission, waits with "
-            "status PendingAuthorization, whether it was approved first or, like a read-only agent command, ran "
-            "without needing approval; approving it runs it once with your own Azure permissions, which the agent "
-            "doesn't keep.",
-            "It shows the agent command and asks before approving it, and --yes skips the question. For an agent "
-            "command waiting with status PendingAuthorization, --use-my-permissions skips the question instead, with "
-            "or without --yes, and --yes alone fails. An agent command waiting with status Pending runs with the "
-            "agent's identity, so --use-my-permissions doesn't apply to it, and a warning says so.",
-            "Then it waits for the agent command to run. When the agent command completes, it prints the agent "
-            "command's status and output and exits with code 0, and the agent goes on with the thread. If the agent "
-            "command fails, is cancelled, waits with status PendingAuthorization again, hasn't started after "
-            f"{_TEXT.NOT_STARTED_SECONDS} seconds or is still running {_APPROVAL_WAIT_MINUTES} minutes after the "
-            "decision was sent, it exits with an error that names the agent command's status; for "
+            "changes resources, or before it uses a tool, such as Azure CLI writes under a permission rule that says "
+            "ask. --approval-id takes either kind's id from 'az sre approval list'. An agent command waiting with "
+            "status Pending runs with the agent's own identity once approved. An agent command that failed with that "
+            "identity, such as for lack of a permission, waits with status PendingAuthorization, whether it was "
+            "approved first or, like a read-only agent command, ran without needing approval; approving it runs it "
+            "once with your own Azure permissions, which the agent doesn't keep.",
+            "It shows what the agent wants to do and asks before approving it, and --yes skips the question. For an "
+            "agent command or tool call waiting with status PendingAuthorization, --use-my-permissions skips the "
+            "question instead, with or without --yes, and --yes alone fails. An agent command waiting with status "
+            "Pending runs with the agent's identity, so --use-my-permissions doesn't apply to it, and a warning says "
+            "so.",
+            "For an agent command, it then waits for the agent command to run. When the agent command completes, it "
+            "prints the agent command's status and output and exits with code 0, and the agent goes on with the "
+            "thread. If the agent command fails, is cancelled, waits with status PendingAuthorization again, hasn't "
+            f"started after {_TEXT.NOT_STARTED_SECONDS} seconds or is still running {_APPROVAL_WAIT_MINUTES} minutes "
+            "after the decision was sent, it exits with an error that names the agent command's status; for "
             "PendingAuthorization, the error gives the CLI command that approves it with --use-my-permissions. If the "
             "agent can't get your permissions for the agent command, as for a scope its app isn't allowed to ask for, "
             "the error says so: approving it again won't help, so reject it or give the agent's own identity the "
             "permission instead.",
+            "For a tool call, it prints the approval as the agent recorded the decision, and the agent goes on with "
+            "the thread; 'az sre thread wait' waits for its reply. --allow-in-thread also lets the agent make later "
+            "calls like it in the same thread without asking: the calls that match the approval's promotionPattern, "
+            "such as RunAzCliWriteCommands(*az tag *).",
             _ADMIN_ROLE_HELP,
         ],
     },
     ("sre", "approval", "show-obo-scope"): {
         "short": "Show the agent-wide scope, if any, for running an agent command with your permissions. Called by "
                  "'sre approval approve'.",
+    },
+    ("sre", "approval", "decide"): {
+        "short": "Decide a tool approval. Called by 'sre approval approve' and 'reject'.",
+    },
+    ("sre", "thread", "hook", "list"): {
+        "short": "List the hooks that apply to a thread.",
+        "lines": [
+            "Lists the agent's hooks and its required system hooks. isActive says whether a hook runs in the "
+            "thread, and activationMode is required, always or ondemand: a required hook always runs, an always-on "
+            "hook runs unless it's turned off for the thread, and an on-demand hook only where it's turned on.",
+            _READ_ROLE_HELP,
+        ],
+    },
+    ("sre", "thread", "hook", "enable"): {
+        "short": "Turn a hook on for one thread.",
+        "lines": [
+            "Turns on an on-demand hook, or an always-on hook that was turned off for the thread, and prints the "
+            "hook as 'az sre thread hook list' lists it. Turning on a required hook changes nothing. The agent's "
+            "hooks are listed with 'az sre hook list'.",
+            _WRITE_ROLE_HELP,
+        ],
+    },
+    ("sre", "thread", "hook", "disable"): {
+        "short": "Turn a hook off for one thread.",
+        "lines": [
+            "Turns off an always-on hook, or an on-demand hook that was turned on for the thread, and prints the "
+            "hook as 'az sre thread hook list' lists it. A required hook, such as one of the system__ hooks, can't be "
+            "turned off.",
+            _WRITE_ROLE_HELP,
+        ],
+    },
+    ("sre", "thread", "update"): {
+        "short": "Change the mode the agent works in on a thread.",
+        "lines": [
+            "--mode Review makes the agent ask for approval before actions such as Azure CLI writes, Autonomous lets "
+            "it act without asking, and ReadOnly lets it only read. On an agent in review mode, a thread can't be "
+            "set to Autonomous. Prints the thread; its agentMode is null while the thread has the agent's own mode.",
+            "The change applies from the agent's next run on a message: a message the agent has already started on "
+            "keeps the mode it started with. So to have the agent ask before it acts on a thread's first request, "
+            "start the thread with a question, change its mode, then send the request with 'az sre thread send'.",
+            _WRITE_ROLE_HELP,
+        ],
+    },
+    ("sre", "thread", "download-file"): {
+        "short": "Download a file the agent made in a thread.",
+        "lines": [
+            "The agent links the files it makes in a thread, such as charts and drafts, in its replies, with links "
+            "that start with /api/files/. --name takes that link, the path in it, or the file's name, and the command "
+            "saves the file to --file. Links to the agent's memories, which start with /api/files/memories/, can't be "
+            "downloaded.",
+            _READ_ROLE_HELP,
+        ],
+    },
+    ("sre", "knowledge", "reindex"): {
+        "short": "Index the documents in the agent's memory again.",
+        "lines": [
+            "Starts an indexing run and prints the agent's message; it doesn't wait for the run. 'az sre knowledge "
+            "show-status' shows the run as indexer.lastExecution, and 'az sre knowledge file list' shows whether "
+            "each file is indexed.",
+            _WRITE_ROLE_HELP,
+        ],
+    },
+    ("sre", "knowledge", "file", "list"): {
+        "short": "List the files in the agent's memory.",
+        "lines": [
+            "Lists every file, with whether it's indexed (isIndexed) and, if it isn't, why (errorReason): the files "
+            "of knowledge sources, whose names are knowledge_ and the source's name, and files uploaded directly to "
+            "the agent's API. A new file can show an errorReason for about a minute, until it's indexed. The memories "
+            "the agent saves itself aren't listed.",
+            _MEMORY_READ_ROLE_HELP,
+        ],
+    },
+    ("sre", "knowledge", "file", "delete"): {
+        "short": "Delete a file from the agent's memory.",
+        "lines": [
+            "Deletes a file that 'az sre knowledge file list' lists, such as one uploaded directly to the agent's "
+            "API, so the agent no longer finds its content. A knowledge source's file name is knowledge_ and the "
+            "source's name; the source itself is deleted with 'az sre knowledge delete'.",
+            _ADMIN_ROLE_HELP,
+        ],
+    },
+    ("sre", "response-plan", "preview"): {
+        "short": "Show which incidents a response plan would match.",
+        "lines": [
+            "Lists the newest incidents on the agent's incident platform that match a saved plan's criteria (--name) "
+            "or the match options 'az sre response-plan create' takes. --keywords, which can go with either, matches "
+            "the incidents whose title contains every keyword, ignoring case. Without criteria, it lists every "
+            "incident, as a plan without criteria matches every one.",
+            "The agent's incident platform decides which criteria it applies: with Azure Monitor, --priority, "
+            "--title-contains and --title-not-contains limited the incidents in a live check, but --impacted-service, "
+            "--incident-type and --owning-team didn't. Like the portal's preview, it leaves out a plan's Azure "
+            "Monitor criteria, such as its alert rule and target resource, which the agent's incident query doesn't "
+            "apply, and says so. So the list can include incidents the plan wouldn't take.",
+            "--days limits how far back it looks, and --status the incidents' statuses, such as new or acknowledged. "
+            "Without an incident platform, the command fails.",
+            _READ_ROLE_HELP,
+        ],
+    },
+    ("sre", "response-plan", "show-filter"): {
+        "short": "Show a response plan's filter through the agent's API. Called by 'sre response-plan preview'.",
+    },
+    ("sre", "live-report", "list"): {
+        "short": "List the agent's live reports.",
+        "lines": [
+            "Lists each report with its id, which the other 'az sre live-report' commands take, its current version "
+            "(currentVersionNumber) and the thread where the agent wrote it (authoringThreadId), which 'az sre "
+            "thread send' can ask for changes in.",
+            _READ_ROLE_HELP,
+        ],
+    },
+    ("sre", "live-report", "show"): {
+        "short": "Show a live report, with its link in the SRE Agent portal.",
+        "lines": [
+            "Adds the report's link in the SRE Agent portal as link, the one the portal's Copy link to report gives, "
+            "for anyone with access to the agent. The link is left out outside Azure's public cloud. 'az sre "
+            "live-report download' saves the report's HTML.",
+            _READ_ROLE_HELP,
+        ],
+    },
+    ("sre", "live-report", "list-versions"): {
+        "short": "List a live report's versions.",
+        "lines": [
+            "The agent saves a new version each time it changes the report. 'az sre live-report download --version' "
+            "saves one version's HTML.",
+            _READ_ROLE_HELP,
+        ],
+    },
+    ("sre", "live-report", "download"): {
+        "short": "Save a version of a live report as an HTML file.",
+        "lines": [
+            "Saves the report's current version, or the one --version names, to --file. The page is the report as "
+            "the agent wrote it: opened outside the SRE Agent portal, it doesn't query the agent's connectors.",
+            _READ_ROLE_HELP,
+        ],
     },
 }
 DATA_PLANE_EXAMPLES = {
@@ -684,7 +925,143 @@ DATA_PLANE_EXAMPLES = {
         },
     ],
     ("sre", "knowledge", "show-indexer-status"): [],
-    ("sre", "knowledge", "list-memory-files"): [],
+    ("sre", "knowledge", "file", "list"): [
+        {
+            "name": "List the files in the agent's memory and whether each is indexed",
+            "commands": ["sre knowledge file list -g myrg --agent-name myagent"],
+        },
+        {
+            "name": "List the files of knowledge sources only",
+            "commands": ["sre knowledge file list -g myrg --agent-name myagent --prefix knowledge_"],
+        },
+    ],
+    ("sre", "knowledge", "file", "delete"): [
+        {
+            "name": "Delete a file that was uploaded to the agent's memory",
+            "commands": ["sre knowledge file delete -g myrg --agent-name myagent --name runbook.md"],
+        },
+    ],
+    ("sre", "knowledge", "reindex"): [
+        {
+            "name": "Index the agent's memory again, then check the run",
+            "commands": [
+                "sre knowledge reindex -g myrg --agent-name myagent",
+                "sre knowledge show-status -g myrg --agent-name myagent --query indexer.lastExecution",
+            ],
+        },
+    ],
+    ("sre", "thread", "hook", "list"): [
+        {
+            "name": "List the hooks that apply to a thread",
+            "commands": ["sre thread hook list -g myrg --agent-name myagent --thread-id <thread-id>"],
+        },
+        {
+            "name": "List the agent's own hooks in a thread, without the system hooks",
+            "commands": [
+                "sre thread hook list -g myrg --agent-name myagent --thread-id <thread-id> "
+                "--query \"[?!isSystemHook]\"",
+            ],
+        },
+    ],
+    ("sre", "thread", "hook", "enable"): [
+        {
+            "name": "Turn an on-demand hook on for one thread",
+            "commands": [
+                "sre thread hook enable -g myrg --agent-name myagent --thread-id <thread-id> --name compliance-check",
+            ],
+        },
+    ],
+    ("sre", "thread", "hook", "disable"): [
+        {
+            "name": "Turn an always-on hook off for one thread",
+            "commands": [
+                "sre thread hook disable -g myrg --agent-name myagent --thread-id <thread-id> --name post-tool-check",
+            ],
+        },
+    ],
+    ("sre", "thread", "update"): [
+        {
+            "name": "On an agent in autonomous mode, have the agent ask before it acts in one thread",
+            "commands": [
+                "sre thread create -g myrg --agent-name myagent --message \"Which apps restarted today?\" "
+                "--query threadId -o tsv",
+                "sre thread update -g myrg --agent-name myagent --thread-id <thread-id> --mode Review",
+                "sre thread send -g myrg --agent-name myagent --thread-id <thread-id> "
+                "--message \"Restart the checkout app.\"",
+            ],
+        },
+    ],
+    ("sre", "thread", "download-file"): [
+        {
+            "name": "Download a file the agent linked in its reply",
+            "commands": [
+                "sre thread download-file -g myrg --agent-name myagent --thread-id <thread-id> "
+                "--name /api/files/tmp/ThreadFiles/<thread-id>/report.html --file report.html",
+            ],
+        },
+        {
+            "name": "Download a file by its name",
+            "commands": [
+                "sre thread download-file -g myrg --agent-name myagent --thread-id <thread-id> --name chart.png "
+                "--file chart.png",
+            ],
+        },
+    ],
+    ("sre", "response-plan", "preview"): [
+        {
+            "name": "Show which incidents a saved response plan would match",
+            "commands": ["sre response-plan preview -g myrg --agent-name myagent --name sev1-api"],
+        },
+        {
+            "name": "Try criteria before saving a plan with them",
+            "commands": [
+                "sre response-plan preview -g myrg --agent-name myagent --priority Sev1 Sev2 --title-contains api",
+            ],
+        },
+        {
+            "name": "List the new incidents of the last week whose title contains checkout",
+            "commands": [
+                "sre response-plan preview -g myrg --agent-name myagent --keywords checkout --status new --days 7",
+            ],
+        },
+    ],
+    ("sre", "response-plan", "show-filter"): [],
+    ("sre", "live-report", "list"): [
+        {
+            "name": "List the agent's live reports",
+            "commands": ["sre live-report list -g myrg --agent-name myagent"],
+        },
+    ],
+    ("sre", "live-report", "show"): [
+        {
+            "name": "Get a live report's link in the SRE Agent portal",
+            "commands": [
+                "sre live-report show -g myrg --agent-name myagent --report-id <report-id> --query link -o tsv",
+            ],
+        },
+    ],
+    ("sre", "live-report", "list-versions"): [
+        {
+            "name": "List a live report's versions",
+            "commands": ["sre live-report list-versions -g myrg --agent-name myagent --report-id <report-id>"],
+        },
+    ],
+    ("sre", "live-report", "download"): [
+        {
+            "name": "Save a live report's current version",
+            "commands": [
+                "sre live-report download -g myrg --agent-name myagent --report-id <report-id> --file report.html",
+            ],
+        },
+        {
+            "name": "Save its first version",
+            "commands": [
+                "sre live-report download -g myrg --agent-name myagent --report-id <report-id> --version 1 "
+                "--file report-v1.html",
+            ],
+        },
+    ],
+    ("sre", "approval", "decide"): [],
     ("sre", "automation", "scheduled-task", "run"): [
         {
             "name": "Run a scheduled task now",
@@ -781,6 +1158,13 @@ DATA_PLANE_EXAMPLES = {
             "commands": [
                 "sre approval approve -g myrg --agent-name myagent --thread-id <thread-id> "
                 "--approval-id <approval-id> --use-my-permissions",
+            ],
+        },
+        {
+            "name": "Approve a tool call, and let the agent make calls like it in the same thread without asking",
+            "commands": [
+                "sre approval approve -g myrg --agent-name myagent --thread-id <thread-id> "
+                "--approval-id <approval-id> --allow-in-thread",
             ],
         },
     ],

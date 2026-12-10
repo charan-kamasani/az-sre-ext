@@ -16,11 +16,12 @@ from azure.cli.core.aaz import *
     is_preview=True,
 )
 class Approve(AAZCommand):
-    """Approve an agent command and wait until it has run.
+    """Approve what the agent waits to do: an agent command, which it then waits to run, or a tool call.
 
-    In review mode, the agent can wait for approval before it runs an agent command, such as one that changes resources. An agent command waiting with status Pending runs with the agent's own identity once approved. An agent command that failed with that identity, such as for lack of a permission, waits with status PendingAuthorization, whether it was approved first or, like a read-only agent command, ran without needing approval; approving it runs it once with your own Azure permissions, which the agent doesn't keep.
-    It shows the agent command and asks before approving it, and --yes skips the question. For an agent command waiting with status PendingAuthorization, --use-my-permissions skips the question instead, with or without --yes, and --yes alone fails. An agent command waiting with status Pending runs with the agent's identity, so --use-my-permissions doesn't apply to it, and a warning says so.
-    Then it waits for the agent command to run. When the agent command completes, it prints the agent command's status and output and exits with code 0, and the agent goes on with the thread. If the agent command fails, is cancelled, waits with status PendingAuthorization again, hasn't started after 60 seconds or is still running 10 minutes after the decision was sent, it exits with an error that names the agent command's status; for PendingAuthorization, the error gives the CLI command that approves it with --use-my-permissions. If the agent can't get your permissions for the agent command, as for a scope its app isn't allowed to ask for, the error says so: approving it again won't help, so reject it or give the agent's own identity the permission instead.
+    In review mode, the agent can wait for approval before it runs an agent command, such as one that changes resources, or before it uses a tool, such as Azure CLI writes under a permission rule that says ask. --approval-id takes either kind's id from 'az sre approval list'. An agent command waiting with status Pending runs with the agent's own identity once approved. An agent command that failed with that identity, such as for lack of a permission, waits with status PendingAuthorization, whether it was approved first or, like a read-only agent command, ran without needing approval; approving it runs it once with your own Azure permissions, which the agent doesn't keep.
+    It shows what the agent wants to do and asks before approving it, and --yes skips the question. For an agent command or tool call waiting with status PendingAuthorization, --use-my-permissions skips the question instead, with or without --yes, and --yes alone fails. An agent command waiting with status Pending runs with the agent's identity, so --use-my-permissions doesn't apply to it, and a warning says so.
+    For an agent command, it then waits for the agent command to run. When the agent command completes, it prints the agent command's status and output and exits with code 0, and the agent goes on with the thread. If the agent command fails, is cancelled, waits with status PendingAuthorization again, hasn't started after 60 seconds or is still running 10 minutes after the decision was sent, it exits with an error that names the agent command's status; for PendingAuthorization, the error gives the CLI command that approves it with --use-my-permissions. If the agent can't get your permissions for the agent command, as for a scope its app isn't allowed to ask for, the error says so: approving it again won't help, so reject it or give the agent's own identity the permission instead.
+    For a tool call, it prints the approval as the agent recorded the decision, and the agent goes on with the thread; 'az sre thread wait' waits for its reply. --allow-in-thread also lets the agent make later calls like it in the same thread without asking: the calls that match the approval's promotionPattern, such as RunAzCliWriteCommands(*az tag *).
     Needs a running agent and the SRE Agent Administrator role on it.
 
     :example: List the agent commands waiting for approval, then approve one
@@ -29,6 +30,9 @@ class Approve(AAZCommand):
 
     :example: Approve an agent command waiting for authorization without the question; it runs with your permissions
         az sre approval approve -g myrg --agent-name myagent --thread-id <thread-id> --approval-id <approval-id> --use-my-permissions
+
+    :example: Approve a tool call, and let the agent make calls like it in the same thread without asking
+        az sre approval approve -g myrg --agent-name myagent --thread-id <thread-id> --approval-id <approval-id> --allow-in-thread
     """
 
     _aaz_info = {
@@ -75,7 +79,7 @@ class Approve(AAZCommand):
         )
         _args_schema.approval_id = AAZUuidArg(
             options=["--approval-id"],
-            help="The agent command's ID: its id in 'az sre approval list'.",
+            help="The ID of the agent command or tool approval: its id in 'az sre approval list'.",
             required=True,
         )
         _args_schema.execution_type = AAZStrArg(

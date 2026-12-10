@@ -10,7 +10,7 @@ Regenerate with: python3 scripts/generate_cli_reference.py
 > argument metadata. Do not edit it manually. Regenerate it with
 > `python3 scripts/generate_cli_reference.py`.
 
-Public surface: **27 groups** and **107 commands**.
+Public surface: **30 groups** and **121 commands**.
 
 ## Important caveats
 
@@ -46,7 +46,7 @@ In PowerShell, pass JSON with --value @file.json instead of inline.
 | --- | --- |
 | `access` | Control who can manage or use an SRE Agent. |
 | `agent` | Manage the core lifecycle of an SRE Agent resource. |
-| `approval` | Approve or reject the agent commands an SRE Agent waits to run. |
+| `approval` | Approve or reject what an SRE Agent waits to do. |
 | `automation` | Manage agent automations. |
 | `connector` | Connect an SRE Agent to an external data source it can query or act on. |
 | `endpoint` | Resolve the URL used to actually talk to an SRE Agent's data plane. |
@@ -55,6 +55,7 @@ In PowerShell, pass JSON with --value @file.json instead of inline.
 | `incident` | Open and read the incidents an SRE Agent handles. |
 | `instructions` | Manage named, reusable prompt snippets ('commonPrompts'). |
 | `knowledge` | Add files or web pages the agent can read and reason over, and search the agent's memory. |
+| `live-report` | View the live reports an SRE Agent wrote. |
 | `managed-resource` | Let the agent monitor resources outside its resource group. |
 | `network` | Control an SRE Agent's sandbox networking (preview). |
 | `plugin` | Manage community plugins that add skills, tools, and integrations. |
@@ -484,35 +485,37 @@ Wait for an SRE Agent to reach a desired state.
 
 ## `az sre approval`
 
-Approve or reject the agent commands an SRE Agent waits to run.
+Approve or reject what an SRE Agent waits to do.
 
-In review mode, the agent can ask before it runs an agent command, such as an Azure CLI, kubectl or psql call that changes resources. These CLI commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it. Listing takes any SRE Agent role; approving or rejecting takes Administrator. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
+In review mode, the agent can ask before it runs an agent command, such as an Azure CLI, kubectl or psql call that changes resources, or before it uses a tool, such as Azure CLI writes under a permission rule that says ask. These CLI commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it. Listing and showing take any SRE Agent role; approving or rejecting takes Administrator. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
 
 | Verb | Exact syntax |
 | --- | --- |
-| `approve` | `az sre approval approve [--agent-name <value>] [--resource-group <value>] --approval-id <value> --thread-id <value> [--agent-url <value>] [--yes] [--use-my-permissions {false,true}]` |
+| `approve` | `az sre approval approve [--agent-name <value>] [--resource-group <value>] --approval-id <value> --thread-id <value> [--agent-url <value>] [--yes] [--use-my-permissions {false,true}] [--allow-in-thread {false,true}]` |
 | `list` | `az sre approval list [--agent-name <value>] [--resource-group <value>] [--agent-url <value>] [--thread-id <value>]` |
 | `reject` | `az sre approval reject [--agent-name <value>] [--resource-group <value>] --approval-id <value> --thread-id <value> [--agent-url <value>]` |
+| `show` | `az sre approval show [--agent-name <value>] [--resource-group <value>] --approval-id <value> --thread-id <value> [--agent-url <value>]` |
 
 ### `az sre approval approve`
 
-Approve an agent command and wait until it has run.
+Approve what the agent waits to do: an agent command, which it then waits to run, or a tool call.
 
-In review mode, the agent can wait for approval before it runs an agent command, such as one that changes resources. An agent command waiting with status Pending runs with the agent's own identity once approved. An agent command that failed with that identity, such as for lack of a permission, waits with status PendingAuthorization, whether it was approved first or, like a read-only agent command, ran without needing approval; approving it runs it once with your own Azure permissions, which the agent doesn't keep. It shows the agent command and asks before approving it, and --yes skips the question. For an agent command waiting with status PendingAuthorization, --use-my-permissions skips the question instead, with or without --yes, and --yes alone fails. An agent command waiting with status Pending runs with the agent's identity, so --use-my-permissions doesn't apply to it, and a warning says so. Then it waits for the agent command to run. When the agent command completes, it prints the agent command's status and output and exits with code 0, and the agent goes on with the thread. If the agent command fails, is cancelled, waits with status PendingAuthorization again, hasn't started after 60 seconds or is still running 10 minutes after the decision was sent, it exits with an error that names the agent command's status; for PendingAuthorization, the error gives the CLI command that approves it with --use-my-permissions. If the agent can't get your permissions for the agent command, as for a scope its app isn't allowed to ask for, the error says so: approving it again won't help, so reject it or give the agent's own identity the permission instead. Needs a running agent and the SRE Agent Administrator role on it.
+In review mode, the agent can wait for approval before it runs an agent command, such as one that changes resources, or before it uses a tool, such as Azure CLI writes under a permission rule that says ask. --approval-id takes either kind's id from 'az sre approval list'. An agent command waiting with status Pending runs with the agent's own identity once approved. An agent command that failed with that identity, such as for lack of a permission, waits with status PendingAuthorization, whether it was approved first or, like a read-only agent command, ran without needing approval; approving it runs it once with your own Azure permissions, which the agent doesn't keep. It shows what the agent wants to do and asks before approving it, and --yes skips the question. For an agent command or tool call waiting with status PendingAuthorization, --use-my-permissions skips the question instead, with or without --yes, and --yes alone fails. An agent command waiting with status Pending runs with the agent's identity, so --use-my-permissions doesn't apply to it, and a warning says so. For an agent command, it then waits for the agent command to run. When the agent command completes, it prints the agent command's status and output and exits with code 0, and the agent goes on with the thread. If the agent command fails, is cancelled, waits with status PendingAuthorization again, hasn't started after 60 seconds or is still running 10 minutes after the decision was sent, it exits with an error that names the agent command's status; for PendingAuthorization, the error gives the CLI command that approves it with --use-my-permissions. If the agent can't get your permissions for the agent command, as for a scope its app isn't allowed to ask for, the error says so: approving it again won't help, so reject it or give the agent's own identity the permission instead. For a tool call, it prints the approval as the agent recorded the decision, and the agent goes on with the thread; 'az sre thread wait' waits for its reply. --allow-in-thread also lets the agent make later calls like it in the same thread without asking: the calls that match the approval's promotionPattern, such as RunAzCliWriteCommands(*az tag *). Needs a running agent and the SRE Agent Administrator role on it.
 
 **Syntax**
 
-`az sre approval approve [--agent-name <value>] [--resource-group <value>] --approval-id <value> --thread-id <value> [--agent-url <value>] [--yes] [--use-my-permissions {false,true}]`
+`az sre approval approve [--agent-name <value>] [--resource-group <value>] --approval-id <value> --thread-id <value> [--agent-url <value>] [--yes] [--use-my-permissions {false,true}] [--allow-in-thread {false,true}]`
 
 | Option / aliases | Type | Required | Default | Allowed values | Description |
 | --- | --- | --- | --- | --- | --- |
 | `--agent-name` | String | No |  |  | Name of the SRE Agent. |
 | `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
-| `--approval-id` | String | Yes |  |  | The agent command's ID: its id in 'az sre approval list'. |
+| `--approval-id` | String | Yes |  |  | The ID of the agent command or tool approval: its id in 'az sre approval list'. |
 | `-t`, `--thread-id` | String | Yes |  |  | The thread's ID, a GUID. |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
-| `--yes`, `-y` | Flag | No |  |  | Approve without asking first. An agent command waiting for authorization takes --use-my-permissions instead; --yes alone doesn't approve it. |
-| `--use-my-permissions` | Boolean | No |  | `false`, `true` | Approve an agent command waiting for authorization without asking first, with or without --yes; it runs with your own permissions. It doesn't apply to an agent command that runs with the agent's identity. |
+| `--yes`, `-y` | Flag | No |  |  | Approve without asking first. An agent command or tool call waiting for authorization takes --use-my-permissions instead; --yes alone doesn't approve it. |
+| `--use-my-permissions` | Boolean | No |  | `false`, `true` | Approve an agent command or tool call waiting for authorization without asking first, with or without --yes; it runs with your own permissions. It doesn't apply to one that runs with the agent's identity. |
+| `--allow-in-thread` | Boolean | No |  | `false`, `true` | For a tool call: also let the agent make calls like it in the same thread without asking, the calls that match the approval's promotionPattern. It doesn't apply to an agent command, or to a tool call that needs an approval each time or waits for authorization. |
 
 **Examples**
 
@@ -527,12 +530,17 @@ In review mode, the agent can wait for approval before it runs an agent command,
   ```bash
   az sre approval approve -g myrg --agent-name myagent --thread-id <thread-id> --approval-id <approval-id> --use-my-permissions
   ```
+- Approve a tool call, and let the agent make calls like it in the same thread without asking
+
+  ```bash
+  az sre approval approve -g myrg --agent-name myagent --thread-id <thread-id> --approval-id <approval-id> --allow-in-thread
+  ```
 
 ### `az sre approval list`
 
-List the agent commands waiting for approval.
+List the agent commands and tool calls waiting for approval.
 
-In review mode, the agent can wait for approval before it runs an agent command, such as an Azure CLI, kubectl or psql call that changes resources. This lists the agent commands waiting across the agent, or in one thread with --thread-id. 'az sre approval approve' and 'reject' take an agent command's threadId and id. An agent command with status PendingAuthorization failed with the agent's own identity, such as for lack of a permission, whether it was approved first or, like a read-only agent command, ran without needing approval; approving it runs it once with your permissions. A thread waiting for a tool approval, which isn't an agent command, is named in a warning with the tool; approve or reject that one in the SRE Agent portal. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+In review mode, the agent can wait for approval before it runs an agent command, such as an Azure CLI, kubectl or psql call that changes resources, listed with kind agentCommand. It can also wait before it uses a tool, such as Azure CLI writes under a permission rule that says ask, listed with kind toolCall and the tool as toolName. This lists both across the agent, or in one thread with --thread-id. 'az sre approval approve' and 'reject' take an item's threadId and id, and 'az sre approval show' shows it. An item with status PendingAuthorization failed with the agent's own identity, such as for lack of a permission, whether it was approved first or, like a read-only agent command, ran without needing approval; approving it runs it once with your permissions. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
 **Syntax**
 
@@ -543,16 +551,16 @@ In review mode, the agent can wait for approval before it runs an agent command,
 | `--agent-name` | String | No |  |  | Name of the SRE Agent. |
 | `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
-| `-t`, `--thread-id` | String | No |  |  | Only this thread's agent commands. The thread's ID, a GUID. |
+| `-t`, `--thread-id` | String | No |  |  | Only this thread's agent commands and tool calls. The thread's ID, a GUID. |
 
 **Examples**
 
-- List the agent commands waiting for approval
+- List the agent commands and tool calls waiting for approval
 
   ```bash
   az sre approval list -g myrg --agent-name myagent
   ```
-- List the agent commands waiting in one thread
+- List the ones waiting in one thread
 
   ```bash
   az sre approval list -g myrg --agent-name myagent --thread-id <thread-id>
@@ -560,9 +568,9 @@ In review mode, the agent can wait for approval before it runs an agent command,
 
 ### `az sre approval reject`
 
-Reject an agent command.
+Reject an agent command or a tool call.
 
-The agent doesn't run the agent command, and goes on with the thread without it. Rejecting doesn't ask first. It exits with code 0 only when the rejection takes effect: the agent command's status is then Cancelled, so the agent won't run it. It takes that status from the agent's answer to the rejection, and prints the answer. Only when the answer has no status, or no answer comes, does it read the agent command's status, and print that instead. With any other status, it exits with an error that names the status. Needs a running agent and the SRE Agent Administrator role on it.
+The agent doesn't run the agent command or make the tool call, and goes on with the thread without it. Rejecting doesn't ask first. It exits with code 0 only when the rejection takes effect: the status of the agent command or tool approval is then Cancelled, so the agent won't run it. It takes that status from the agent's answer to the rejection, and prints the answer. Only when the answer has no status, or no answer comes, does it read the agent command's status or the tool approval, and print that instead. With any other status, it exits with an error that names the status. Needs a running agent and the SRE Agent Administrator role on it.
 
 **Syntax**
 
@@ -572,16 +580,42 @@ The agent doesn't run the agent command, and goes on with the thread without it.
 | --- | --- | --- | --- | --- | --- |
 | `--agent-name` | String | No |  |  | Name of the SRE Agent. |
 | `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
-| `--approval-id` | String | Yes |  |  | The agent command's ID: its id in 'az sre approval list'. |
+| `--approval-id` | String | Yes |  |  | The ID of the agent command or tool approval: its id in 'az sre approval list'. |
 | `-t`, `--thread-id` | String | Yes |  |  | The thread's ID, a GUID. |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
 
 **Examples**
 
-- Reject an agent command waiting for approval
+- Reject an agent command or tool call waiting for approval
 
   ```bash
   az sre approval reject -g myrg --agent-name myagent --thread-id <thread-id> --approval-id <approval-id>
+  ```
+
+### `az sre approval show`
+
+Show an agent command or a tool approval.
+
+Finds --approval-id in the thread's messages, whether or not it still waits for approval. For an agent command, it shows its status from the agent and, once it has run, its output: for example, to check on an agent command after 'az sre approval approve' stopped waiting for it. For a tool call, it shows the approval with its status and, once it's decided, who decided it and when. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+
+**Syntax**
+
+`az sre approval show [--agent-name <value>] [--resource-group <value>] --approval-id <value> --thread-id <value> [--agent-url <value>]`
+
+| Option / aliases | Type | Required | Default | Allowed values | Description |
+| --- | --- | --- | --- | --- | --- |
+| `--agent-name` | String | No |  |  | Name of the SRE Agent. |
+| `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
+| `--approval-id` | String | Yes |  |  | The ID of the agent command or tool approval: its id in 'az sre approval list', or in the thread's messages. |
+| `-t`, `--thread-id` | String | Yes |  |  | The thread's ID, a GUID. |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+
+**Examples**
+
+- Check on an agent command after its approval stopped waiting
+
+  ```bash
+  az sre approval show -g myrg --agent-name myagent --thread-id <thread-id> --approval-id <approval-id>
   ```
 
 ## `az sre automation`
@@ -1456,11 +1490,16 @@ Add files or web pages the agent can read and reason over, and search the agent'
 
 Use 'sre knowledge create --type file' or '--type webpage' to add one. Repository knowledge sources use 'sre repo connect' instead.
 
+| Subgroup | Summary |
+| --- | --- |
+| `file` | List and delete the files in an SRE Agent's memory. |
+
 | Verb | Exact syntax |
 | --- | --- |
 | `create` | `az sre knowledge create --agent-name <value> --resource-group <value> --name <value> --type {file,text,webpage,repository} [--file-path <value>] [--url <value>] [--data-source <value>] [--overwrite {false,true}]` |
 | `delete` | `az sre knowledge delete --agent-name <value> --resource-group <value> --name <value> [--yes]` |
 | `list` | `az sre knowledge list --name <value> --resource-group <value>` |
+| `reindex` | `az sre knowledge reindex [--agent-name <value>] [--resource-group <value>] [--agent-url <value>]` |
 | `search` | `az sre knowledge search [--agent-name <value>] [--resource-group <value>] --text <value> [--agent-url <value>] [--top <integer>]` |
 | `show` | `az sre knowledge show --agent-name <value> --resource-group <value> --name <value>` |
 | `show-status` | `az sre knowledge show-status [--agent-name <value>] [--resource-group <value>] [--agent-url <value>]` |
@@ -1551,6 +1590,31 @@ Each knowledge source's file in the agent's memory is added under memoryFiles: i
   --query "[].{name: name, indexed: memoryFiles[0].isIndexed}" -o table
   ```
 
+### `az sre knowledge reindex`
+
+Index the documents in the agent's memory again.
+
+Starts an indexing run and prints the agent's message; it doesn't wait for the run. 'az sre knowledge show-status' shows the run as indexer.lastExecution, and 'az sre knowledge file list' shows whether each file is indexed. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
+
+**Syntax**
+
+`az sre knowledge reindex [--agent-name <value>] [--resource-group <value>] [--agent-url <value>]`
+
+| Option / aliases | Type | Required | Default | Allowed values | Description |
+| --- | --- | --- | --- | --- | --- |
+| `--agent-name` | String | No |  |  | Name of the SRE Agent. |
+| `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+
+**Examples**
+
+- Index the agent's memory again, then check the run
+
+  ```bash
+  az sre knowledge reindex -g myrg --agent-name myagent
+  az sre knowledge show-status -g myrg --agent-name myagent --query indexer.lastExecution
+  ```
+
 ### `az sre knowledge search`
 
 Search the agent's memory.
@@ -1631,6 +1695,126 @@ Prints the memory's settings, with the indexer's status under indexer. indexer.l
 
   ```bash
   az sre knowledge show-status -g myrg --agent-name myagent --query indexer.lastExecution.status -o tsv
+  ```
+
+## `az sre live-report`
+
+View the live reports an SRE Agent wrote.
+
+A live report is a web page the agent writes and saves when you ask it to in a thread, such as with 'az sre thread create'; it can query the agent's connectors each time it's opened. These commands list the reports and their versions, give each report's link in the SRE Agent portal, and download a version's HTML. They call the agent's own API, so the agent must be running and you need any SRE Agent role on it. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
+
+| Verb | Exact syntax |
+| --- | --- |
+| `download` | `az sre live-report download [--agent-name <value>] [--resource-group <value>] --report-id <value> [--version <integer>] [--agent-url <value>] --file <value> [--overwrite {false,true}]` |
+| `list` | `az sre live-report list [--agent-name <value>] [--resource-group <value>] [--agent-url <value>]` |
+| `list-versions` | `az sre live-report list-versions [--agent-name <value>] [--resource-group <value>] --report-id <value> [--agent-url <value>]` |
+| `show` | `az sre live-report show [--agent-name <value>] [--resource-group <value>] --report-id <value> [--agent-url <value>]` |
+
+### `az sre live-report download`
+
+Save a version of a live report as an HTML file.
+
+Saves the report's current version, or the one --version names, to --file. The page is the report as the agent wrote it: opened outside the SRE Agent portal, it doesn't query the agent's connectors. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+
+**Syntax**
+
+`az sre live-report download [--agent-name <value>] [--resource-group <value>] --report-id <value> [--version <integer>] [--agent-url <value>] --file <value> [--overwrite {false,true}]`
+
+| Option / aliases | Type | Required | Default | Allowed values | Description |
+| --- | --- | --- | --- | --- | --- |
+| `--agent-name` | String | No |  |  | Name of the SRE Agent. |
+| `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
+| `--report-id` | String | Yes |  |  | The report's ID, which starts with livereport-, as 'az sre live-report list' lists it. |
+| `--version` | Integer | No |  |  | The version to download, as 'az sre live-report list-versions' lists it. Default: the current one. |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+| `--file`, `-f` | String | Yes |  |  | Where to save it. A file that's there is replaced only with --overwrite. |
+| `--overwrite` | Boolean | No |  | `false`, `true` | Replace --file if it exists. |
+
+**Examples**
+
+- Save a live report's current version
+
+  ```bash
+  az sre live-report download -g myrg --agent-name myagent --report-id <report-id> --file report.html
+  ```
+- Save its first version
+
+  ```bash
+  az sre live-report download -g myrg --agent-name myagent --report-id <report-id> --version 1 --file report-v1.html
+  ```
+
+### `az sre live-report list`
+
+List the agent's live reports.
+
+Lists each report with its id, which the other 'az sre live-report' commands take, its current version (currentVersionNumber) and the thread where the agent wrote it (authoringThreadId), which 'az sre thread send' can ask for changes in. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+
+**Syntax**
+
+`az sre live-report list [--agent-name <value>] [--resource-group <value>] [--agent-url <value>]`
+
+| Option / aliases | Type | Required | Default | Allowed values | Description |
+| --- | --- | --- | --- | --- | --- |
+| `--agent-name` | String | No |  |  | Name of the SRE Agent. |
+| `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+
+**Examples**
+
+- List the agent's live reports
+
+  ```bash
+  az sre live-report list -g myrg --agent-name myagent
+  ```
+
+### `az sre live-report list-versions`
+
+List a live report's versions.
+
+The agent saves a new version each time it changes the report. 'az sre live-report download --version' saves one version's HTML. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+
+**Syntax**
+
+`az sre live-report list-versions [--agent-name <value>] [--resource-group <value>] --report-id <value> [--agent-url <value>]`
+
+| Option / aliases | Type | Required | Default | Allowed values | Description |
+| --- | --- | --- | --- | --- | --- |
+| `--agent-name` | String | No |  |  | Name of the SRE Agent. |
+| `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
+| `--report-id` | String | Yes |  |  | The report's ID, which starts with livereport-, as 'az sre live-report list' lists it. |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+
+**Examples**
+
+- List a live report's versions
+
+  ```bash
+  az sre live-report list-versions -g myrg --agent-name myagent --report-id <report-id>
+  ```
+
+### `az sre live-report show`
+
+Show a live report, with its link in the SRE Agent portal.
+
+Adds the report's link in the SRE Agent portal as link, the one the portal's Copy link to report gives, for anyone with access to the agent. The link is left out outside Azure's public cloud. 'az sre live-report download' saves the report's HTML. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+
+**Syntax**
+
+`az sre live-report show [--agent-name <value>] [--resource-group <value>] --report-id <value> [--agent-url <value>]`
+
+| Option / aliases | Type | Required | Default | Allowed values | Description |
+| --- | --- | --- | --- | --- | --- |
+| `--agent-name` | String | No |  |  | Name of the SRE Agent. |
+| `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
+| `--report-id` | String | Yes |  |  | The report's ID, which starts with livereport-, as 'az sre live-report list' lists it. |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+
+**Examples**
+
+- Get a live report's link in the SRE Agent portal
+
+  ```bash
+  az sre live-report show -g myrg --agent-name myagent --report-id <report-id> --query link -o tsv
   ```
 
 ## `az sre managed-resource`
@@ -1920,7 +2104,7 @@ The agent keeps one credential for all its GitHub repositories, and one per Azur
 
 Route incidents to a subagent (portal: Triggers & response plans).
 
-Match criteria use ARM; linked instructions use the agent API.
+Match criteria use ARM; linked instructions and 'sre response-plan preview' use the agent API.
 
 | Verb | Exact syntax |
 | --- | --- |
@@ -1929,6 +2113,7 @@ Match criteria use ARM; linked instructions use the agent API.
 | `disable` | `az sre response-plan disable --agent-name <value> --resource-group <value> --name <value>` |
 | `enable` | `az sre response-plan enable --agent-name <value> --resource-group <value> --name <value>` |
 | `list` | `az sre response-plan list [--name <value>] [--resource-group <value>] [--agent-url <value>]` |
+| `preview` | `az sre response-plan preview [--agent-name <value>] [--resource-group <value>] [--agent-url <value>] [--name <value>] [--keywords <json-or-@file>] [--priority <json-or-@file>] [--title-contains <value>] [--title-not-contains <json-or-@file>] [--incident-type <json-or-@file>] [--impacted-service <value>] [--owning-team <json-or-@file>] [--status <json-or-@file>] [--days <integer>] [--top <integer>]` |
 | `show` | `az sre response-plan show [--agent-name <value>] [--resource-group <value>] [--agent-url <value>] --name <value>` |
 | `update` | `az sre response-plan update --agent-name <value> --resource-group <value> --name <value> [--platform <value>] [--subagent <value>] [--mode <value>] [--display-name <value>] [--priority <json-or-@file>] [--title-contains <value>] [--title-not-contains <json-or-@file>] [--incident-type <json-or-@file>] [--impacted-service <value>] [--owning-team <json-or-@file>] [--merge-enabled {false,true}] [--merge-window-hours <integer>] [--max-investigation-attempts <integer>] [--alert-id <value>] [--target-resource-type <value>] [--target-resource <value>] [--instructions <value>] [--processing-guide <json-or-@file>]` |
 
@@ -2078,6 +2263,51 @@ List response plans.
 
   ```bash
   az sre response-plan list -g myrg --agent-name myagent
+  ```
+
+### `az sre response-plan preview`
+
+Show which incidents a response plan would match.
+
+Lists the newest incidents on the agent's incident platform that match a saved plan's criteria (--name) or the match options 'az sre response-plan create' takes. --keywords, which can go with either, matches the incidents whose title contains every keyword, ignoring case. Without criteria, it lists every incident, as a plan without criteria matches every one. The agent's incident platform decides which criteria it applies: with Azure Monitor, --priority, --title-contains and --title-not-contains limited the incidents in a live check, but --impacted-service, --incident-type and --owning-team didn't. Like the portal's preview, it leaves out a plan's Azure Monitor criteria, such as its alert rule and target resource, which the agent's incident query doesn't apply, and says so. So the list can include incidents the plan wouldn't take. --days limits how far back it looks, and --status the incidents' statuses, such as new or acknowledged. Without an incident platform, the command fails. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+
+**Syntax**
+
+`az sre response-plan preview [--agent-name <value>] [--resource-group <value>] [--agent-url <value>] [--name <value>] [--keywords <json-or-@file>] [--priority <json-or-@file>] [--title-contains <value>] [--title-not-contains <json-or-@file>] [--incident-type <json-or-@file>] [--impacted-service <value>] [--owning-team <json-or-@file>] [--status <json-or-@file>] [--days <integer>] [--top <integer>]`
+
+| Option / aliases | Type | Required | Default | Allowed values | Description |
+| --- | --- | --- | --- | --- | --- |
+| `--agent-name` | String | No |  |  | Name of the SRE Agent. |
+| `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+| `--name`, `-n` | String | No |  |  | A saved response plan, to preview with its criteria. It doesn't take the match options. |
+| `--keywords` | List | No |  |  | Space-separated words. Only incidents whose title contains every one, ignoring case. |
+| `--priority` | List | No |  |  | Space-separated priority or severity levels to match (for example Sev0 Sev1 or P1 P2; IcM severities are plain numbers such as 3 4). Default: all. |
+| `--title-contains` | String | No |  |  | Only match incidents whose title contains this text. |
+| `--title-not-contains` | List | No |  |  | Space-separated texts; skip incidents whose title contains any of them. |
+| `--incident-type` | List | No |  |  | Space-separated incident types to match (for example LiveSite). Required with --platform Icm. Portal: Incident type. |
+| `--impacted-service` | String | No |  |  | Only match incidents for this service. Portal: Owning service. |
+| `--owning-team` | List | No |  |  | Space-separated owning team IDs (IcM team IDs are numeric). Portal: Owning team. |
+| `--status` | List | No |  |  | Space-separated incident statuses, such as new or acknowledged, ignoring case. Default: all. |
+| `--days` | Integer | No | 7 |  | How many days back to look. |
+| `--top` | Integer | No | 50 |  | Maximum number of incidents to list. If more match, a warning says so. |
+
+**Examples**
+
+- Show which incidents a saved response plan would match
+
+  ```bash
+  az sre response-plan preview -g myrg --agent-name myagent --name sev1-api
+  ```
+- Try criteria before saving a plan with them
+
+  ```bash
+  az sre response-plan preview -g myrg --agent-name myagent --priority Sev1 Sev2 --title-contains api
+  ```
+- List the new incidents of the last week whose title contains checkout
+
+  ```bash
+  az sre response-plan preview -g myrg --agent-name myagent --keywords checkout --status new --days 7
   ```
 
 ### `az sre response-plan show`
@@ -2400,17 +2630,23 @@ Chat with an SRE Agent in conversation threads.
 
 These CLI commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it. Reading threads takes any SRE Agent role and deleting one takes Administrator; the other CLI commands take Standard User or Administrator. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
 
+| Subgroup | Summary |
+| --- | --- |
+| `hook` | Turn an SRE Agent's hooks on or off for one thread. |
+
 | Verb | Exact syntax |
 | --- | --- |
 | `cancel` | `az sre thread cancel [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--agent-url <value>]` |
 | `create` | `az sre thread create [--agent-name <value>] [--resource-group <value>] [--subagent <value>] --message <value> [--agent-url <value>] [--no-wait]` |
 | `delete` | `az sre thread delete [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--agent-url <value>] [--yes]` |
+| `download-file` | `az sre thread download-file [--agent-name <value>] [--resource-group <value>] --name <value> --thread-id <value> [--agent-url <value>] --file <value> [--overwrite {false,true}]` |
 | `list` | `az sre thread list [--agent-name <value>] [--resource-group <value>] [--filter <value>] [--orderby <value>] [--skip <integer>] [--top <integer>] [--agent-url <value>] [--title-contains <value>]` |
 | `list-messages` | `az sre thread list-messages [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--skip <integer>] [--top <integer>] [--agent-url <value>]` |
 | `list-needs-attention` | `az sre thread list-needs-attention [--agent-name <value>] [--resource-group <value>] [--agent-url <value>]` |
 | `rename` | `az sre thread rename [--agent-name <value>] [--resource-group <value>] --thread-id <value> --title <value> [--agent-url <value>]` |
 | `send` | `az sre thread send [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--subagent <value>] --message <value> [--agent-url <value>] [--no-wait] [--yes]` |
 | `show` | `az sre thread show [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--agent-url <value>]` |
+| `update` | `az sre thread update [--agent-name <value>] [--resource-group <value>] --thread-id <value> --mode {Autonomous,ReadOnly,Review} [--agent-url <value>]` |
 | `wait` | `az sre thread wait [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--agent-url <value>] [--timeout <integer>] [--interval <integer>]` |
 
 ### `az sre thread cancel`
@@ -2499,6 +2735,39 @@ Also deletes the scheduled tasks that run in the thread. Needs a running agent a
 
   ```bash
   az sre thread delete -g myrg --agent-name myagent --thread-id <thread-id>
+  ```
+
+### `az sre thread download-file`
+
+Download a file the agent made in a thread.
+
+The agent links the files it makes in a thread, such as charts and drafts, in its replies, with links that start with /api/files/. --name takes that link, the path in it, or the file's name, and the command saves the file to --file. Links to the agent's memories, which start with /api/files/memories/, can't be downloaded. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+
+**Syntax**
+
+`az sre thread download-file [--agent-name <value>] [--resource-group <value>] --name <value> --thread-id <value> [--agent-url <value>] --file <value> [--overwrite {false,true}]`
+
+| Option / aliases | Type | Required | Default | Allowed values | Description |
+| --- | --- | --- | --- | --- | --- |
+| `--agent-name` | String | No |  |  | Name of the SRE Agent. |
+| `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
+| `-n`, `--name` | String | Yes |  |  | The file's name, its path in the thread, or the link to it in the agent's reply, which starts with /api/files/. |
+| `-t`, `--thread-id` | String | Yes |  |  | The thread's ID, a GUID. |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+| `--file`, `-f` | String | Yes |  |  | Where to save it. A file that's there is replaced only with --overwrite. |
+| `--overwrite` | Boolean | No |  | `false`, `true` | Replace --file if it exists. |
+
+**Examples**
+
+- Download a file the agent linked in its reply
+
+  ```bash
+  az sre thread download-file -g myrg --agent-name myagent --thread-id <thread-id> --name /api/files/tmp/ThreadFiles/<thread-id>/report.html --file report.html
+  ```
+- Download a file by its name
+
+  ```bash
+  az sre thread download-file -g myrg --agent-name myagent --thread-id <thread-id> --name chart.png --file chart.png
   ```
 
 ### `az sre thread list`
@@ -2660,7 +2929,7 @@ Prints the thread's ID, the agent's state and its reply. With --no-wait it print
 
 Show a thread.
 
-Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+Adds the thread's run state as state, which the thread itself doesn't have: Processing while the agent works on it, PendingApproval while it waits for an approval, Waiting while it waits for your answer to its question, and Idle otherwise. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
 **Syntax**
 
@@ -2679,6 +2948,34 @@ Needs a running agent and any SRE Agent role on it: Reader, Standard User, Autho
 
   ```bash
   az sre thread show -g myrg --agent-name myagent --thread-id <thread-id>
+  ```
+
+### `az sre thread update`
+
+Change the mode the agent works in on a thread.
+
+--mode Review makes the agent ask for approval before actions such as Azure CLI writes, Autonomous lets it act without asking, and ReadOnly lets it only read. On an agent in review mode, a thread can't be set to Autonomous. Prints the thread; its agentMode is null while the thread has the agent's own mode. The change applies from the agent's next run on a message: a message the agent has already started on keeps the mode it started with. So to have the agent ask before it acts on a thread's first request, start the thread with a question, change its mode, then send the request with 'az sre thread send'. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
+
+**Syntax**
+
+`az sre thread update [--agent-name <value>] [--resource-group <value>] --thread-id <value> --mode {Autonomous,ReadOnly,Review} [--agent-url <value>]`
+
+| Option / aliases | Type | Required | Default | Allowed values | Description |
+| --- | --- | --- | --- | --- | --- |
+| `--agent-name` | String | No |  |  | Name of the SRE Agent. |
+| `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
+| `-t`, `--thread-id` | String | Yes |  |  | The thread's ID, a GUID. |
+| `--mode` | String | Yes |  | `Autonomous`, `ReadOnly`, `Review` | Review: ask before actions such as Azure CLI writes. Autonomous: act without asking. ReadOnly: only read. |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+
+**Examples**
+
+- On an agent in autonomous mode, have the agent ask before it acts in one thread
+
+  ```bash
+  az sre thread create -g myrg --agent-name myagent --message "Which apps restarted today?" --query threadId -o tsv
+  az sre thread update -g myrg --agent-name myagent --thread-id <thread-id> --mode Review
+  az sre thread send -g myrg --agent-name myagent --thread-id <thread-id> --message "Restart the checkout app."
   ```
 
 ### `az sre thread wait`
@@ -3255,6 +3552,73 @@ Show a scheduled task.
   az sre automation scheduled-task show -g myrg --agent-name myagent --name daily-digest
   ```
 
+## `az sre knowledge file`
+
+List and delete the files in an SRE Agent's memory.
+
+The agent's memory holds the files of knowledge sources and files uploaded directly to the agent's API. These commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it: listing takes Reader, Standard User or Administrator, and deleting takes Administrator. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
+
+| Verb | Exact syntax |
+| --- | --- |
+| `delete` | `az sre knowledge file delete [--agent-name <value>] [--resource-group <value>] --name <value> [--agent-url <value>] [--yes]` |
+| `list` | `az sre knowledge file list [--agent-name <value>] [--resource-group <value>] [--prefix <value>] [--agent-url <value>]` |
+
+### `az sre knowledge file delete`
+
+Delete a file from the agent's memory.
+
+Deletes a file that 'az sre knowledge file list' lists, such as one uploaded directly to the agent's API, so the agent no longer finds its content. A knowledge source's file name is knowledge_ and the source's name; the source itself is deleted with 'az sre knowledge delete'. Needs a running agent and the SRE Agent Administrator role on it.
+
+**Syntax**
+
+`az sre knowledge file delete [--agent-name <value>] [--resource-group <value>] --name <value> [--agent-url <value>] [--yes]`
+
+| Option / aliases | Type | Required | Default | Allowed values | Description |
+| --- | --- | --- | --- | --- | --- |
+| `--agent-name` | String | No |  |  | Name of the SRE Agent. |
+| `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
+| `-n`, `--name` | String | Yes |  |  | The file's name, as 'az sre knowledge file list' lists it. |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+| `--yes`, `-y` | Flag | No | false |  | Do not prompt for confirmation. |
+
+**Examples**
+
+- Delete a file that was uploaded to the agent's memory
+
+  ```bash
+  az sre knowledge file delete -g myrg --agent-name myagent --name runbook.md
+  ```
+
+### `az sre knowledge file list`
+
+List the files in the agent's memory.
+
+Lists every file, with whether it's indexed (isIndexed) and, if it isn't, why (errorReason): the files of knowledge sources, whose names are knowledge_ and the source's name, and files uploaded directly to the agent's API. A new file can show an errorReason for about a minute, until it's indexed. The memories the agent saves itself aren't listed. Needs a running agent and the SRE Agent Reader, Standard User or Administrator role on it.
+
+**Syntax**
+
+`az sre knowledge file list [--agent-name <value>] [--resource-group <value>] [--prefix <value>] [--agent-url <value>]`
+
+| Option / aliases | Type | Required | Default | Allowed values | Description |
+| --- | --- | --- | --- | --- | --- |
+| `--agent-name` | String | No |  |  | Name of the SRE Agent. |
+| `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
+| `--prefix` | String | No |  |  | Only the files whose names start with this, such as knowledge_. |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+
+**Examples**
+
+- List the files in the agent's memory and whether each is indexed
+
+  ```bash
+  az sre knowledge file list -g myrg --agent-name myagent
+  ```
+- List the files of knowledge sources only
+
+  ```bash
+  az sre knowledge file list -g myrg --agent-name myagent --prefix knowledge_
+  ```
+
 ## `az sre plugin install`
 
 Install a specific plugin from an already-connected marketplace.
@@ -3463,4 +3827,98 @@ Show a connected plugin marketplace.
 
   ```bash
   az sre plugin marketplace show -g myrg --agent-name myagent --name contoso-plugins
+  ```
+
+## `az sre thread hook`
+
+Turn an SRE Agent's hooks on or off for one thread.
+
+Hooks are created for the whole agent with 'az sre hook create'. An on-demand hook runs only in the threads where it's turned on, and an always-on hook in every thread where it isn't turned off. These commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it. Listing takes any SRE Agent role; turning a hook on or off takes Standard User or Administrator. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
+
+| Verb | Exact syntax |
+| --- | --- |
+| `disable` | `az sre thread hook disable [--agent-name <value>] [--resource-group <value>] --name <value> --thread-id <value> [--agent-url <value>]` |
+| `enable` | `az sre thread hook enable [--agent-name <value>] [--resource-group <value>] --name <value> --thread-id <value> [--agent-url <value>]` |
+| `list` | `az sre thread hook list [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--agent-url <value>]` |
+
+### `az sre thread hook disable`
+
+Turn a hook off for one thread.
+
+Turns off an always-on hook, or an on-demand hook that was turned on for the thread, and prints the hook as 'az sre thread hook list' lists it. A required hook, such as one of the system__ hooks, can't be turned off. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
+
+**Syntax**
+
+`az sre thread hook disable [--agent-name <value>] [--resource-group <value>] --name <value> --thread-id <value> [--agent-url <value>]`
+
+| Option / aliases | Type | Required | Default | Allowed values | Description |
+| --- | --- | --- | --- | --- | --- |
+| `--agent-name` | String | No |  |  | Name of the SRE Agent. |
+| `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
+| `-n`, `--name` | String | Yes |  |  | The hook's name, as 'az sre thread hook list' lists it. Case is ignored. |
+| `-t`, `--thread-id` | String | Yes |  |  | The thread's ID, a GUID. |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+
+**Examples**
+
+- Turn an always-on hook off for one thread
+
+  ```bash
+  az sre thread hook disable -g myrg --agent-name myagent --thread-id <thread-id> --name post-tool-check
+  ```
+
+### `az sre thread hook enable`
+
+Turn a hook on for one thread.
+
+Turns on an on-demand hook, or an always-on hook that was turned off for the thread, and prints the hook as 'az sre thread hook list' lists it. Turning on a required hook changes nothing. The agent's hooks are listed with 'az sre hook list'. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
+
+**Syntax**
+
+`az sre thread hook enable [--agent-name <value>] [--resource-group <value>] --name <value> --thread-id <value> [--agent-url <value>]`
+
+| Option / aliases | Type | Required | Default | Allowed values | Description |
+| --- | --- | --- | --- | --- | --- |
+| `--agent-name` | String | No |  |  | Name of the SRE Agent. |
+| `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
+| `-n`, `--name` | String | Yes |  |  | The hook's name, as 'az sre thread hook list' lists it. Case is ignored. |
+| `-t`, `--thread-id` | String | Yes |  |  | The thread's ID, a GUID. |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+
+**Examples**
+
+- Turn an on-demand hook on for one thread
+
+  ```bash
+  az sre thread hook enable -g myrg --agent-name myagent --thread-id <thread-id> --name compliance-check
+  ```
+
+### `az sre thread hook list`
+
+List the hooks that apply to a thread.
+
+Lists the agent's hooks and its required system hooks. isActive says whether a hook runs in the thread, and activationMode is required, always or ondemand: a required hook always runs, an always-on hook runs unless it's turned off for the thread, and an on-demand hook only where it's turned on. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+
+**Syntax**
+
+`az sre thread hook list [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--agent-url <value>]`
+
+| Option / aliases | Type | Required | Default | Allowed values | Description |
+| --- | --- | --- | --- | --- | --- |
+| `--agent-name` | String | No |  |  | Name of the SRE Agent. |
+| `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
+| `-t`, `--thread-id` | String | Yes |  |  | The thread's ID, a GUID. |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+
+**Examples**
+
+- List the hooks that apply to a thread
+
+  ```bash
+  az sre thread hook list -g myrg --agent-name myagent --thread-id <thread-id>
+  ```
+- List the agent's own hooks in a thread, without the system hooks
+
+  ```bash
+  az sre thread hook list -g myrg --agent-name myagent --thread-id <thread-id> --query "[?!isSystemHook]"
   ```

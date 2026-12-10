@@ -18,6 +18,7 @@ from azure.cli.core.aaz import *
 class Show(AAZCommand):
     """Show a thread.
 
+    Adds the thread's run state as state, which the thread itself doesn't have: Processing while the agent works on it, PendingApproval while it waits for an approval, Waiting while it waits for your answer to its question, and Idle otherwise.
     Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
     :example: Show a thread

@@ -10,5 +10,6 @@
 
 from .__cmd_group import *
 from ._approve import *
+from ._decide import *
 from ._show_command import *
 from ._show_obo_scope import *

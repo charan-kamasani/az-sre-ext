@@ -3,7 +3,7 @@
 import json
 import unittest
 
-from .test_generated_thread import AGENT_ID, AgentApiTestCase
+from .test_generated_thread import AGENT_ID, AgentApiTestCase, no_answer
 
 FILES = "/api/v1/agentmemory/files"
 # What the service says about a file the indexer hasn't added yet, as it said it in a live check.
@@ -193,6 +193,44 @@ class KnowledgeCommandTests(AgentApiTestCase):
                 self.assertIn("SRE Agent Reader, SRE Agent Standard User or SRE Agent Administrator", errors)
                 self.assertNotIn("SRE Agent Author", errors)
                 self.assertIn("--role reader", errors)
+
+    def test_file_list_lists_every_page_of_the_agents_memory(self):
+        upload, runbook = _file("runbook.md"), _file("knowledge_runbook.md", indexed=False)
+        token = "2!112!MDAwMDM5IWRvY3VtZW50YXRpb24va25vd2xlZGdl"
+        self._route("GET", FILES, lambda query: (200, {"files": [upload], "continuationToken": token})
+                    if "continuationToken" not in query else (200, {"files": [runbook], "continuationToken": None}))
+        self.assertEqual(self._invoke("file", "list"), [upload, runbook])
+        self.assertEqual([call[2] for call in self._calls()], [{}, {"continuationToken": [token]}])
+        self._invoke("file", "list", "--prefix", "knowledge_")
+        self.assertEqual(self._calls()[2][2], {"prefix": ["knowledge_"]})
+        # The command reads every page, so it doesn't take the paging options.
+        code, _, _ = self._run("file", "list", "--page-size", "1")
+        self.assertNotEqual(code, 0)
+
+    def test_file_delete_asks_first_and_names_a_missing_file(self):
+        document = "/api/v1/agentmemory/document/runbook.md"
+        self._route("DELETE", document, (200, {"message": "Document 'runbook.md' deleted successfully"}),
+                    (404, {"error": "Document 'runbook.md' not found or could not be deleted"}))
+        # Without an answer, nothing is deleted.
+        for unanswered in no_answer():
+            with self.subTest(unanswered=unanswered.attribute):
+                with unanswered:
+                    code, _, errors = self._run("file", "delete", "-n", "runbook.md")
+                self.assertNotEqual(code, 0)
+                self.assertIn("Unable to prompt for confirmation as no tty available. Use --yes.", errors)
+        self.assertEqual(self._calls(), [])
+        self.assertEqual(self._invoke("file", "delete", "-n", "runbook.md", "--yes"),
+                         {"message": "Document 'runbook.md' deleted successfully"})
+        code, _, errors = self._run("file", "delete", "-n", "runbook.md", "--yes")
+        self.assertEqual(code, 3)
+        self.assertIn("The agent's memory has no file 'runbook.md' that it could delete. 'az sre knowledge file list' "
+                      "lists the files in its memory.", errors)
+
+    def test_reindex_names_the_roles_that_can_run_it(self):
+        self._route("POST", "/api/v1/agentmemory/rebuildIndex", (403, None))
+        code, _, errors = self._run("reindex")
+        self.assertNotEqual(code, 0)
+        self.assertIn("one of these roles on the agent: SRE Agent Standard User or SRE Agent Administrator", errors)
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ from .__cmd_group import *
 from ._cancel import *
 from ._create import *
 from ._delete import *
+from ._download_file import *
 from ._list import *
 from ._list_messages import *
 from ._list_needs_attention import *
@@ -19,3 +20,4 @@ from ._rename import *
 from ._send import *
 from ._show import *
 from ._show_subagent import *
+from ._update import *

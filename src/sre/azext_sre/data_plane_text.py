@@ -58,3 +58,8 @@ SCHEDULED_TASK_GROUP_HELP = """Manage scheduled tasks that run the agent on a cr
 Runs the agent against a prompt, optionally bounded to a time window or
 a maximum run count.
 """
+RESPONSE_PLAN_GROUP_HELP = """Route incidents to a subagent (portal: Triggers & response plans).
+
+Match criteria use ARM; linked instructions and 'sre response-plan preview'
+use the agent API.
+"""
