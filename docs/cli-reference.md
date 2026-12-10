@@ -3113,25 +3113,30 @@ Show a custom tool.
 
 Read an SRE Agent's usage and billing stats.
 
-Token counts and request counts, for a month or broken down by day. Use 'sre usage list' to see how much an agent has used.
+Token counts and request counts, for a month or broken down by day or by thread. Use 'sre usage list' to see how much an agent has used.
 
 | Verb | Exact syntax |
 | --- | --- |
-| `list` | `az sre usage list --name <value> --resource-group <value> [--daily {false,true}]` |
+| `list` | `az sre usage list --name <value> --resource-group <value> [--daily {false,true}] [--by-thread {false,true}] [--start-time <value>] [--end-time <value>]` |
 
 ### `az sre usage list`
 
-List monthly or daily agent-unit usage for an SRE Agent.
+List monthly or daily agent-unit usage for an SRE Agent, or each thread's.
+
+--by-thread lists each thread's agent units (value), most first, with the days it used them and where it came from (source, such as Thread or Incident). --start-time and --end-time limit the days, up to 60 days apart; without them, the service picks the days. --daily with --by-thread lists each thread's usage for each day instead.
 
 **Syntax**
 
-`az sre usage list --name <value> --resource-group <value> [--daily {false,true}]`
+`az sre usage list --name <value> --resource-group <value> [--daily {false,true}] [--by-thread {false,true}] [--start-time <value>] [--end-time <value>]`
 
 | Option / aliases | Type | Required | Default | Allowed values | Description |
 | --- | --- | --- | --- | --- | --- |
 | `-n`, `--name`, `--agent-name` | String | Yes |  |  | Name of the SRE Agent to report usage for. |
 | `--resource-group`, `-g` | String | Yes |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
-| `--daily` | Boolean | No | false | `false`, `true` | Report daily usage (dailyusages) instead of monthly (usages). |
+| `--daily` | Boolean | No | false | `false`, `true` | Report daily usage (dailyusages) instead of monthly (usages). With --by-thread, each thread's usage for each day. |
+| `--by-thread` | Boolean | No | false | `false`, `true` | Report each thread's usage (dailyUsageDetails), most first. |
+| `--start-time` | String | No |  |  | With --by-thread, the first day to report, such as 2026-12-01. |
+| `--end-time` | String | No |  |  | With --by-thread, the last day to report, up to 60 days after --start-time. |
 
 **Examples**
 
@@ -3139,6 +3144,12 @@ List monthly or daily agent-unit usage for an SRE Agent.
 
   ```bash
   az sre usage list --agent-name myagent --resource-group myrg
+  ```
+- List which threads used the most agent units in the first week of December
+
+  ```bash
+  az sre usage list --agent-name myagent --resource-group myrg --by-thread \
+  --start-time 2026-12-01 --end-time 2026-12-07
   ```
 
 ## `az sre agent settings`
