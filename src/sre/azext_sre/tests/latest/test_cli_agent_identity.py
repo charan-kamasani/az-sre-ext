@@ -846,6 +846,30 @@ class AgentLifecycleTests(AgentCliTestCase):
                     self.assertEqual(self.arm.agent()["properties"]["actionConfiguration"], stored)
                 self.assertEqual({m for m, _ in self.arm.writes()}, {method})
 
+    def test_action_configuration_without_an_identity_on_an_agent_without_one(self):
+        # A live check's agent from 'agent create' had no action configuration, so there was nothing to keep.
+        identity = self.arm.add_identity("agent-identity")
+        for agent_identity, used in (
+                ({"type": "SystemAssigned, UserAssigned", "userAssignedIdentities": {identity: {}}}, identity),
+                ({"type": "SystemAssigned"}, "system")):
+            with self.subTest(used=used):
+                self.arm.add_agent(identity=agent_identity)
+                code, _, errors = self.invoke("sre", "agent", "update", "-g", "rg", "-n", "myagent",
+                                              "--action-configuration", "{mode:Review}", "-o", "none")
+                self.assertEqual(code, 0, errors)
+                self.assertEqual(self.arm.agent()["properties"]["actionConfiguration"],
+                                 {"mode": "Review", "identity": used})
+        # With two user-assigned identities, it can't tell which one.
+        self.arm.add_agent(identity={"type": "UserAssigned", "userAssignedIdentities": {
+            identity: {}, self.arm.add_identity("second-identity"): {}}})
+        self.arm.requests.clear()
+        code, _, errors = self.invoke("sre", "agent", "update", "-g", "rg", "-n", "myagent",
+                                      "--action-configuration", "{mode:Review}", "-o", "none")
+        self.assertNotEqual(code, 0)
+        self.assertIn("--action-configuration has no identity, and the agent has more than one user-assigned "
+                      "identity.", errors)
+        self.assertEqual(self.arm.writes(), [])
+
     def test_patch_update_removes_what_a_put_would_and_keeps_the_app_insights_link(self):
         self.arm.add_agent(tags={"env": "prod"}, properties={
             "logConfiguration": {"applicationInsightsConfiguration": {"appId": "app-1", "connectionString": "cs"}},
