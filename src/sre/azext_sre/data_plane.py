@@ -188,11 +188,14 @@ def _is_agent_response(response):
 
 
 class _AgentDataPlaneCommand:
-    """What every data-plane command adds to the command it extends: --agent-url, the endpoint check, the shared
-    rules for the agent's API in its operations, and readable errors.
+    """What every data-plane CLI command adds to the generated CLI command it extends: --agent-url, the endpoint
+    check, the shared rules for the agent's API in its operations, and readable errors.
 
-    Put it before the generated command in the bases. Only mixins such as _WaitsForReply, whose methods call
-    super(), go before it.
+    Put it right before the generated CLI command in the bases. Mixins that change the CLI command, such as
+    _WaitsForReply, go before it. Python takes each method and attribute from the first class in the MRO that defines
+    it, and the MRO follows the order of the bases. So only from there can a mixin replace what this class defines,
+    such as ROLES or _not_found. A mixin's hooks, such as pre_operations, call super(), so the hooks of the classes
+    after it still run. A helper without hooks, such as _MessagePages, can go after it.
     """
 
     # The roles a 403 names.
@@ -337,8 +340,11 @@ class ThreadListNeedsAttention(_AgentDataPlaneCommand, _GeneratedThreadListNeeds
 
 class _PagedList:
     """A list paged with --top and --skip. The API returns no nextLink or total, so the request asks for one item more
-    than --top; when that one comes back, it's left out, and a warning gives the --skip value that lists the next
-    ones. Put it before _AgentDataPlaneCommand in the bases."""
+    than --top. When that one comes back, it's left out, and a warning gives the --skip value that lists the next
+    ones.
+
+    Put it before _AgentDataPlaneCommand in the bases, as every mixin goes, so that what it defines comes first in the
+    MRO. Its pre_operations and _output call super(), so the hooks of the classes after it still run."""
 
     # What the list holds, as the warning names it, such as "threads".
     ITEMS = None
@@ -663,8 +669,10 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
 
 
 class _WaitsForReply:
-    """For the commands that send the agent a message: --no-wait, and otherwise 'thread wait' after the request. Put
-    it before _AgentDataPlaneCommand in the bases."""
+    """For the CLI commands that send the agent a message: --no-wait, and otherwise 'thread wait' after the request.
+
+    Put it before _AgentDataPlaneCommand in the bases, so that its ROLES replaces _AgentDataPlaneCommand's. Its hooks
+    call super(), so the hooks of the classes after it still run."""
 
     ROLES = WRITE_ROLES
     _reply = None
@@ -813,8 +821,11 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
 
 
 class _IncidentFilters:
-    """--status and --title-contains, sent as the filter on incident threads in place of --filter. Put it before
-    _AgentDataPlaneCommand in the bases."""
+    """--status and --title-contains, sent as the filter on incident threads in place of --filter.
+
+    Put it before _AgentDataPlaneCommand in the bases, as every mixin goes, so that what it defines comes first in the
+    MRO. Its _build_arguments_schema and pre_operations call super(), so the hooks of the classes after it still
+    run."""
 
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
@@ -1027,8 +1038,10 @@ class _ApprovalShowOboScope(_AgentDataPlaneCommand, _GeneratedApprovalShowOboSco
 
 
 class _OnAgentCommand:
-    """For the routes of one agent command, which take --thread-id and --approval-id: a 404 names the command and its
-    thread. Put it before _AgentDataPlaneCommand in the bases."""
+    """For the routes of one agent command, which take --thread-id and --approval-id: a 404 names the agent command
+    and its thread.
+
+    Put it before _AgentDataPlaneCommand in the bases, so that its _not_found replaces _AgentDataPlaneCommand's."""
 
     def _not_found(self, message):  # pylint: disable=unused-argument
         return ResourceNotFoundError(
@@ -1041,9 +1054,12 @@ class _ApprovalShowCommand(_OnAgentCommand, _AgentDataPlaneCommand, _GeneratedAp
 
 
 class _DecidesOnCommand(_OnAgentCommand):
-    """What 'approval approve' and 'reject' share: they find the agent command in its thread's messages, send the
-    decision with the signed-in account's object ID, and report the agent command's status after it. Put it before
-    _AgentDataPlaneCommand in the bases."""
+    """What 'approval approve' and 'reject' share. They find the agent command in its thread's messages, send the
+    decision with the signed-in account's object ID, and report the agent command's status after it.
+
+    Put it before _AgentDataPlaneCommand in the bases, so that its ROLES and _not_found replace
+    _AgentDataPlaneCommand's. Its pre_operations calls super() first, so that the agent's endpoint is found and checked
+    before it reads the thread."""
 
     ROLES = ADMIN_ROLES
     # The decision's action, and what the command says it did.

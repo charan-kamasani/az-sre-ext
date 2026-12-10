@@ -138,18 +138,24 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    only the Swagger, the new command's files, its group's `__init__.py` and
    `docs/cli-reference.md`, and a second run should show no diff. Never edit
    `aaz/latest` by hand.
-4. **Customize.** In `data_plane.py`, subclass the generated command with
-   `_AgentDataPlaneCommand` before it in the bases; only mixins such as
-   `_WaitsForReply`, whose methods call `super()`, go before
-   `_AgentDataPlaneCommand`. That adds `--agent-url`, the https
-   `*.azuresre.ai` check on the endpoint before a token is sent, and readable
-   errors, and it runs the generated operations through `_AgentApiOperation`:
-   the client that takes `--agent-url` and checks the endpoint, no redirects,
-   and `agent_api.py`'s rules for sending a request again. A test fails if a
-   generated command that calls the agent's API is exposed without this
-   subclass. To run
-   another route, such as one that only another command calls, subclass its
-   generated command the same way and run it with `_call`, as
+4. **Customize.** In `data_plane.py`, subclass the generated CLI command
+   with `_AgentDataPlaneCommand` right before it in the bases. That adds
+   `--agent-url`, the https `*.azuresre.ai` check on the endpoint before a
+   token is sent, and readable errors, and it runs the generated operations
+   through `_AgentApiOperation`: the client that takes `--agent-url` and
+   checks the endpoint, no redirects, and `agent_api.py`'s rules for sending
+   a request again. A test fails if a generated command that calls the
+   agent's API is exposed without this subclass.
+   Mixins that change the CLI command, such as `_WaitsForReply` or
+   `_PagedList`, go before `_AgentDataPlaneCommand` in the bases. Python takes
+   each method and attribute from the first class in the MRO that defines
+   it, and the MRO follows the order of the bases. So only from there can a
+   mixin replace what `_AgentDataPlaneCommand` defines, such as `ROLES` or
+   `_not_found`. A mixin's hooks, such as `pre_operations`, call `super()`,
+   so the hooks of the classes after it still run. A helper without hooks,
+   such as `_MessagePages`, can go after `_AgentDataPlaneCommand`.
+   To run another route, such as one that only another command calls,
+   subclass its generated command the same way and run it with `_call`, as
    `thread create --subagent` runs `_ThreadShowSubagent`. If that
    generated command is registered, set `AZ_NAME = None` on the subclass, as
    `_ThreadState` does, so `commands.py` doesn't register it in the
@@ -169,8 +175,8 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    follow-up calls with `_call`, which reuses the endpoint already found, and
    gives the options left out their defaults, as the command line does.
    A list paged with `--top` and `--skip` also takes the `_PagedList` mixin,
-   which warns when there are more items than `--top`, since the API
-   returns no next-page link.
+   before `_AgentDataPlaneCommand` like the other mixins. It warns when there
+   are more items than `--top`, since the API returns no next-page link.
 5. **Test.** Add offline tests in a `test_generated_<group>.py` next to
    [`test_generated_thread.py`](src/sre/azext_sre/tests/latest/test_generated_thread.py),
    in a subclass of its `AgentApiTestCase`, which runs the real CLI against a
