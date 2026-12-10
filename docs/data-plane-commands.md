@@ -549,7 +549,7 @@ Download a file the agent made in a thread, such as a chart, a report or a draft
 |---|---|---|---|---|
 | `--thread-id`, `-t` | Yes | | The thread's ID | Path |
 | `--name`, `-n` | Yes | | The file's name, its path in the thread, or the link in the agent's reply: `/api/files/<path>`, or a whole URL | Path, after the thread's ID |
-| `--file`, `-f` | Yes | | Where to save it | |
+| `--file`, `-f` | Yes | | Where to save it. A file in a folder that doesn't exist is refused before anything is sent | |
 | `--overwrite` | No | Off | Replace `--file` if it exists. Without it, the CLI refuses before sending anything | |
 
 REST:
@@ -576,7 +576,8 @@ REST:
   ("The value 'memories' is not valid"), and 400 "invalid artifact path" after any thread's ID,
   so the CLI refuses them and points to the message where the agent wrote the memory (see
   Dropped).
-- Output: `{"file", "size", "contentType"}`.
+- Output: `{"file", "size", "contentType"}`. A file the CLI can't write after the download, such as
+  in a folder the caller can't write to, fails with the reason.
 
 ## thread hook
 
@@ -1367,7 +1368,7 @@ are to confirm live.
 |---|---|---|---|---|
 | `--report-id` | Yes | | The report's `id` | Path |
 | `--version` | No | The current one | A version's number | Path |
-| `--file`, `-f` | Yes | | Where to save the HTML | |
+| `--file`, `-f` | Yes | | Where to save the HTML, as for `thread download-file` | |
 | `--overwrite` | No | Off | Replace `--file` if it exists | |
 
 REST: `GET .../reports/{reportId}/versions/{versionNumber}` returns `{versionNumber, createdAt,

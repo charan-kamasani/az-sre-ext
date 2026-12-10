@@ -1248,8 +1248,9 @@ def _thread_file_path(thread_id, name):
 
 
 class _SavesFile:
-    """--file and --overwrite, for a command that saves what it downloads, and the check, before the download, that it
-    can write the file. Put it before _AgentDataPlaneCommand in the bases."""
+    """--file and --overwrite, for a command that saves what it downloads, and the checks, before the download, that
+    --file is in a folder that exists and isn't a file that's there without --overwrite. Put it before
+    _AgentDataPlaneCommand in the bases."""
 
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
@@ -1269,10 +1270,15 @@ class _SavesFile:
         return schema
 
     def _file_path(self):
-        """--file's absolute path, refused when it's a directory, or a file that's there without --overwrite."""
+        """--file's absolute path, refused when it's a directory, when its folder doesn't exist, or when it's a file
+        that's there without --overwrite."""
         path = os.path.abspath(os.path.expanduser(_arg_value(self.ctx.args.file)))
         if os.path.isdir(path):
             raise FileOperationError(f"--file '{path}' is a directory. Give the path of a file in it.")
+        if not os.path.isdir(os.path.dirname(path)):
+            raise FileOperationError(
+                f"The folder of --file '{path}' doesn't exist. Create it, or give the path of a file in a folder that "
+                "does.")
         if os.path.exists(path) and not _arg_value(self.ctx.args.overwrite):
             raise FileOperationError(f"File '{path}' already exists. Use --overwrite to replace it.")
         return path
@@ -1285,6 +1291,9 @@ class _SavesFile:
                 file.write(content)
         except FileExistsError as ex:
             raise FileOperationError(f"File '{path}' already exists. Use --overwrite to replace it.") from ex
+        except OSError as ex:
+            # Such as a folder the caller can't write to, which the check before the download doesn't see.
+            raise FileOperationError(f"Couldn't save the file to '{path}': {ex.strerror or ex}.") from ex
         return path
 
 

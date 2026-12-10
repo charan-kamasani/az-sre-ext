@@ -495,6 +495,25 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertIn(f"The agent has no file 'nope.png' in thread '{THREAD}', or the thread doesn't exist.", errors)
         self.assertFalse(os.path.exists(other))
 
+    def test_download_file_needs_a_folder_that_exists_and_says_why_saving_failed(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        # A folder that doesn't exist is refused before anything is sent, rather than after the download.
+        missing = os.path.join(directory.name, "missing", "chart.png")
+        code, _, errors = self._run("download-file", "-t", THREAD, "--name", "chart.png", "--file", missing)
+        self.assertEqual(code, 1)
+        self.assertIn(f"The folder of --file '{missing}' doesn't exist.", errors)
+        self.assertEqual(self.requests, [])
+        # A file that can't be written after the download, as in a folder the caller can't write to, gets the reason
+        # rather than Azure CLI's unexpected error.
+        self._route("GET", f"/api/files/{THREAD}/chart.png", (200, b"\x89PNG", "image/png"))
+        target = os.path.join(directory.name, "chart.png")
+        with patch("azext_sre.data_plane.open", side_effect=PermissionError(13, "Permission denied"), create=True):
+            code, _, errors = self._run("download-file", "-t", THREAD, "--name", "chart.png", "--file", target)
+        self.assertEqual(code, 1)
+        self.assertIn(f"Couldn't save the file to '{target}': Permission denied.", errors)
+        self.assertFalse(os.path.exists(target))
+
     def test_target_options_are_checked_before_sending(self):
         for target, expected in (
                 (("--agent-url", ENDPOINT, "--agent-name", "myagent"),
