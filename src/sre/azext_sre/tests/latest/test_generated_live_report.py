@@ -71,6 +71,20 @@ class LiveReportCommandTests(AgentApiTestCase):
         self.assertIn(f"Live report '{REPORT}' wasn't found on the agent, or it has no version 1.", errors)
         self.assertEqual([call[1] for call in self._calls()], [f"{REPORTS}/{REPORT}/versions/1"])
 
+    def test_commands_refuse_a_report_id_that_changes_the_route(self):
+        # requests drops '.' and '..' path segments, so 'show --report-id ..' would send GET /api/v1/agents/myagent/.
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        target = os.path.join(directory.name, "report.html")
+        for command in (("show",), ("list-versions",), ("download", "--file", target)):
+            for report_id in ("", ".", ".."):
+                with self.subTest(command=command[0], report_id=report_id):
+                    code, _, errors = self._run(*command, "--report-id", report_id)
+                    self.assertNotEqual(code, 0)
+                    self.assertIn("isn't a valid report ID", errors)
+        self.assertEqual(self.requests, [])
+        self.assertFalse(os.path.exists(target))
+
 
 if __name__ == "__main__":
     unittest.main()

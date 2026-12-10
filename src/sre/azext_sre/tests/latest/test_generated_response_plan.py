@@ -77,6 +77,15 @@ class ResponsePlanPreviewTests(AgentApiTestCase):
                       "list'.", errors)
         self.assertEqual([call[0] for call in self._calls()], ["GET"])
 
+    def test_preview_refuses_a_plan_name_that_changes_the_route(self):
+        # requests drops '.' and '..' path segments, so '--name .' would send GET .../incidentFilters/.
+        for name in (".", "..", "a/b"):
+            with self.subTest(name=name):
+                code, _, errors = self._run("preview", "--name", name)
+                self.assertNotEqual(code, 0)
+                self.assertIn("isn't a valid response plan name", errors)
+        self.assertEqual(self.requests, [])
+
     def test_preview_explains_the_500_an_agent_without_an_incident_platform_gives(self):
         self._route("POST", QUERY, (500, b"Failed to query incidents", "text/plain"))
         code, _, errors = self._run("preview")

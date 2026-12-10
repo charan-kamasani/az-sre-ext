@@ -226,6 +226,17 @@ class KnowledgeCommandTests(AgentApiTestCase):
         self.assertIn("The agent's memory has no file 'runbook.md' that it could delete. 'az sre knowledge file list' "
                       "lists the files in its memory.", errors)
 
+    def test_file_delete_refuses_a_name_that_changes_the_route(self):
+        # requests drops '.' and '..' path segments, so '..' would send DELETE /api/v1/agentmemory/, and an empty name
+        # or '.' DELETE /api/v1/agentmemory/document/.
+        for name in ("", ".", "..", "notes/../..", "a\\b"):
+            with self.subTest(name=name):
+                code, _, errors = self._run("file", "delete", "-n", name, "--yes")
+                self.assertNotEqual(code, 0)
+                self.assertIn("isn't a valid file name: it can't be empty or only dots, or contain '/', '\\' or "
+                              "control characters.", errors)
+        self.assertEqual(self.requests, [])
+
     def test_reindex_names_the_roles_that_can_run_it(self):
         self._route("POST", "/api/v1/agentmemory/rebuildIndex", (403, None))
         code, _, errors = self._run("reindex")

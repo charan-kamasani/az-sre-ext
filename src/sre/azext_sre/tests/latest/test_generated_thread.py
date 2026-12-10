@@ -443,6 +443,16 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertEqual(code, 3)
         self.assertIn(f"Thread '{THREAD}' wasn't found on the agent.", errors)
 
+    def test_hook_enable_and_disable_refuse_a_name_that_changes_the_route(self):
+        # requests drops '.' and '..' path segments, so 'enable -n ..' would send POST .../threads/<id>/activate.
+        for verb in ("enable", "disable"):
+            for name in ("", ".", ".."):
+                with self.subTest(verb=verb, name=name):
+                    code, _, errors = self._run("hook", verb, "-t", THREAD, "-n", name)
+                    self.assertNotEqual(code, 0)
+                    self.assertIn("isn't a valid hook name", errors)
+        self.assertEqual(self.requests, [])
+
     def test_download_file_saves_the_file_the_agents_reply_links(self):
         # The reply links /api/files/<path>, which gets 400 as written; the path works after the thread's ID, with its
         # slashes. The pipeline would fail to decode a type such as image/png, and a web page is a file here.

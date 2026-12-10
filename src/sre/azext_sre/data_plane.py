@@ -603,6 +603,18 @@ def _shown_lines(text):
     return "\n".join("\t".join(_shown(part) for part in line.split("\t")) for line in lines)
 
 
+def _check_path_name(value, what):
+    """Refuse a value that goes in a route's path as one segment, before any request, when it would address something
+    else: requests drops '.' and '..' segments and an empty one leaves the route's own path, so '--name ..' would
+    reach the route's parent. '/' and '\\' would change the path too, and control characters can't be sent. The same
+    rule as custom.py's _require_extension_name."""
+    if (not str(value).strip(" .") or "/" in value or "\\" in value
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+        raise InvalidArgumentValueError(
+            f"'{_shown(value)}' isn't a valid {what}: it can't be empty or only dots, or contain '/', '\\' or "
+            "control characters.")
+
+
 # What Azure CLI says when it can't ask a question.
 _NO_TTY = "Unable to prompt for confirmation as no tty available."
 
@@ -1159,6 +1171,10 @@ class _TogglesHook:
 
     ROLES = WRITE_ROLES
     _hook = None
+
+    def pre_operations(self):
+        _check_path_name(_arg_value(self.ctx.args.name), "hook name")
+        super().pre_operations()
 
     def post_operations(self):
         super().post_operations()
@@ -2360,6 +2376,10 @@ class KnowledgeFileDelete(_AsksFirst, _AgentDataPlaneCommand, _GeneratedKnowledg
 
     ROLES = ADMIN_ROLES
 
+    def pre_operations(self):
+        _check_path_name(_arg_value(self.ctx.args.name), "file name")
+        super().pre_operations()
+
     def _not_found(self, message):
         # The service says "Document '<name>' not found or could not be deleted".
         return ResourceNotFoundError(
@@ -2613,6 +2633,12 @@ class ResponsePlanPreview(_AgentDataPlaneCommand, _GeneratedResponsePlanPreview)
         def content(self):
             return self.ctx.sre_incident_query
 
+    def pre_operations(self):
+        name = _arg_value(self.ctx.args.name)
+        if name is not None:
+            _check_path_name(name, "response plan name")
+        super().pre_operations()
+
     def _criteria(self):
         """The match criteria the command's options give, as 'response-plan create' saves them."""
         criteria = {}
@@ -2716,6 +2742,9 @@ class _OnLiveReports:
         return schema
 
     def pre_operations(self):
+        report_id = _optional_arg(self.ctx.args, "report_id")
+        if report_id is not None:
+            _check_path_name(report_id, "report ID")
         super().pre_operations()
         name = None if self._agent_url_given() else _arg_value(self.ctx.args.agent_name)
         self.ctx.args.agent_id = name or _endpoint_agent_name(self.ctx.sre_agent_endpoint)
