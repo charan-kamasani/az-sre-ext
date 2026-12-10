@@ -76,7 +76,7 @@ before live-testing against a real agent:
 cd src/sre
 python -m build --wheel
 az extension remove --name sre
-az extension add --source dist/sre-1.0.1b1-py3-none-any.whl -y
+az extension add --source dist/sre-1.0.2b1-py3-none-any.whl -y
 ```
 
 Skipping this step silently tests stale code — see
