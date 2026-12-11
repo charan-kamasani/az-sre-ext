@@ -669,7 +669,8 @@ DATA_PLANE_COMMAND_HELP = {
             "the decision, and exit code 0 means only that the approval was recorded; 'az sre thread wait' waits for "
             "the agent's reply. --allow-in-thread also lets the agent make later calls like it in the same thread "
             "without asking: the calls that match the approval's promotionPattern, such as "
-            "RunAzCliWriteCommands(*az tag *).",
+            "RunAzCliWriteCommands(*az tag *). A tool call without a promotionPattern can't be allowed that way, so "
+            "approve refuses --allow-in-thread for it.",
             _ADMIN_ROLE_HELP,
         ],
     },

@@ -2011,7 +2011,7 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
             options=["--allow-in-thread"],
             help="For a tool call: also let the agent make calls like it in the same thread without asking, the "
                  "calls that match the approval's promotionPattern. It doesn't apply to an agent command, or to a "
-                 "tool call that needs an approval each time or waits for authorization.",
+                 "tool call that needs an approval each time, has no promotionPattern or waits for authorization.",
         )
         return schema
 
@@ -2074,8 +2074,14 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
                         f"Tool approval '{approval_id}' needs an approval for each call, so --allow-in-thread can't "
                         "allow calls like it. Approve it without --allow-in-thread.")
                 pattern = approval.get("promotionPattern")
-                allowed = (" It also lets the agent make calls like it in this thread without asking"
-                           + (f": {_shown(pattern)}." if pattern else "."))
+                if not pattern:
+                    # In a live check the service accepted approveScope thread for such a tool call, but saved nothing
+                    # in the thread's permissions, and the record's approveScope stayed none.
+                    raise InvalidArgumentValueError(
+                        f"Tool approval '{approval_id}' has no pattern for calls like it (its promotionPattern is "
+                        "empty), so --allow-in-thread can't allow them in this thread. Approve it without "
+                        "--allow-in-thread.")
+                allowed = f" It also lets the agent make calls like it in this thread without asking: {_shown(pattern)}."
             if not _arg_value(self.ctx.args.yes):
                 statement = (f"The agent is waiting for approval to make this tool call in thread '{thread_id}': "
                              f"{call}.{note} Approving lets it make the call with its own identity.{allowed}")

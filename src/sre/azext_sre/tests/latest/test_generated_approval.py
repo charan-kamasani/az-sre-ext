@@ -756,6 +756,18 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertNotEqual(code, 0)
         self.assertIn("needs an approval for each call, so --allow-in-thread can't allow calls like it", errors)
         self.assertNotIn("POST", [call[0] for call in self._calls()])
+        # Nor can one without a pattern for calls like it: in a live check the service then saved nothing for the
+        # thread. The question doesn't offer it either.
+        self.requests.clear()
+        self._route("GET", MESSAGES, _tool_call_messages(_tool_record("Pending", promotionPattern=None)))
+        with patch("knack.prompting.prompt_y_n", return_value=False) as prompt:
+            code, _, errors = self._run(*approve, "--allow-in-thread", group="approval")
+        self.assertNotEqual(code, 0)
+        self.assertIn(f"Tool approval '{TOOL_APPROVAL}' has no pattern for calls like it (its promotionPattern is "
+                      "empty), so --allow-in-thread can't allow them in this thread. Approve it without "
+                      "--allow-in-thread.", errors)
+        prompt.assert_not_called()
+        self.assertNotIn("POST", [call[0] for call in self._calls()])
 
     def test_approve_authorizes_a_tool_call_with_your_permissions(self):
         approve = ("approve", "-t", THREAD, "--approval-id", TOOL_APPROVAL)

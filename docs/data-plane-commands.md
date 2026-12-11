@@ -893,7 +893,7 @@ a decision ended, in `approve` and `reject`, name this CLI command.
 | `--approval-id` | Yes | | The `id` of the agent command or tool approval from `approval list`, a GUID | Path |
 | `--yes`, `-y` | No | Off | `approve` only; rejecting runs nothing. Without it, the CLI shows the agent command or tool call and asks first, and without a terminal it fails with an error that shows it and names `--yes`. For one waiting for authorization, `--yes` alone fails and names `--use-my-permissions` | |
 | `--use-my-permissions` | No | Off | `approve` only. Approves an agent command or tool call waiting for authorization without the question, with or without `--yes`; it runs with the caller's own permissions. One waiting with status `Pending` runs with the agent's identity, so it doesn't apply, and the CLI warns | |
-| `--allow-in-thread` | No | Off | `approve` only, for a tool call. Also lets the agent make the calls that match the approval's `promotionPattern` in the same thread without asking. The CLI refuses it for a tool call that needs an approval each time (`perInvocationApproval`) or waits for authorization, and warns that it doesn't apply to an agent command | `approveScope: "thread"` |
+| `--allow-in-thread` | No | Off | `approve` only, for a tool call. Also lets the agent make the calls that match the approval's `promotionPattern` in the same thread without asking. The CLI refuses it for a tool call that needs an approval each time (`perInvocationApproval`), has no `promotionPattern` or waits for authorization, and warns that it doesn't apply to an agent command | `approveScope: "thread"` |
 
 REST for agent commands (confirmed):
 - The CLI reads the thread's messages for the agent command, to get its `executionType`, its text
@@ -1041,6 +1041,10 @@ noted):
     (`GET /api/v2/threads/{threadId}/permissions` returned
     `{"allow": ["RunAzCliWriteCommands(*az tag *)"], "ask": [], "deny": []}`), and the agent's next
     tag write in the thread ran without asking. The record's own `approveScope` stayed `none`.
+    For a tool call without a `promotionPattern`, in the lab runs on 2026-12-11, the service also
+    answered 200, but saved nothing: the thread's permissions stayed empty. So `approve` refuses
+    `--allow-in-thread` for such a call, and its question offers it only with a pattern, which it
+    names.
 - `approve` then reads the thread's messages until the record shows the decision, up to 30
   seconds; the record showed the decision at once in the live checks.
 - Approving a tool call that runs a command, such as an Azure CLI write, doesn't run the command:
