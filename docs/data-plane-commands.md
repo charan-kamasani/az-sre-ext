@@ -508,7 +508,8 @@ REST:
 REST: `POST /api/v1/threads/{threadId}/title` with `{"title": "..."}` returns 200 with the thread.
 An empty title, or one over 500 characters, returns 400. A missing thread returns 204 and changes
 nothing, so the CLI treats a 204 as a missing thread and exits with code 3. Renaming didn't change
-`modifiedTimestamp`, so the thread keeps its place in `thread list`.
+`modifiedTimestamp`, so the thread keeps its place in `thread list`. The CLI refuses a title over
+500 characters with its length: Azure CLI's own error quoted the whole title.
 
 ### az sre thread delete (built)
 

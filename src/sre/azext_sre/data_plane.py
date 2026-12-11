@@ -65,7 +65,7 @@ from urllib.parse import quote, unquote, urlparse
 from azure.cli.core.aaz import (
     AAZBoolArg, AAZHttpOperation, AAZIntArg, AAZIntArgFormat, AAZListArg, AAZStrArg, AAZStrArgFormat, AAZUuidArg,
     has_value, register_client, register_command)
-from azure.cli.core.aaz.exceptions import AAZUnknownFieldError
+from azure.cli.core.aaz.exceptions import AAZInvalidArgValueError, AAZUnknownFieldError
 from azure.cli.core.azclierror import (
     AzureInternalError, CLIError, FileOperationError, InvalidArgumentValueError, MutuallyExclusiveArgumentError,
     NoTTYError, RequiredArgumentMissingError, ResourceNotFoundError)
@@ -1172,9 +1172,29 @@ class ThreadCancel(_AgentDataPlaneCommand, _GeneratedThreadCancel):
         return self._result
 
 
+class _NotEchoedLength(AAZStrArgFormat):
+    """AAZStrArgFormat for text that can be long, such as a thread's title. For a value that's too long, AAZ's own
+    error quotes all of it, as a lab run saw for a 501-character title. This error gives its length instead."""
+
+    def __call__(self, ctx, value):
+        data = value._data
+        if isinstance(data, str) and self._max_length is not None and len(data) > self._max_length:
+            raise AAZInvalidArgValueError(
+                f"It's {len(data)} characters long, and the agent takes up to {self._max_length}.")
+        return super().__call__(ctx, value)
+
+
 class ThreadRename(_AgentDataPlaneCommand, _GeneratedThreadRename):
 
     ROLES = WRITE_ROLES
+
+    @classmethod
+    def _build_arguments_schema(cls, *args, **kwargs):
+        if cls._args_schema is not None:
+            return cls._args_schema
+        schema = super()._build_arguments_schema(*args, **kwargs)
+        schema.title._fmt = _NotEchoedLength(max_length=schema.title._fmt._max_length)
+        return schema
 
     def post_operations(self):
         super().post_operations()

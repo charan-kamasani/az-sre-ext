@@ -1447,6 +1447,15 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertEqual(code, 3)
         self.assertIn(f"Thread '{THREAD}' wasn't found", errors)
 
+    def test_rename_refuses_a_long_title_without_echoing_it(self):
+        # AAZ's own error for a value that's too long quotes all of it, as a lab run saw for a 501-character title.
+        title = "x" * 501
+        code, _, errors = self._run("rename", "-t", THREAD, "--title", title)
+        self.assertNotEqual(code, 0)
+        self.assertIn("--title: It's 501 characters long, and the agent takes up to 500.", errors)
+        self.assertNotIn(title, errors)
+        self.assertNotIn("POST", [call[0] for call in self._calls()])
+
     def test_delete_asks_before_deleting_the_thread(self):
         self._route("DELETE", f"{THREADS}/{THREAD}", (204, None))
         # A live report the agent wrote in the thread keeps its link to the thread, which then no longer exists.
