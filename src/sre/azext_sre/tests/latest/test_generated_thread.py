@@ -84,6 +84,22 @@ def _pages(items, writing=None, writing_counts=True, state=None):
     return answer
 
 
+def _thread_states(*states):
+    """An answer to a thread's message requests that moves to the next of states at each check of the state (top=0),
+    each a state and the thread's messages from then on, and keeps the last one. A list request pages through the
+    messages of the current state."""
+    states = list(states)
+    current = []
+
+    def answer(query):
+        top, skip = int(query["top"][0]), int(query.get("skip", ["0"])[0])
+        if not top:
+            current[:] = [states.pop(0) if len(states) > 1 else states[0]]
+        state, messages = current[0]
+        return 200, {"value": messages[skip:skip + top], "state": state}
+    return answer
+
+
 # A message's content fields, as the agent's API returned them in a live run: each is null unless the message
 # carries that content.
 _LIVE_CONTENT_FIELDS = (
@@ -836,16 +852,74 @@ class ThreadCommandTests(AgentApiTestCase):
                  f"The agent is waiting for an approval on thread '{THREAD}' that isn't an agent command, before it "
                  "uses: RestartContainerApp. Approve or reject it in the SRE Agent portal."),
                 ([_message("User", "Tag it"), _tool_approval("RunAzCliWriteCommands", command="az tag update")],
-                 "before it uses: RunAzCliWriteCommands (az tag update). Approve or reject it in the SRE Agent portal."),
-                ([_message("User", "Restart it"), _message("SREAgent", "Restarting.")],
-                 f"The agent is waiting for an approval on thread '{THREAD}', but no agent command or tool call in its "
-                 "messages waits for one. Approve or reject that approval in the SRE Agent portal.")):
+                 "before it uses: RunAzCliWriteCommands (az tag update). Approve or reject it in the SRE Agent portal.")):
             with self.subTest(said=said):
                 self._route("GET", MESSAGES, (200, {"value": messages, "state": "PendingApproval"}))
                 code, _, errors = self._run("wait", "-t", THREAD)
                 self.assertEqual(code, 0, errors)
                 self.assertIn(said, errors)
                 self.assertNotIn("az sre approval", errors)
+
+    def test_wait_keeps_checking_a_pending_approval_with_nothing_waiting(self):
+        # Right after an approved agent command has run, the thread can read PendingApproval for a few seconds with
+        # nothing waiting, until the agent goes on. So wait keeps checking, and gives the reply that follows.
+        ran = _message("SREAgent", "", azCliExecution={"status": "Completed", "command": "az group update -n rg"})
+        asked = [_message("User", "Tag it"), ran]
+        self._use_a_fake_clock()
+        self._route("GET", MESSAGES, _thread_states(
+            ("PendingApproval", asked), ("Idle", [*asked, _message("SREAgent", "Tagged.")])))
+        code, output, errors = self._run("wait", "-t", THREAD)
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(json.loads(output), {"threadId": THREAD, "state": "Idle", "reply": "Tagged."})
+        self.assertNotIn("approval", errors)
+
+        # A thread that still reads that way after 60 seconds, or when --timeout comes first, gets the warning that
+        # points to the portal.
+        for options, sleeps in ((("--interval", "25"), [(25,), (25,), (10,)]),
+                                (("--timeout", "10", "--interval", "4"), [(4,), (4,), (2,)])):
+            with self.subTest(options=options):
+                self.sleep.reset_mock()
+                self._route("GET", MESSAGES, _thread_states(("PendingApproval", asked)))
+                code, output, errors = self._run("wait", "-t", THREAD, *options)
+                self.assertEqual(code, 0, errors)
+                self.assertEqual(json.loads(output)["state"], "PendingApproval")
+                self.assertIn(f"The agent is waiting for an approval on thread '{THREAD}', but no agent command or tool "
+                              "call in its messages waits for one. Approve or reject that approval in the SRE Agent "
+                              "portal.", errors)
+                self.assertEqual([call.args for call in self.sleep.call_args_list], sleeps)
+
+        # The 60 seconds start again when the thread reads that way again after the agent went on.
+        self._route("GET", MESSAGES, _thread_states(
+            ("PendingApproval", asked), *[("Processing", asked)] * 59, *[("PendingApproval", asked)] * 10,
+            ("Idle", [*asked, _message("SREAgent", "Tagged.")])))
+        self.assertEqual(self._invoke("wait", "-t", THREAD)["reply"], "Tagged.")
+
+    def test_send_asks_about_a_pending_approval_with_nothing_waiting_only_after_a_minute(self):
+        # As for wait, a thread that reads PendingApproval with nothing waiting may only not have gone on yet.
+        ran = _message("SREAgent", "", azCliExecution={"status": "Completed", "command": "az group update -n rg"})
+        asked = [_message("User", "Tag it"), ran]
+        send = ("send", "-t", THREAD, "--message", "And?", "--no-wait")
+        self._use_a_fake_clock()
+        self._route("POST", MESSAGES, (201, {"id": EMPTY_ID, "text": "And?"}))
+        self._route("GET", MESSAGES, _thread_states(("PendingApproval", asked), ("Processing", asked)))
+        with patch("knack.prompting.prompt_y_n") as prompt:
+            self._invoke(*send)
+        prompt.assert_not_called()
+        self.assertEqual(self._calls()[-1][:2], ("POST", MESSAGES))
+
+        # After 60 seconds of it, send asks before it cancels whatever the agent waits for.
+        self.requests.clear()
+        self.sleep.reset_mock()
+        self._route("GET", MESSAGES, _thread_states(("PendingApproval", asked)))
+        with patch("knack.prompting.prompt_y_n", return_value=False) as prompt:
+            code, _, errors = self._run(*send)
+        self.assertNotEqual(code, 0)
+        self.assertIn("Operation cancelled", errors)
+        self.assertEqual(prompt.call_args.args[0], f"The agent is waiting for an approval on thread '{THREAD}'. "
+                         "Sending a message cancels the pending approvals and the agent commands waiting on them, and "
+                         "the agent works on your message instead. Send it anyway?")
+        self.assertNotIn("POST", [call[0] for call in self._calls()])
+        self.assertEqual(sum(call.args[0] for call in self.sleep.call_args_list), 60)
 
     def test_wait_says_how_to_answer_a_question(self):
         question = _message("SREAgent", "Question: Red or blue?", userQuestion={

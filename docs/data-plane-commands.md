@@ -283,11 +283,13 @@ REST:
   given, the CLI first reads the state with `GET .../messages?top=0`, and in `PendingApproval` it
   reads the messages and names what waits in them: each agent command waiting for approval or for
   authorization, as `approval list` lists them, and each tool call waiting for approval. Then it
-  asks before sending. Without a terminal, it fails with an error that names them and says that
-  `--yes` sends the message anyway, which cancels them. The question shows the
-  characters in those commands that aren't printable, such as a carriage return or an escape
-  sequence, as escapes such as `\r` or `\x1b`, so the terminal can't be made to show a different
-  command.
+  asks before sending. When nothing waits in them, it reads the thread again every second, as
+  `thread wait` does, and asks only if the thread still reads `PendingApproval` after 60 seconds;
+  when the state changes first, it sends without asking. Without a terminal, it fails with an
+  error that names what waits and says that `--yes` sends the message anyway, which cancels it. The
+  question shows the characters in those commands that aren't printable, such as a carriage return
+  or an escape sequence, as escapes such as `\r` or `\x1b`, so the terminal can't be made to show a
+  different command.
 - Unless `--no-wait` is given, the CLI then waits like `thread wait`. Output as for `create`,
   including when the wait fails after the message was sent.
 
@@ -351,7 +353,10 @@ REST:
   command waiting for a decision can be anywhere in it. It says what the thread waits for:
   commands waiting for approval, with `approval list`, `approve` and `reject`; commands waiting for
   authorization, with `approve --use-my-permissions`; and tool calls waiting for approval, with the
-  portal. When none of these is there, it points to the portal for that approval. On `Waiting`, it
+  portal. Right after an approved agent command has run, a thread can read `PendingApproval` for a
+  few seconds with nothing waiting (see `approval list`). So when none of these is there, the CLI
+  keeps checking, and points to the portal for that approval only if the thread still reads that
+  way after 60 seconds, or when `--timeout` comes first. On `Waiting`, it
   prints the question with its options and the `thread send` command that answers it. If the
   service reports `Failed`, the command fails, with the agent's last reply as the reason. Commands,
   questions and that reply show the characters that aren't printable as escapes, as `send`'s

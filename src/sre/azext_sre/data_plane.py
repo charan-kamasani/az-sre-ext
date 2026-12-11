@@ -556,6 +556,15 @@ def _pending_questions(messages):
             yield _shown_lines(question["question"]) + (f" ({', '.join(options)})" if options else "")
 
 
+def _nothing_waits(thread_id, state, messages):
+    """Whether the thread reads PendingApproval although nothing in its messages waits for a decision.
+
+    Right after an approved agent command has run, a thread can read that for a few seconds, until the agent goes on.
+    So 'thread wait' and 'thread send' keep checking such a thread, and take it as waiting for an approval only once it
+    has read that way for NOT_STARTED_SECONDS."""
+    return state == "PendingApproval" and not any(_waits_for(thread_id, messages))
+
+
 @register_command("sre thread wait", is_preview=True)
 class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMessages):
     __doc__ = f"""Wait until the agent stops working on a thread.
@@ -620,6 +629,8 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
         interval = _arg_value(self.ctx.args.interval)
         start = time.monotonic()
         started = False
+        # When the thread began to read PendingApproval with nothing waiting (see _nothing_waits), or None.
+        nothing_waits_since = None
         self._from = 0
         progress = self.cli_ctx.get_progress_controller()
         progress.begin()
@@ -632,7 +643,20 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
                 if state == "Processing":
                     started = True
                 elif started or self._answered():
-                    break
+                    # An agent command waiting for a decision can be anywhere in the thread, as 'thread send' and
+                    # 'approval list' find it. So while the thread waits for an approval, read all of it. The reply
+                    # still starts after the last user message.
+                    messages = self._list_messages(skip=0 if state == "PendingApproval" else self._from)
+                    if not _nothing_waits(thread_id, state, messages):
+                        break
+                    now = time.monotonic()
+                    nothing_waits_since = now if nothing_waits_since is None else nothing_waits_since
+                    deadline = min(nothing_waits_since + NOT_STARTED_SECONDS, start + timeout)
+                    if now >= deadline:
+                        break
+                    time.sleep(min(interval, deadline - now))
+                    continue
+                nothing_waits_since = None
                 elapsed = time.monotonic() - start
                 limit = timeout if started else min(timeout, NOT_STARTED_SECONDS)
                 if elapsed >= limit:
@@ -649,10 +673,6 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
                 time.sleep(min(interval, limit - elapsed))
         finally:
             progress.end()
-        # An agent command waiting for a decision can be anywhere in the thread, as 'thread send' and 'approval list'
-        # find it. So while the thread waits for an approval, read all of it. The reply still starts after the last
-        # user message.
-        messages = self._list_messages(skip=0 if state == "PendingApproval" else self._from)
         reply, replies = _reply(messages)
         if state == "Failed":
             raise CLIError(f"The agent's run on thread '{thread_id}' failed."
@@ -800,16 +820,33 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
 
     def _confirm(self, thread_id):
         """Ask first when the thread waits for an approval: the service cancels the pending approvals and the agent
-        commands waiting on them, and runs the new message instead."""
+        commands waiting on them, and runs the new message instead. A thread that reads PendingApproval with nothing
+        waiting gets the question only once it has read that way for NOT_STARTED_SECONDS (see _nothing_waits)."""
         # Only an approval needs the question. The message is sent even when the thread reads Processing, since the
         # agent can finish before the message arrives; if it hasn't, the service answers 422 (see _general_error).
-        thread = self._call(_ThreadState, thread_id=thread_id)
-        if thread["state"] == "PendingApproval":
-            waiting = " ".join(sentence for _, sentence in _waits_for(thread_id, thread["messages"]))
-            statement = ((waiting or f"The agent is waiting for an approval on thread '{thread_id}'.")
-                         + " Sending a message cancels the pending approvals and the agent commands waiting on them, "
-                         "and the agent works on your message instead.")
-            _ask(f"{statement} Send it anyway?", f"{statement} To send it anyway, which cancels them, use --yes.")
+        start = time.monotonic()
+        progress = None
+        try:
+            while True:
+                thread = self._call(_ThreadState, thread_id=thread_id)
+                if thread["state"] != "PendingApproval":
+                    return
+                if (not _nothing_waits(thread_id, thread["state"], thread["messages"])
+                        or time.monotonic() - start >= NOT_STARTED_SECONDS):
+                    break
+                if progress is None:
+                    progress = self.cli_ctx.get_progress_controller()
+                    progress.begin()
+                progress.add(message="Checking what the agent is waiting for")
+                time.sleep(WAIT_INTERVAL_SECONDS)
+        finally:
+            if progress is not None:
+                progress.end()
+        waiting = " ".join(sentence for _, sentence in _waits_for(thread_id, thread["messages"]))
+        statement = ((waiting or f"The agent is waiting for an approval on thread '{thread_id}'.")
+                     + " Sending a message cancels the pending approvals and the agent commands waiting on them, and "
+                     "the agent works on your message instead.")
+        _ask(f"{statement} Send it anyway?", f"{statement} To send it anyway, which cancels them, use --yes.")
 
     def post_operations(self):
         super().post_operations()
