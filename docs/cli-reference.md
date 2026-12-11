@@ -1637,7 +1637,7 @@ Prints the memory's settings, with the indexer's status under indexer. indexer.l
 
 Let the agent monitor resources outside its resource group.
 
-Grants/revokes the built-in 'Reader' + 'Monitoring Contributor' roles together on a subscription, resource group, or management group. Use --roles to pick different roles, e.g. Contributor or Monitoring Reader. Defaults to the system-assigned identity, or, on an agent without one, to its only user-assigned identity. Use --identity with an assigned user-assigned identity's ARM resource ID to target it instead.
+Grants/revokes the built-in 'Reader' + 'Monitoring Contributor' roles together on a subscription, resource group, or management group, and adds the scope to or removes it from the agent's managed resources, which the portal lists on its Managed resources page. Use --roles to pick different roles, e.g. Contributor or Monitoring Reader. Defaults to the system-assigned identity, or, on an agent without one, to its only user-assigned identity. Use --identity with an assigned user-assigned identity's ARM resource ID to target it instead.
 
 | Verb | Exact syntax |
 | --- | --- |
@@ -1649,7 +1649,7 @@ Grants/revokes the built-in 'Reader' + 'Monitoring Contributor' roles together o
 
 Give the agent Reader and Monitoring Contributor on a scope.
 
-Targets the system-assigned identity by default, or, on an agent without one, its only user-assigned identity. Use --identity to select an assigned user-assigned identity without changing runtime settings. Use --roles to grant a different set of roles.
+It also adds the scope to the agent's managed resources, which the portal lists on its Managed resources page and the agent's knowledge graph reads with its own identity. On an agent without a knowledge-graph identity, the identity this CLI command grants the roles to becomes it. Waits until the agent has saved the change, which takes about a minute. Targets the system-assigned identity by default, or, on an agent without one, its only user-assigned identity. Use --identity to select an assigned user-assigned identity. Use --roles to grant a different set of roles.
 
 **Syntax**
 
@@ -1657,7 +1657,7 @@ Targets the system-assigned identity by default, or, on an agent without one, it
 
 | Option / aliases | Type | Required | Default | Allowed values | Description |
 | --- | --- | --- | --- | --- | --- |
-| `--identity` | String | No |  |  | Agent identity to target: 'system', or the full ARM resource ID of an assigned user-assigned identity. Default: the system-assigned identity, or, on an agent without one, its only user-assigned identity. Does not change the agent's runtime identity. |
+| `--identity` | String | No |  |  | Agent identity to target: 'system', or the full ARM resource ID of an assigned user-assigned identity. Default: the system-assigned identity, or, on an agent without one, its only user-assigned identity. Doesn't change the agent's runtime identity, except that grant makes it the knowledge-graph identity of an agent that has none. |
 | `-n`, `--name`, `--agent-name` | String | Yes |  |  | Name of the SRE Agent. |
 | `--resource-group`, `-g` | String | Yes |  |  | Resource group of the SRE Agent (NOT the target scope -- use --target-rg for that). |
 | `--scope` | String | No |  |  | Full resource ID of the scope to grant access on/from. Alternative to --target-subscription/--target-rg/--management-group. |
@@ -1705,7 +1705,7 @@ Targets the system-assigned identity by default, or, on an agent without one, it
 
 List the scopes the agent's managed identity can access.
 
-Shows role assignments under the current subscription for the selected identity, not just Reader and Monitoring Contributor. Defaults to the system-assigned identity, or, on an agent without one, to its only user-assigned identity. Use --identity to select an assigned user-assigned identity.
+Shows role assignments under the current subscription for the selected identity, not just Reader and Monitoring Contributor. Each has managedResource: whether its scope is one of the agent's managed resources, which the portal lists on its Managed resources page. Managed resources no listed assignment is on follow, with only scope and managedResource. Defaults to the system-assigned identity, or, on an agent without one, to its only user-assigned identity. Use --identity to select an assigned user-assigned identity.
 
 **Syntax**
 
@@ -1713,7 +1713,7 @@ Shows role assignments under the current subscription for the selected identity,
 
 | Option / aliases | Type | Required | Default | Allowed values | Description |
 | --- | --- | --- | --- | --- | --- |
-| `--identity` | String | No |  |  | Agent identity to target: 'system', or the full ARM resource ID of an assigned user-assigned identity. Default: the system-assigned identity, or, on an agent without one, its only user-assigned identity. Does not change the agent's runtime identity. |
+| `--identity` | String | No |  |  | Agent identity to target: 'system', or the full ARM resource ID of an assigned user-assigned identity. Default: the system-assigned identity, or, on an agent without one, its only user-assigned identity. Doesn't change the agent's runtime identity, except that grant makes it the knowledge-graph identity of an agent that has none. |
 | `-n`, `--name`, `--agent-name` | String | Yes |  |  | Name of the SRE Agent. |
 | `--resource-group`, `-g` | String | Yes |  |  | Resource group of the SRE Agent. |
 
@@ -1735,7 +1735,7 @@ Shows role assignments under the current subscription for the selected identity,
 
 Remove the agent's Reader and Monitoring Contributor on a scope.
 
-Only removes these two roles (or the ones given with --roles) for the selected identity on the exact requested scope. Other identities, roles, and scopes are unaffected. Defaults to the system-assigned identity, or, on an agent without one, to its only user-assigned identity.
+First takes the scope off the agent's managed resources, which the portal lists on its Managed resources page, even when --roles names only some of its roles, and waits until the agent has saved that, about a minute. Then removes these two roles (or the ones given with --roles) for the selected identity on the exact requested scope. Other identities, roles, and scopes are unaffected. Defaults to the system-assigned identity, or, on an agent without one, to its only user-assigned identity.
 
 **Syntax**
 
@@ -1743,7 +1743,7 @@ Only removes these two roles (or the ones given with --roles) for the selected i
 
 | Option / aliases | Type | Required | Default | Allowed values | Description |
 | --- | --- | --- | --- | --- | --- |
-| `--identity` | String | No |  |  | Agent identity to target: 'system', or the full ARM resource ID of an assigned user-assigned identity. Default: the system-assigned identity, or, on an agent without one, its only user-assigned identity. Does not change the agent's runtime identity. |
+| `--identity` | String | No |  |  | Agent identity to target: 'system', or the full ARM resource ID of an assigned user-assigned identity. Default: the system-assigned identity, or, on an agent without one, its only user-assigned identity. Doesn't change the agent's runtime identity, except that grant makes it the knowledge-graph identity of an agent that has none. |
 | `-n`, `--name`, `--agent-name` | String | Yes |  |  | Name of the SRE Agent. |
 | `--resource-group`, `-g` | String | Yes |  |  | Resource group of the SRE Agent (NOT the target scope -- use --target-rg for that). |
 | `--scope` | String | No |  |  | Full resource ID of the scope to revoke access on/from. Alternative to --target-subscription/--target-rg/--management-group. |

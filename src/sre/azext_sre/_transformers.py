@@ -71,12 +71,16 @@ def managed_resource_list_table_format(result):
     """Curated columns for 'sre managed-resource list': what external scope
     the agent's own identity can reach, and with what role -- the
     principal here is always the agent's own identity, so PrincipalName
-    (a GUID/app-id, not human-readable) is omitted as noise.
+    (a GUID/app-id, not human-readable) is omitted as noise. ManagedResource
+    says whether the scope is on the portal's Managed resources page; a
+    managed resource without a listed role assignment has only that and its
+    scope.
     """
     return [
         OrderedDict([
             ("Scope", item.get("scope")),
             ("Role", item.get("roleDefinitionName")),
+            ("ManagedResource", item.get("managedResource")),
             ("PrincipalType", item.get("principalType")),
             ("GrantedOn", _short_timestamp(item.get("createdOn"))),
         ])

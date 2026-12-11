@@ -10,6 +10,9 @@ import unittest
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import urlsplit
+
+import requests
 
 from azure.cli.core import get_default_cli
 from azure.cli.core.extension import DevExtension
@@ -27,6 +30,8 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
     )
     OTHER_UAMI_ID = UAMI_ID.rsplit("/", 1)[0] + "/other"
     SCOPE = f"/subscriptions/{SUBSCRIPTION}/resourceGroups/monitored-rg"
+    AGENT_ID = f"/subscriptions/{SUBSCRIPTION}/resourceGroups/agent-rg/providers/Microsoft.App/agents/testagent"
+    OPERATION_PATH = f"/subscriptions/{SUBSCRIPTION}/providers/Microsoft.App/locations/eastus2/sreAgentOperationStatuses/op"
 
     def setUp(self):
         stack = ExitStack()
@@ -46,11 +51,14 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         stack.enter_context(patch("azure.cli.core.MainCommandsLoader._load_modules", return_value=[]))
         stack.enter_context(patch("azure.cli.core.util.handle_version_update"))
         stack.enter_context(patch("azure.cli.core.util.show_updates_available"))
-        # Below both azure-core's Session.request and send_raw_request's Session.send.
-        self.http = stack.enter_context(patch(
-            "requests.adapters.HTTPAdapter.send",
-            side_effect=AssertionError("Managed-resource CLI tests must not use the network."),
-        ))
+        # Below both azure-core's Session.request and send_raw_request's Session.send. Only the
+        # agent update that saves its managed resources, and that update's status, reach Azure.
+        stack.enter_context(patch(
+            "requests.adapters.HTTPAdapter.send", lambda adapter, request, **kwargs: self._arm(request)))
+        stack.enter_context(patch(
+            "azure.cli.core._profile.Profile.get_raw_token",
+            return_value=(("Bearer", "fake-token", {}), self.SUBSCRIPTION, "tenant")))
+        stack.enter_context(patch("time.sleep"))
         stack.enter_context(patch("azext_sre.custom._cli_invoke", self._nested_command))
         self.agent = {
             "identity": {
@@ -73,10 +81,81 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         self.assignments = []
         self.role_commands = []
         self.next_assignment_id = 0
+        self.agent_updates = []
+        self.operation_outcome = "Succeeded"
+        self.operation = None
+        self.unexpected_requests = []
 
     def tearDown(self):
-        self.assertFalse(self.http.called, "A supposedly offline test attempted a network request.")
-        self.assertEqual(self.agent["properties"], self.runtime_configuration)
+        self.assertEqual(self.unexpected_requests, [], "A CLI command made a request the fake doesn't model.")
+        # Only the managed resources change, unless a test says so.
+        properties = copy.deepcopy(self.agent["properties"])
+        properties.get("knowledgeGraphConfiguration", {}).pop("managedResources", None)
+        self.assertEqual(properties, self.runtime_configuration)
+
+    @staticmethod
+    def _reply(request, status, payload=None, headers=None):
+        response = requests.Response()
+        response.status_code = status
+        response.reason = {200: "OK", 202: "Accepted", 400: "Bad Request", 409: "Conflict"}[status]
+        response._content = json.dumps(payload).encode() if payload is not None else b""
+        response.headers["Content-Type"] = "application/json"
+        response.headers.update(headers or {})
+        response.url = request.url
+        response.request = request
+        response.encoding = "utf-8"
+        return response
+
+    def _arm(self, request):
+        """The agent's ARM PATCH and its operation status, as the service answered them in a live check."""
+        url = urlsplit(request.url)
+        if url.hostname == "management.azure.com" and request.method == "PATCH" and url.path == self.AGENT_ID:
+            return self._update_agent(request)
+        if url.hostname == "management.azure.com" and request.method == "GET" and url.path == self.OPERATION_PATH:
+            statuses, configuration = self.operation
+            status = statuses.pop(0)
+            if status != "InProgress":
+                self.operation = None
+                if status == "Succeeded":
+                    self.agent["properties"]["knowledgeGraphConfiguration"] = configuration
+            payload = {"status": status}
+            if status == "Failed":
+                payload["error"] = {"code": "InternalServerError", "message": "Something went wrong."}
+            return self._reply(request, 200, payload)
+        self.unexpected_requests.append(f"{request.method} {request.url}")
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    def _update_agent(self, request):
+        if self.operation is not None:
+            return self._reply(request, 409, {"error": {
+                "code": "OperationConflict", "message": "Agent 'testagent' is currently being provisioned."}})
+        configuration = json.loads(request.body)["properties"]["knowledgeGraphConfiguration"]
+        self.agent_updates.append(copy.deepcopy(configuration))
+        identity = configuration.get("identity") or ""
+        attached = self.agent["identity"].get("userAssignedIdentities") or {}
+        if not (identity.casefold() == "system" and self.agent["identity"].get("principalId")
+                or any(key.casefold() == identity.casefold() for key in attached)):
+            return self._reply(request, 400, {"error": {
+                "code": "InvalidIdentity",
+                "message": f"The identity value '{identity}' of 'KnowledgeGraphConfiguration' is invalid: "
+                           "the referenced managed identity must be set in the agent."}})
+        scopes = []
+        for scope in configuration.get("managedResources") or []:
+            if scope.casefold() not in {kept.casefold() for kept in scopes}:
+                scopes.append(scope)
+        self.operation = (["InProgress", self.operation_outcome], {"identity": identity, "managedResources": scopes})
+        return self._reply(request, 202, headers={
+            "Azure-AsyncOperation": f"https://management.azure.com{self.OPERATION_PATH}?api-version=2026-01-01",
+            "Retry-After": "15"})
+
+    def _managed_resources(self):
+        return self.agent["properties"].get("knowledgeGraphConfiguration", {}).get("managedResources")
+
+    @staticmethod
+    def _listed_assignments(output):
+        """The role assignments 'managed-resource list' printed, without their managedResource flags."""
+        return [{key: value for key, value in item.items() if key != "managedResource"}
+                for item in json.loads(output) if "roleDefinitionName" in item]
 
     def _add_assignment(self, principal, role, scope):
         self.next_assignment_id += 1
@@ -95,6 +174,8 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         self.assertNotEqual(args[:1], ("ad",), f"Microsoft Graph command: {args}")
         if args[:3] == ("sre", "identity", "show"):
             return copy.deepcopy(self.agent["identity"])
+        if args[:3] == ("sre", "agent", "show"):
+            return {"id": self.AGENT_ID, "name": "testagent", **copy.deepcopy(self.agent)}
         if args[:2] == ("account", "show"):
             subscription = args[args.index("--subscription") + 1]
             self.assertIn(subscription, ("target-sub", self.SUBSCRIPTION))
@@ -173,7 +254,7 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         for arguments in ([], ["--identity", "system"]):
             with self.subTest(arguments=arguments):
                 output, _ = self._invoke("list", *arguments)
-                self.assertCountEqual(json.loads(output), granted)
+                self.assertCountEqual(self._listed_assignments(output), granted)
         output, _ = self._invoke("revoke", "--scope", self.SCOPE)
         self.assertEqual(output.strip(), "")
         self.assertEqual(self.assignments, [])
@@ -221,7 +302,7 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
             },
         )
         output, _ = self._invoke("list", "--identity", self.UAMI_ID)
-        self.assertCountEqual(json.loads(output), [preserved[2], preserved[3], preserved[4], *granted])
+        self.assertCountEqual(self._listed_assignments(output), [preserved[2], preserved[3], preserved[4], *granted])
         self._invoke("revoke", "--identity", self.UAMI_ID, "--scope", self.SCOPE)
         self.assertEqual(self.assignments, preserved)
 
@@ -231,7 +312,7 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         self.assertEqual({item["principalId"] for item in granted}, {self.OTHER_PRINCIPAL})
         self.assertCountEqual(self.assignments, granted)
         output, _ = self._invoke("list", "--identity", self.OTHER_UAMI_ID)
-        self.assertCountEqual(json.loads(output), granted)
+        self.assertCountEqual(self._listed_assignments(output), granted)
         self._invoke("revoke", "--identity", self.OTHER_UAMI_ID, "--scope", self.SCOPE)
         self.assertEqual(self.assignments, [])
 
@@ -240,7 +321,7 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         self.agent["identity"]["type"] = "UserAssigned"
         self._invoke("grant", "--identity", self.UAMI_ID, "--scope", self.SCOPE)
         output, _ = self._invoke("list", "--identity", self.UAMI_ID)
-        granted = json.loads(output)
+        granted = self._listed_assignments(output)
         self.assertEqual({item["principalId"] for item in granted}, {self.UAMI_PRINCIPAL})
         self.assertEqual(len(granted), 2)
         for action in ("grant", "list", "revoke"):
@@ -260,7 +341,7 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         self.assertEqual({item["principalId"] for item in json.loads(output)}, {self.UAMI_PRINCIPAL})
         self.assertIn(f"user-assigned identity '{self.UAMI_ID}'", errors)
         output, _ = self._invoke("list")
-        self.assertCountEqual(json.loads(output), self.assignments)
+        self.assertCountEqual(self._listed_assignments(output), self.assignments)
         self._invoke("revoke", "--scope", self.SCOPE)
         self.assertEqual(self.assignments, [])
         # Asking for the system-assigned identity still fails.
@@ -374,6 +455,73 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
                 with self.subTest(arguments=arguments, action=action):
                     self._invoke(action, "--identity", self.UAMI_ID, *arguments, succeeds=False)
                     self.assertEqual(self.assignments, preserved)
+
+    def test_grant_lists_the_scope_on_the_managed_resources_page_and_revoke_takes_it_off(self):
+        # The knowledge graph reads as the user-assigned identity, as on an agent made in the portal.
+        _, errors = self._invoke("grant", "--scope", self.SCOPE)
+        self.assertEqual(self._managed_resources(), [self.SCOPE])
+        self.assertIn(f"reads its managed resources as user-assigned identity '{self.UAMI_ID}'", errors)
+        self.assertIn(f"--identity {self.UAMI_ID}", errors)
+        output, _ = self._invoke("list")
+        self.assertEqual({(item["roleDefinitionName"], item["managedResource"]) for item in json.loads(output)},
+                         {("Reader", True), ("Monitoring Contributor", True)})
+        self._invoke("revoke", "--scope", self.SCOPE)
+        self.assertEqual(self._managed_resources(), [])
+        self.assertEqual(self.assignments, [])
+        # The service replaces the whole configuration, so the identity goes with every list.
+        self.assertEqual(self.agent_updates, [{"identity": self.UAMI_ID, "managedResources": [self.SCOPE]},
+                                              {"identity": self.UAMI_ID, "managedResources": []}])
+
+    def test_an_agent_without_a_knowledge_graph_identity_gets_the_granted_one(self):
+        # As 'az sre agent create' leaves an agent. The service refuses managed resources without an identity.
+        for identity, uami_only in (("system", False), (self.UAMI_ID, True)):
+            with self.subTest(identity=identity):
+                self.agent["properties"].pop("knowledgeGraphConfiguration", None)
+                if uami_only:
+                    self.agent["identity"] = {"type": "UserAssigned", "userAssignedIdentities": {
+                        self.UAMI_ID: self.agent["identity"]["userAssignedIdentities"][self.UAMI_ID]}}
+                self._invoke("grant", "--scope", self.SCOPE)
+                self.assertEqual(self.agent["properties"]["knowledgeGraphConfiguration"],
+                                 {"identity": identity, "managedResources": [self.SCOPE]})
+                self._invoke("revoke", "--scope", self.SCOPE)
+                self.assertEqual(self.agent["properties"]["knowledgeGraphConfiguration"],
+                                 {"identity": identity, "managedResources": []})
+
+    def test_list_shows_managed_resources_with_and_without_role_assignments(self):
+        portal_scope = "/providers/Microsoft.Management/managementGroups/portal-mg"
+        self.agent["properties"]["knowledgeGraphConfiguration"]["managedResources"] = [self.SCOPE.upper(), portal_scope]
+        listed = self._add_assignment(self.UAMI_PRINCIPAL, "Reader", self.SCOPE)
+        unlisted = self._add_assignment(self.UAMI_PRINCIPAL, "Reader", f"/subscriptions/{self.SUBSCRIPTION}")
+        output, errors = self._invoke("list", "--identity", self.UAMI_ID)
+        self.assertCountEqual(json.loads(output), [
+            dict(listed, managedResource=True), dict(unlisted, managedResource=False),
+            {"scope": portal_scope, "managedResource": True}])
+        self.assertNotIn("reads its managed resources", errors)
+        _, errors = self._invoke("list")
+        self.assertIn(f"reads its managed resources as user-assigned identity '{self.UAMI_ID}'", errors)
+        self.assertEqual(self.agent_updates, [])
+
+    def test_a_listed_scope_or_an_unlisted_revoke_sends_no_agent_update(self):
+        self.agent["properties"]["knowledgeGraphConfiguration"]["managedResources"] = [self.SCOPE.upper()]
+        self._invoke("grant", "--identity", self.UAMI_ID, "--scope", self.SCOPE)
+        other = f"/subscriptions/{self.SUBSCRIPTION}/resourceGroups/other-rg"
+        for role in ("Reader", "Monitoring Contributor"):
+            self._add_assignment(self.UAMI_PRINCIPAL, role, other)
+        self._invoke("revoke", "--identity", self.UAMI_ID, "--scope", other)
+        self.assertEqual(self.agent_updates, [])
+        self.assertEqual({assignment["scope"] for assignment in self.assignments}, {self.SCOPE})
+
+    def test_a_failed_agent_update_is_reported_and_running_grant_again_finishes_it(self):
+        self.operation_outcome = "Failed"
+        _, errors = self._invoke("grant", "--identity", self.UAMI_ID, "--scope", self.SCOPE, succeeds=False)
+        self.assertIn(f"The roles on '{self.SCOPE}' were granted, but adding the scope to the managed resources "
+                      "of agent 'testagent' failed: The agent's update failed: Something went wrong.", errors)
+        self.assertEqual(len(self.assignments), 2)
+        self.assertIsNone(self._managed_resources())
+        self.operation_outcome = "Succeeded"
+        self._invoke("grant", "--identity", self.UAMI_ID, "--scope", self.SCOPE)
+        self.assertEqual(self._managed_resources(), [self.SCOPE])
+        self.assertEqual(len(self.assignments), 2)
 
 
 if __name__ == "__main__":
