@@ -3575,7 +3575,13 @@ def _resolve_managed_resource_scope(cli_ctx, scope, target_subscription, target_
 
 
 def _resolve_agent_principal_id(cli_ctx, agent_name, resource_group, identity=None):
-    """Resolve a selected identity from the agent's attached ARM metadata.
+    """The principal ID of the identity _resolve_agent_identity selects."""
+    return _resolve_agent_identity(cli_ctx, agent_name, resource_group, identity)[1]
+
+
+def _resolve_agent_identity(cli_ctx, agent_name, resource_group, identity=None):
+    """Resolve a selected identity from the agent's attached ARM metadata, as
+    ('system' or the attached user-assigned identity's resource ID, principal ID).
 
     Without a selection it's the system-assigned identity, regardless of the
     identities selected in the agent's runtime configuration, or, on an agent
@@ -3609,6 +3615,7 @@ def _resolve_agent_principal_id(cli_ctx, agent_name, resource_group, identity=No
         is_system = selector == "system"
     if is_system:
         selected = assigned
+        selection = "system"
         description = "system-assigned identity"
     else:
         user_assigned = assigned.get("userAssignedIdentities", {})
@@ -3625,6 +3632,7 @@ def _resolve_agent_principal_id(cli_ctx, agent_name, resource_group, identity=No
                 "Use 'az sre identity show' to find an assigned identity."
             )
         selected = user_assigned[assigned_id]
+        selection = assigned_id
         description = f"user-assigned identity '{assigned_id}'"
 
     principal_id = selected.get("principalId") if isinstance(selected, dict) else None
@@ -3640,7 +3648,7 @@ def _resolve_agent_principal_id(cli_ctx, agent_name, resource_group, identity=No
             "in 'az sre identity show'."
         )
     logger.warning("Using agent '%s' %s (principal ID: %s).", agent_name, description, principal_id)
-    return principal_id
+    return selection, principal_id
 
 
 def _default_agent_identity(agent_name, assigned):
@@ -3679,6 +3687,126 @@ def _resolve_agent_resource_id(cli_ctx, agent_name, resource_group):
     return resource_id
 
 
+# The agent's managed resources (properties.knowledgeGraphConfiguration.managedResources) are
+# the scopes the portal lists on its Managed resources page and the agent's knowledge graph reads,
+# as the identity knowledgeGraphConfiguration names. Checked live on 2026-12-11: the service
+# replaces knowledgeGraphConfiguration as a whole and refuses it without an identity that's
+# "system" or a user-assigned identity assigned to the agent; it doesn't check the scopes; and a
+# change is a 202 operation that took 30 to 95 seconds, during which the agent refuses other
+# changes with OperationConflict.
+AGENT_UPDATE_TIMEOUT_SECONDS = 10 * 60
+
+
+def _knowledge_graph_configuration(agent):
+    """The agent's knowledge-graph identity ('' when it has none) and managed resources."""
+    properties = agent.get("properties") if isinstance(agent, dict) else None
+    configuration = properties.get("knowledgeGraphConfiguration") if isinstance(properties, dict) else None
+    configuration = configuration if isinstance(configuration, dict) else {}
+    identity = configuration.get("identity")
+    scopes = configuration.get("managedResources")
+    return (identity if isinstance(identity, str) else "",
+            [scope for scope in scopes if isinstance(scope, str)] if isinstance(scopes, list) else [])
+
+
+def _same_scope(first, second):
+    return first.rstrip("/").casefold() == second.rstrip("/").casefold()
+
+
+def _identity_description(selection):
+    if selection.casefold() == "system":
+        return "the system-assigned identity"
+    return f"user-assigned identity '{selection}'"
+
+
+def _managed_resources_agent(cli_ctx, agent_name, resource_group):
+    """The agent as 'sre agent show' reads it now, so a change keeps the latest managed resources."""
+    agent = _cli_invoke(cli_ctx, "sre", "agent", "show", "--name", agent_name, "--resource-group", resource_group)
+    if not isinstance(agent, dict) or not agent.get("id"):
+        raise CLIError(f"Could not read agent '{agent_name}' via 'az sre agent show'.")
+    return agent
+
+
+def _warn_if_read_as_another_identity(agent_name, knowledge_identity, identity, to_do):
+    if knowledge_identity and knowledge_identity.casefold() != identity.casefold():
+        logger.warning(
+            "Agent '%s' reads its managed resources as %s, not as the identity used here. To %s, "
+            "run the CLI command again with --identity %s.",
+            agent_name, _identity_description(knowledge_identity), to_do, knowledge_identity)
+
+
+def _retry_after_seconds(response):
+    try:
+        return min(max(int(response.headers.get("Retry-After")), 1), 30)
+    except (TypeError, ValueError):
+        return 5
+
+
+def _save_knowledge_graph_configuration(cli_ctx, agent_id, identity, scopes):
+    """Send the agent's whole knowledgeGraphConfiguration and wait until the service has applied it."""
+    import time
+
+    resource_manager = cli_ctx.cloud.endpoints.resource_manager.rstrip("/")
+    response = send_raw_request(
+        cli_ctx, "PATCH", f"{resource_manager}{agent_id}?api-version={API_VERSION}",
+        headers=["Content-Type=application/json"],
+        body=json.dumps({"properties": {"knowledgeGraphConfiguration": {
+            "identity": identity, "managedResources": scopes}}}))
+    status_url = response.headers.get("Azure-AsyncOperation")
+    if response.status_code != 202 or not status_url:
+        return
+    deadline = time.monotonic() + AGENT_UPDATE_TIMEOUT_SECONDS
+    while True:
+        time.sleep(_retry_after_seconds(response))
+        response = send_raw_request(cli_ctx, "GET", status_url)
+        operation = response.json() if response.content else {}
+        status = operation.get("status") if isinstance(operation, dict) else None
+        if status == "Succeeded":
+            return
+        if status in ("Failed", "Canceled"):
+            error = operation.get("error")
+            message = error.get("message") if isinstance(error, dict) else None
+            raise CLIError(f"The agent's update {status.lower()}: {message or 'no reason given'}")
+        if time.monotonic() >= deadline:
+            raise CLIError(
+                f"The agent's update didn't finish within {AGENT_UPDATE_TIMEOUT_SECONDS // 60} minutes.")
+
+
+def _add_managed_resource(cli_ctx, agent_name, resource_group, scope, identity):
+    """Add scope to the agent's managed resources unless it's there. An agent without a
+    knowledge-graph identity gets `identity`, the one the roles went to: the service needs one."""
+    agent = _managed_resources_agent(cli_ctx, agent_name, resource_group)
+    knowledge_identity, scopes = _knowledge_graph_configuration(agent)
+    _warn_if_read_as_another_identity(agent_name, knowledge_identity, identity, "grant the roles to it")
+    if any(_same_scope(scope, listed) for listed in scopes):
+        return
+    _save_knowledge_graph_configuration(cli_ctx, agent["id"], knowledge_identity or identity, scopes + [scope])
+
+
+def _remove_managed_resource(cli_ctx, agent_name, resource_group, scope, identity):
+    """Take scope off the agent's managed resources. True if it was there."""
+    agent = _managed_resources_agent(cli_ctx, agent_name, resource_group)
+    knowledge_identity, scopes = _knowledge_graph_configuration(agent)
+    _warn_if_read_as_another_identity(agent_name, knowledge_identity, identity, "remove its roles")
+    kept = [listed for listed in scopes if not _same_scope(scope, listed)]
+    if len(kept) == len(scopes):
+        return False
+    _save_knowledge_graph_configuration(cli_ctx, agent["id"], knowledge_identity, kept)
+    return True
+
+
+def _with_managed_resources(assignments, scopes):
+    """The role assignments, each with managedResource: whether its scope is one of the agent's
+    managed resources, then {scope, managedResource} for the managed resources none of them is on."""
+    items = [
+        {**assignment, "managedResource": any(_same_scope(str(assignment.get("scope") or ""), scope)
+                                              for scope in scopes)}
+        for assignment in assignments or [] if isinstance(assignment, dict)
+    ]
+    assigned = [str(item.get("scope") or "") for item in items]
+    return items + [{"scope": scope, "managedResource": True} for scope in scopes
+                    if not any(_same_scope(scope, other) for other in assigned)]
+
+
 class _ManagedResourceIdentityMixin:
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
@@ -3687,13 +3815,15 @@ class _ManagedResourceIdentityMixin:
             options=["--identity"],
             help="Agent identity to target: 'system', or the full ARM resource ID of an assigned user-assigned "
             "identity. Default: the system-assigned identity, or, on an agent without one, its only user-assigned "
-            "identity. Does not change the agent's runtime identity.",
+            "identity. Doesn't change the agent's runtime identity, except that grant makes it the knowledge-graph "
+            "identity of an agent that has none.",
         )
         return schema
 
-    def _resolve_principal_id(self):
+    def _resolve_identity(self):
+        """('system' or the selected user-assigned identity's resource ID, its principal ID)."""
         args = self.ctx.args
-        return _resolve_agent_principal_id(
+        return _resolve_agent_identity(
             self.cli_ctx, _arg_value(args.agent_name), _arg_value(args.resource_group),
             _arg_value(getattr(args, "identity", None)),
         )
@@ -3753,7 +3883,7 @@ class _ManagedResourceScopeCommand(_ManagedResourceIdentityMixin, AAZCommand):
         return roles or list(MANAGED_RESOURCE_ROLES)
 
     def _resolve(self):
-        principal_id = self._resolve_principal_id()
+        identity, principal_id = self._resolve_identity()
         scope = _resolve_managed_resource_scope(
             self.cli_ctx,
             _arg_value(getattr(self.ctx.args, "scope", None)),
@@ -3761,7 +3891,7 @@ class _ManagedResourceScopeCommand(_ManagedResourceIdentityMixin, AAZCommand):
             _arg_value(getattr(self.ctx.args, "target_resource_group", None)),
             _arg_value(getattr(self.ctx.args, "management_group", None)),
         )
-        return principal_id, scope
+        return identity, principal_id, scope
 
 
 @register_command_group("sre managed-resource")
@@ -3769,7 +3899,9 @@ class _ManagedResourceGroup(AAZCommandGroup):
     """Let the agent monitor resources outside its resource group.
 
     Grants/revokes the built-in 'Reader' + 'Monitoring Contributor' roles
-    together on a subscription, resource group, or management group. Use
+    together on a subscription, resource group, or management group, and
+    adds the scope to or removes it from the agent's managed resources,
+    which the portal lists on its Managed resources page. Use
     --roles to pick different roles, e.g. Contributor or Monitoring Reader.
     Defaults to the system-assigned identity, or, on an agent without one, to
     its only user-assigned identity. Use --identity with an assigned
@@ -3781,9 +3913,15 @@ class _ManagedResourceGroup(AAZCommandGroup):
 class ManagedResourceGrant(_ManagedResourceScopeCommand):
     """Give the agent Reader and Monitoring Contributor on a scope.
 
+    It also adds the scope to the agent's managed resources, which the portal
+    lists on its Managed resources page and the agent's knowledge graph reads
+    with its own identity. On an agent without a knowledge-graph identity, the
+    identity this CLI command grants the roles to becomes it. Waits until the
+    agent has saved the change, which takes about a minute.
+
     Targets the system-assigned identity by default, or, on an agent without
     one, its only user-assigned identity. Use --identity to
-    select an assigned user-assigned identity without changing runtime settings.
+    select an assigned user-assigned identity.
     Use --roles to grant a different set of roles.
 
     :example: Grant on a subscription
@@ -3814,19 +3952,31 @@ class ManagedResourceGrant(_ManagedResourceScopeCommand):
 
     def _handler(self, command_args):
         super()._handler(command_args)
-        principal_id, scope = self._resolve()
-        return [
+        identity, principal_id, scope = self._resolve()
+        assignments = [
             _create_role_assignment_for_object_id(
                 self.cli_ctx, principal_id, "ServicePrincipal", role, scope)
             for role in self._roles()
         ]
+        agent_name = _arg_value(self.ctx.args.agent_name)
+        try:
+            _add_managed_resource(
+                self.cli_ctx, agent_name, _arg_value(self.ctx.args.resource_group), scope, identity)
+        except Exception as ex:
+            raise CLIError(
+                f"The roles on '{scope}' were granted, but adding the scope to the managed resources of agent "
+                f"'{agent_name}' failed: {ex}\nRun the same CLI command again to add it.") from ex
+        return assignments
 
 
 @register_command("sre managed-resource revoke")
 class ManagedResourceRevoke(_ManagedResourceScopeCommand):
     """Remove the agent's Reader and Monitoring Contributor on a scope.
 
-    Only removes these two roles (or the ones given with --roles) for the
+    First takes the scope off the agent's managed resources, which the portal
+    lists on its Managed resources page, even when --roles names only some of
+    its roles, and waits until the agent has saved that, about a minute.
+    Then removes these two roles (or the ones given with --roles) for the
     selected identity on the exact requested scope. Other identities, roles,
     and scopes are unaffected. Defaults to the system-assigned identity, or,
     on an agent without one, to its only user-assigned identity.
@@ -3846,13 +3996,24 @@ class ManagedResourceRevoke(_ManagedResourceScopeCommand):
 
     def _handler(self, command_args):
         super()._handler(command_args)
-        principal_id, scope = self._resolve()
+        identity, principal_id, scope = self._resolve()
+        agent_name = _arg_value(self.ctx.args.agent_name)
+        # Like the portal does for subscriptions and resource groups, the scope comes off before the roles.
+        removed = _remove_managed_resource(
+            self.cli_ctx, agent_name, _arg_value(self.ctx.args.resource_group), scope, identity)
         invoke = partial(_cli_invoke, self.cli_ctx)
-        for role in self._roles():
-            invoke(
-                "role", "assignment", "delete",
-                "--role", role, "--assignee-object-id", principal_id, "--scope", scope,
-            )
+        try:
+            for role in self._roles():
+                invoke(
+                    "role", "assignment", "delete",
+                    "--role", role, "--assignee-object-id", principal_id, "--scope", scope,
+                )
+        except Exception as ex:
+            if not removed:
+                raise
+            raise CLIError(
+                f"'{scope}' was taken off the managed resources of agent '{agent_name}', but removing its "
+                f"roles failed: {ex}") from ex
 
 
 @register_command("sre managed-resource list")
@@ -3860,10 +4021,13 @@ class ManagedResourceList(_ManagedResourceIdentityMixin, AAZCommand):
     """List the scopes the agent's managed identity can access.
 
     Shows role assignments under the current subscription for the selected
-    identity, not just Reader and Monitoring Contributor. Defaults to the
-    system-assigned identity, or, on an agent without one, to its only
-    user-assigned identity. Use --identity to select an assigned
-    user-assigned identity.
+    identity, not just Reader and Monitoring Contributor. Each has
+    managedResource: whether its scope is one of the agent's managed
+    resources, which the portal lists on its Managed resources page. Managed
+    resources no listed assignment is on follow, with only scope and
+    managedResource. Defaults to the system-assigned identity, or, on an
+    agent without one, to its only user-assigned identity. Use --identity to
+    select an assigned user-assigned identity.
 
     :example: List what an agent can currently monitor
         az sre managed-resource list --agent-name myagent --resource-group myrg
@@ -3891,13 +4055,18 @@ class ManagedResourceList(_ManagedResourceIdentityMixin, AAZCommand):
 
     def _handler(self, command_args):
         super()._handler(command_args)
-        principal_id = self._resolve_principal_id()
+        identity, principal_id = self._resolve_identity()
+        agent_name = _arg_value(self.ctx.args.agent_name)
 
         invoke = partial(_cli_invoke, self.cli_ctx)
-        return invoke(
+        assignments = invoke(
             "role", "assignment", "list", "--assignee-object-id", principal_id, "--all",
             "--fill-principal-name", "false",
         )
+        agent = _managed_resources_agent(self.cli_ctx, agent_name, _arg_value(self.ctx.args.resource_group))
+        knowledge_identity, scopes = _knowledge_graph_configuration(agent)
+        _warn_if_read_as_another_identity(agent_name, knowledge_identity, identity, "list its role assignments")
+        return _with_managed_resources(assignments, scopes)
 
 
 # --------------------------------------------------------------------------------------------

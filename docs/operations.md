@@ -165,11 +165,11 @@ clear `CLIError` instead of silently never granting access.
 The mirror image is `az sre managed-resource grant/revoke/list` — instead of
 granting a person access *to* the agent, it grants the agent's own managed
 identity Reader + Monitoring Contributor *on* an external subscription,
-resource group, or management group. This is the role-assignment half of the
-portal's Build + setup > Context > Managed resources page: the portal also
-adds the scope to `properties.knowledgeGraphConfiguration.managedResources`,
-and this command doesn't, so the scope isn't listed on that page (see the
-[portal and CLI handoff guide](portal-cli-handoff.md#what-the-cli-does-differently)):
+resource group, or management group. Like the portal's Build + setup >
+Context > Managed resources page, grant also adds the scope to the agent's
+managed resources (`properties.knowledgeGraphConfiguration.managedResources`),
+which that page lists and the agent's knowledge graph reads, and revoke takes
+it off:
 
 ```bash
 az sre managed-resource grant -g myrg --agent-name myagent \
@@ -178,6 +178,28 @@ az sre managed-resource list -g myrg --agent-name myagent
 az sre managed-resource revoke -g myrg --agent-name myagent \
   --target-subscription <sub-id> --target-rg monitored-rg
 ```
+
+The managed resources live in the agent's `knowledgeGraphConfiguration`, which
+was checked live on 2026-12-11:
+
+- The service replaces the whole object, and refuses it (`InvalidIdentity`)
+  without an `identity` that's `system` or a user-assigned identity assigned to
+  the agent. So grant and revoke read the agent first and send its identity
+  with the whole list. An agent without a knowledge-graph identity, as
+  `az sre agent create` leaves one, gets the identity grant gave the roles to.
+- The knowledge graph reads the managed resources as that identity, and the
+  portal gives it the roles. When grant, revoke or list target another
+  identity, they warn and name the identity to pass as `--identity`.
+- The service doesn't check the scopes, and drops ones that differ only in
+  case. Grant adds a scope only if it isn't there in any case, and the portal
+  lists only management groups, subscriptions and resource groups, so a
+  `--scope` on a single resource is saved but not shown there.
+- A change is a 202 operation that took 30 to 95 seconds, and the agent
+  refuses other changes (`OperationConflict`) until it ends, so grant and
+  revoke wait for it.
+- Grant adds the scope after the roles; when that fails, running grant again
+  adds it, since the roles it finds are kept. Revoke takes the scope off before
+  it removes the roles, even when `--roles` names only some of its roles.
 
 All three commands default to the agent's **system-assigned managed identity
 (SAMI)**, even when its knowledge graph, action configuration, or a connector
@@ -204,8 +226,9 @@ and identities without principal metadata are rejected. Selection uses the
 attached identity's `principalId`, with no additional directory lookup.
 The selected identity and principal ID are logged on stderr (unless
 `--only-show-errors` suppresses warnings), including when a list is empty.
-These commands do not attach identities, change runtime identity settings,
-restart the agent, or select the first attached UAMI automatically.
+These commands do not attach identities, restart the agent, or select the
+first attached UAMI automatically, and grant changes the agent's
+knowledge-graph identity only on an agent that has none.
 
 Grant and revoke operate on Reader + Monitoring Contributor as a pair by
 default, matching the portal. Pass `--roles` to use a different set, e.g. the
@@ -221,7 +244,11 @@ az sre managed-resource grant -g myrg --agent-name myagent \
 role you want. Revoke is limited to the chosen identity and exact requested scope, preserving
 other principals, other roles, and assignments on parent or child scopes.
 List retains `az role assignment list --all`'s current-subscription scope and
-returns every role, not just the managed pair, for the chosen identity.
+returns every role, not just the managed pair, for the chosen identity. Each
+assignment gets `managedResource`: whether its scope is one of the agent's
+managed resources. Managed resources that no listed assignment is on follow,
+as `{"scope": ..., "managedResource": true}`; a scope in another subscription
+shows up that way too, since its assignments aren't listed.
 
 `access list` and `managed-resource list` both return a raw
 `az role assignment list` object (a dozen-plus flat top-level fields —
@@ -233,7 +260,8 @@ terminal width. Both commands register a custom `table_transformer`
 (`_transformers.py`) that curates the columns actually useful for each: a
 `Principal`/`Type`/`Role`/`GrantedOn` view for `access list` (the scope is
 always the agent itself, so it's omitted), and a
-`Scope`/`Role`/`PrincipalType`/`GrantedOn` view for `managed-resource list`
+`Scope`/`Role`/`ManagedResource`/`PrincipalType`/`GrantedOn` view for
+`managed-resource list`
 (the principal is the selected agent identity, reported separately on stderr).
 `-o json`/`-o jsonc`/`-o yaml`/etc. are unaffected and
 still return every field.
