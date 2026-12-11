@@ -920,6 +920,15 @@ class AgentLifecycleTests(AgentCliTestCase):
                     code, _, errors = self.invoke(*example, "-o", "none")
                     self.assertEqual(code, 0, errors)
 
+    def test_usage_list_help_keeps_each_paragraph_on_one_line(self):
+        # Azure CLI wraps a long summary's paragraphs itself, so a line break inside one makes -h wrap raggedly.
+        from azext_sre.custom import ListUsage
+
+        paragraphs = [line for line in ListUsage.AZ_HELP["long-summary"].split("\n") if line.strip()]
+        self.assertTrue(paragraphs)
+        for paragraph in paragraphs:
+            self.assertTrue(paragraph.rstrip().endswith("."), paragraph)
+
     def test_usage_list_returns_every_item_across_pages(self):
         self.arm.add_agent()
         self.arm.usage_pages["/usages"] = [
