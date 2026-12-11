@@ -475,17 +475,28 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         self.assertEqual(self.agent_updates, [{"identity": self.UAMI_ID, "managedResources": [self.SCOPE]},
                                               {"identity": self.UAMI_ID, "managedResources": []}])
 
-    def test_a_revoke_as_another_identity_leaves_the_managed_resources_alone(self):
-        # The knowledge graph reads as the user-assigned identity; grant and revoke use the system-assigned one.
+    def test_a_grant_as_another_identity_leaves_the_managed_resources_alone(self):
+        # The knowledge graph reads as the user-assigned identity; the grant uses the system-assigned one.
         _, errors = self._invoke("grant", "--scope", self.SCOPE)
-        self.assertEqual(self._managed_resources(), [self.SCOPE])
-        self.assertIn(f"reads its managed resources as user-assigned identity '{self.UAMI_ID}'", errors)
+        self.assertEqual({(item["principalId"], item["roleDefinitionName"]) for item in self.assignments},
+                         {(self.SYSTEM_PRINCIPAL, "Reader"), (self.SYSTEM_PRINCIPAL, "Monitoring Contributor")})
+        self.assertIsNone(self._managed_resources())
+        self.assertEqual(self.agent_updates, [])
+        self.assertIn(f"reads its managed resources as user-assigned identity '{self.UAMI_ID}', not as the "
+                      "identity used here, so they weren't changed.", errors)
         self.assertIn(f"--identity {self.UAMI_ID}", errors)
+
+    def test_a_revoke_as_another_identity_leaves_the_managed_resources_alone(self):
+        # The knowledge graph reads as the user-assigned identity; the revoke uses the system-assigned one.
+        self.agent["properties"]["knowledgeGraphConfiguration"]["managedResources"] = [self.SCOPE]
+        for role in ("Reader", "Monitoring Contributor"):
+            self._add_assignment(self.SYSTEM_PRINCIPAL, role, self.SCOPE)
         _, errors = self._invoke("revoke", "--scope", self.SCOPE)
         self.assertEqual(self.assignments, [])
         self.assertEqual(self._managed_resources(), [self.SCOPE])
-        self.assertIn(f"reads its managed resources as user-assigned identity '{self.UAMI_ID}'", errors)
-        self.assertEqual(len(self.agent_updates), 1)
+        self.assertEqual(self.agent_updates, [])
+        self.assertIn(f"reads its managed resources as user-assigned identity '{self.UAMI_ID}', not as the "
+                      "identity used here, so they weren't changed.", errors)
 
     def test_a_partial_revoke_keeps_the_scope_listed(self):
         self._invoke("grant", "--identity", self.UAMI_ID, "--scope", self.SCOPE)

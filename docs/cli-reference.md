@@ -1637,7 +1637,7 @@ Prints the memory's settings, with the indexer's status under indexer. indexer.l
 
 Let the agent monitor resources outside its resource group.
 
-Grants/revokes the built-in 'Reader' + 'Monitoring Contributor' roles together on a subscription, resource group, or management group. Grant also adds the scope to the agent's managed resources, which the portal lists on its Managed resources page. Revoke takes it off when the knowledge-graph identity has no roles left there. Use --roles to pick different roles, e.g. Contributor or Monitoring Reader. Defaults to the system-assigned identity, or, on an agent without one, to its only user-assigned identity. Use --identity with an assigned user-assigned identity's ARM resource ID to target it instead.
+Grants/revokes the built-in 'Reader' + 'Monitoring Contributor' roles together on a subscription, resource group, or management group. As the agent's knowledge-graph identity, grant also adds the scope to the agent's managed resources, which the portal lists on its Managed resources page, and revoke takes it off when that identity has no roles left there. Use --roles to pick different roles, e.g. Contributor or Monitoring Reader. Defaults to the system-assigned identity, or, on an agent without one, to its only user-assigned identity. Use --identity with an assigned user-assigned identity's ARM resource ID to target it instead.
 
 | Verb | Exact syntax |
 | --- | --- |
@@ -1649,7 +1649,7 @@ Grants/revokes the built-in 'Reader' + 'Monitoring Contributor' roles together o
 
 Give the agent Reader and Monitoring Contributor on a scope.
 
-It also adds the scope to the agent's managed resources, which the portal lists on its Managed resources page and the agent's knowledge graph reads with its own identity. On an agent without a knowledge-graph identity, the identity this CLI command grants the roles to becomes it. Waits until the agent has saved the change, which takes about a minute. Targets the system-assigned identity by default, or, on an agent without one, its only user-assigned identity. Use --identity to select an assigned user-assigned identity. Use --roles to grant a different set of roles.
+It also adds the scope to the agent's managed resources, which the portal lists on its Managed resources page and the agent's knowledge graph reads with its own identity. On an agent without a knowledge-graph identity, the identity this CLI command grants the roles to becomes it. Waits until the agent has saved the change, which takes about a minute. A grant as another identity than the knowledge-graph identity leaves the list alone, because it doesn't change the knowledge graph's access. Targets the system-assigned identity by default, or, on an agent without one, its only user-assigned identity. Use --identity to select an assigned user-assigned identity. Use --roles to grant a different set of roles.
 
 **Syntax**
 

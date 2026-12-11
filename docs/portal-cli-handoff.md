@@ -130,8 +130,9 @@ the labels below.
 - **Azure resource access.** When you add a subscription, resource group or management group,
   the portal assigns roles to the agent's knowledge-graph identity and also adds the scope to the
   agent's managed resources (`properties.knowledgeGraphConfiguration.managedResources`).
-  `az sre managed-resource grant` does both, but gives the roles to the system-assigned identity
-  unless you pass `--identity`, and warns when the knowledge graph reads as another identity.
+  `az sre managed-resource grant` does both as the knowledge-graph identity. It gives the roles to
+  the system-assigned identity unless you pass `--identity`, and when the knowledge graph reads as
+  another identity, it warns and leaves the managed resources alone.
 - **Response plans.** A plan's match rules are saved through Azure Resource Manager and its
   instructions through the agent's own API, so you need access to the agent resource and an SRE
   Agent role.
@@ -354,7 +355,7 @@ connections, and resource-group permission levels.
 | Logs: Log Analytics Workspace or Application Insights | Portal | Connectors (`/views/extensions/connectors`). The wizard also assigns Log Analytics Reader and Monitoring Reader on the resource group and adds it to managed resources. |
 | Logs: other providers, such as Datadog or Splunk | Portal | Connectors. |
 | Ask "Check for any errors in the last 24 hours" | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "Check for any errors in the last 24 hours"`. |
-| Azure resources: a subscription or management group | CLI | `az sre managed-resource grant -g "$RG" --agent-name "$AGENT" --target-subscription "$SUBSCRIPTION_ID"`, or `--management-group <group>`. It assigns the same roles as the portal and lists the scope on the Managed resources page. |
+| Azure resources: a subscription or management group | CLI | `az sre managed-resource grant -g "$RG" --agent-name "$AGENT" --target-subscription "$SUBSCRIPTION_ID"`, or `--management-group <group>`. It assigns the same roles as the portal, and lists the scope on the Managed resources page when it runs as the knowledge-graph identity: pass that identity as `--identity` when it's a user-assigned one. |
 | Azure resources: a resource group with Reader or Privileged permissions | Portal | Managed resources (`/views/context/managedResourcesGroups`). The portal assigns roles based on the resource types in the group; `--target-resource-group` assigns only Reader and Monitoring Contributor. |
 | Done and go to agent | Portal | Agent home (`$PORTAL`). |
 
@@ -618,15 +619,16 @@ Learn: [Manage permissions](https://learn.microsoft.com/azure/sre-agent/manage-p
 
 | Step | Label | How |
 | --- | --- | --- |
-| Add or remove managed resource groups | Portal | Managed resources (`/views/context/managedResourcesGroups`). `az sre managed-resource grant --target-rg` lists the group on this page too, but assigns only Reader and Monitoring Contributor. |
+| Add or remove managed resource groups | Portal | Managed resources (`/views/context/managedResourcesGroups`). `az sre managed-resource grant --target-rg`, as the knowledge-graph identity, lists the group on this page too, but assigns only Reader and Monitoring Contributor. |
 | Set the permission level to Reader or Privileged | Portal | Managed resources. |
 | Grant subscription-level Reader access | CLI | Command below. |
 | Ask "What Azure resources can you see?" | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "What Azure resources can you see?"`. To list the agent identity's role assignments: `az sre managed-resource list -g "$RG" --agent-name "$AGENT"` |
 
 `managed-resource grant` assigns Reader and Monitoring Contributor, one more role than the
-tutorial's Reader, and lists the scope on the Managed resources page. It targets the agent's
-system-assigned identity; pass `--identity` with a user-assigned identity's resource ID to target
-that one instead, such as the knowledge-graph identity the portal gives an agent it creates:
+tutorial's Reader, and, as the knowledge-graph identity, lists the scope on the Managed resources
+page. It targets the agent's system-assigned identity; pass `--identity` with a user-assigned
+identity's resource ID to target that one instead, such as the knowledge-graph identity the
+portal gives an agent it creates. As another identity, it leaves the Managed resources page alone:
 
 ```bash
 az sre managed-resource grant -g "$RG" --agent-name "$AGENT" \
