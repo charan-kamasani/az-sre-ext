@@ -71,7 +71,7 @@ class ConnectorCommandTests(AgentApiTestCase):
                     code, output, errors = self._run("test", "-n", "my-mcp")
                 self.assertEqual(code, 1)
                 self.assertEqual(output, "")
-                self.assertIn(f"The agent's test of connector 'my-mcp' failed: {summary}. Run the command with "
+                self.assertIn(f"The agent's test of connector 'my-mcp' failed: {summary}. Run the CLI command with "
                               "--debug", errors)
                 # --debug shows the whole log.
                 self.assertIn(log, "\n".join(logs.output))
@@ -84,7 +84,7 @@ class ConnectorCommandTests(AgentApiTestCase):
         with self.assertLogs(data_plane.logger.name, "DEBUG") as logs:
             code, _, errors = self._run("test", "-n", "my-mcp")
         self.assertEqual(code, 1)
-        self.assertIn("Upstream said: \\x1b[8mhidden\\x1b[0m. Run the command with --debug", errors)
+        self.assertIn("Upstream said: \\x1b[8mhidden\\x1b[0m. Run the CLI command with --debug", errors)
         self.assertIn("Upstream said: \\x1b[8mhidden\\x1b[0m", "\n".join(logs.output))
         self.assertNotIn("\x1b", errors + "\n".join(logs.output))
 

@@ -194,8 +194,8 @@ DATA_PLANE_PREVIEW_GROUPS = (
     ("sre", "incident"),
     ("sre", "approval"),
 )
-# The question a command asks before it runs, which --yes skips. aaz-dev gives
-# every delete command a generic one.
+# The question a CLI command asks before it runs, which --yes skips. aaz-dev
+# gives every delete CLI command a generic one.
 DATA_PLANE_CONFIRMATIONS = {
     ("sre", "thread", "delete"): (
         "Deleting a thread also deletes the scheduled tasks that run in it. Are you sure you want to perform this "
@@ -405,7 +405,7 @@ DATA_PLANE_COMMAND_HELP = {
     ("sre", "thread", "cancel"): {
         "short": "Stop the agent's current run on a thread.",
         "lines": [
-            "The agent drops the reply it was writing. The command then checks the thread until the agent has "
+            "The agent drops the reply it was writing. The CLI command then checks the thread until the agent has "
             f"stopped, and prints the thread's ID and its state. It fails if the agent is still working after "
             f"{_TEXT.CANCEL_SECONDS} seconds. Cancelling a thread the agent isn't working on changes nothing.",
             _WRITE_ROLE_HELP,
@@ -477,7 +477,7 @@ DATA_PLANE_COMMAND_HELP = {
         "lines": [
             "The agent connects with the connector's saved settings and lists the tools the connector offers. It "
             "tests only some types of connector, such as MCP and Kusto connectors, and refuses the others. If the "
-            "test fails, so does the command, with the error lines of the agent's log; --debug shows the whole "
+            "test fails, so does the CLI command, with the error lines of the agent's log; --debug shows the whole "
             "log.",
             _CONNECTOR_WRITE_ROLE_HELP,
         ],
@@ -1132,7 +1132,7 @@ def _generate_data_plane_command_models(workspace_path: str) -> list:
         ws.update_command_tree_node_help(*names, help=help_data)
     for names in DATA_PLANE_PREVIEW_GROUPS:
         ws.update_command_tree_node_stage(*names, stage=AAZStageEnum.Preview)
-    # Every data-plane command is in preview, also in the groups it shares with the ARM commands.
+    # Every data-plane CLI command is in preview, also in the groups it shares with the ARM CLI commands.
     for leaf in ws.iter_command_tree_leaves():
         ws.update_command_tree_leaf_stage(*leaf.names, stage=AAZStageEnum.Preview)
     unexpected = [

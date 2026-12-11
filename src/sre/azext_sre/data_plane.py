@@ -998,7 +998,7 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
         result = super()._output(*args, **kwargs)
         if self._reply is None and isinstance(result, dict):
             # With --no-wait: the message as the service returned it, which has no thread ID, and an ID of zeros
-            # that no command takes.
+            # that no CLI command takes.
             result = {"threadId": _arg_value(self.ctx.args.thread_id),
                       **{key: value for key, value in result.items() if key != "id" or value != _SENT_MESSAGE_ID}}
         return result
@@ -1050,9 +1050,9 @@ class ThreadDelete(_AgentDataPlaneCommand, _GeneratedThreadDelete):
 
     @staticmethod
     def _user_confirmed(confirmation, command_args):
-        """knack's question before the command runs, except that stdin at its end is taken as no terminal, as knack
-        takes it: it warns that it can't ask, and Azure CLI cancels the command. Windows reports stdin from NUL as a
-        terminal, so knack asks, and reading the answer gives the end of input."""
+        """knack's question before the CLI command runs, except that stdin at its end is taken as no terminal, as
+        knack takes it: it warns that it can't ask, and Azure CLI cancels the CLI command. Windows reports stdin from
+        NUL as a terminal, so knack asks, and reading the answer gives the end of input."""
         try:
             return _GeneratedThreadDelete._user_confirmed(confirmation, command_args)
         except EOFError:
@@ -1838,7 +1838,7 @@ def knowledge_files_by_source(cli_ctx, subscription, resource_group, agent_name,
 
 
 class _ScheduledTaskListIds(_AgentDataPlaneCommand, _GeneratedScheduledTaskListIds):
-    """Not registered: the commands that take a scheduled task's --name run it to find the task's ID."""
+    """Not registered: the CLI commands that take a scheduled task's --name run it to find the task's ID."""
 
 
 class _ScheduledTaskByName:
@@ -1865,7 +1865,7 @@ class _ScheduledTaskByName:
         super().pre_operations()
         name = _arg_value(self.ctx.args.name)
         tasks = [task for task in self._call(_ScheduledTaskListIds) or [] if isinstance(task, dict)]
-        # Azure Resource Manager, which the other scheduled-task commands use, ignores the case of names.
+        # Azure Resource Manager, which the other scheduled-task CLI commands use, ignores the case of names.
         matches = [task for task in tasks if str(task.get("name") or "").lower() == name.lower()]
         if not matches:
             raise ResourceNotFoundError(
@@ -1928,7 +1928,7 @@ class ConnectorTest(_AgentDataPlaneCommand, _GeneratedConnectorTest):
 
     class ConnectorsTestConnection(_GeneratedConnectorTest.ConnectorsTestConnection):
         """aaz-dev gives a request body that's an open-ended object no option, and builds the generated one from the
-        command's own options, so this sends the connector's definition as the agent returned it."""
+        CLI command's own options, so this sends the connector's definition as the agent returned it."""
 
         @property
         def content(self):
@@ -1951,7 +1951,7 @@ class ConnectorTest(_AgentDataPlaneCommand, _GeneratedConnectorTest):
             logger.debug("The agent's connection log for connector '%s':\n%s", name, _shown_lines(log or ""))
             raise CLIError(
                 f"The agent's test of connector '{name}' failed: {_shown(_connection_errors(log)).rstrip('.')}. Run "
-                "the command with --debug to see the agent's whole log.")
+                "the CLI command with --debug to see the agent's whole log.")
 
     def _not_found(self, message):
         return ResourceNotFoundError(f"Connector '{_arg_value(self.ctx.args.name)}' wasn't found on the agent.")
