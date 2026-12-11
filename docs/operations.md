@@ -1472,21 +1472,22 @@ az sre agent list-models -l eastus2
 `-o table` shows them. Its `usages` and `dailyusages` routes aren't in the
 2026-01-01 API specification, and their item shape hasn't been checked live.
 
-`endpoint show` saves the endpoint to `~/.azure/sreAgentConnections.json` for
-data-plane tools, keyed `<subscription-id>/<resource-group>/<agent-name>`, so
-same-named agents in different subscriptions get separate entries. Entries
-that older versions saved as `<resource-group>/<agent-name>` are kept as they
-are. The new file replaces the old one in a single step, so a failed write
-leaves the previous file intact, and a file saved with a UTF-8 byte order mark
-is read normally. The file stays in `~/.azure` even when `AZURE_CONFIG_DIR`
-points somewhere else.
+`endpoint show` saves the endpoint for data-plane tools to
+`sreAgentConnections.json` in Azure CLI's configuration folder:
+`AZURE_CONFIG_DIR` when it's set, and `~/.azure` otherwise. A tool that reads
+the file has to look in the same place. Entries are keyed
+`<subscription-id>/<resource-group>/<agent-name>`, so same-named agents in
+different subscriptions get separate entries. Entries that older versions
+saved as `<resource-group>/<agent-name>` are kept as they are. The new file
+replaces the old one in a single step, so a failed write leaves the previous
+file intact, and a file saved with a UTF-8 byte order mark is read normally.
 
 `endpoint show` (renamed from `connection show`)/`access grant`/`access revoke`/
 `agent delete --no-wait` live-verification (all pass):
 
 | Command | Status | Notes |
 |---|---|---|
-| `endpoint show` (was `connection show`) | Fixed real bug | Was rendering `dataPlaneAudience` as `{"isDefault": true}` instead of the actual URL string whenever `--data-plane-audience` was left at its default. Root cause: an unset `AAZStrArg` with a declared `default=` resolves to a `knack.validators.DefaultStr` (a `str` subclass used to flag "still at default"); az's own output formatter introspects that subclass via `vars()` instead of treating it as a plain string. Fixed by coercing with `str(...)` before returning. The on-disk `~/.azure/sreAgentConnections.json` file was never affected (stdlib `json.dump()` already handles `str` subclasses correctly) — only the console JSON output was wrong. Renamed to `endpoint show` per live naming feedback (`connection` read too similar to `connector`). |
+| `endpoint show` (was `connection show`) | Fixed real bug | Was rendering `dataPlaneAudience` as `{"isDefault": true}` instead of the actual URL string whenever `--data-plane-audience` was left at its default. Root cause: an unset `AAZStrArg` with a declared `default=` resolves to a `knack.validators.DefaultStr` (a `str` subclass used to flag "still at default"); az's own output formatter introspects that subclass via `vars()` instead of treating it as a plain string. Fixed by coercing with `str(...)` before returning. The on-disk `sreAgentConnections.json` file was never affected (stdlib `json.dump()` already handles `str` subclasses correctly) — only the console JSON output was wrong. Renamed to `endpoint show` per live naming feedback (`connection` read too similar to `connector`). |
 | `access grant`/`revoke --assignee-me` | Works | Live-verified: granting `reader` while already holding `admin` correctly adds a second role assignment; revoking removes only the targeted one, leaving `admin` intact. |
 | `agent delete --no-wait` | Works | Live-verified: returns in ~2.6s, agent transitions through `Deleting` provisioningState, and is confirmed gone (`ResourceNotFound`) ~20-40s later. |
 
