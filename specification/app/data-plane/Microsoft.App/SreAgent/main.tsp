@@ -201,7 +201,7 @@ model ExecutionActionRequest {
   user: string;
 }
 
-/** The command's status after the action, with who decided and when. */
+/** The command's status after the action, with who decided and when. After a run, the status can lag: with the caller's permissions it said Running although the run had finished, so read /status for the result. */
 model ExecutionActionResult {
   status?: string;
   ...Record<unknown>;
@@ -360,8 +360,8 @@ interface Executions {
   ): Execution | ErrorResponse;
 
   /**
-   * Approve (run) or reject (cancel) an agent command waiting for approval. Approving a Pending command runs it with the agent's own identity, in the background. If that identity can't run it, its status becomes PendingAuthorization; approving it again with the x-sreagent-obo-scope header runs it with the caller's permissions, and returns when the command has finished. A missing command returns 404 with {"error": "..."}.
-   * @returns The command's status.
+   * Approve (run) or reject (cancel) an agent command waiting for approval. Approving a Pending command runs it with the agent's own identity, in the background. If that identity can't run it, its status becomes PendingAuthorization; approving it again with the x-sreagent-obo-scope header runs it with the caller's permissions, and returns when the command has finished. The answer's status can lag: after a run with the caller's permissions it said Running although the run had finished, so after a run, read /status for the result. A cancel's answer said Cancelled, as /status did after it. A missing command returns 404 with {"error": "..."}.
+   * @returns The command's status, which can lag behind /status after a run.
    * @errors An error. See the service description for the shapes the service really returns.
    */
   @route("/action")
