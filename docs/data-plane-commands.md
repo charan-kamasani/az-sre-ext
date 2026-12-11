@@ -420,6 +420,8 @@ REST:
     `liveReportCard` ("Live report created:") and `remoteAgentToolExecution` (such as "Find VM
     performance specialist agent (Completed)"). Skill reads also have `messageType` `SkillRead`,
     and the steps with other agents `RemoteAgentTool`;
+  - a tool approval's card, which sets `approval` and says only "Approval Request for Processing
+    Azure SRE Agent Request", once per tool approval in the lab runs on Dec 10-11;
   - data for the portal: fenced `chart-data` blocks and
     `[SCHEDULED_TASK_CREATED]{...}[/SCHEDULED_TASK_CREATED]`, keeping any text around them.
 

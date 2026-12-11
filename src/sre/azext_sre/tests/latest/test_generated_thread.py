@@ -1003,6 +1003,9 @@ class ThreadCommandTests(AgentApiTestCase):
                           userQuestion={"question": "Which environment?", "status": "Answered"}),
             _live_message(23, "SREAgent", "The database is the bottleneck."),
             _live_message(24, "SREAgent", "# Session Insights\n\n## TIMELINE", messageType="TrajectoryInsight"),
+            # A tool approval's card, as the lab runs on Dec 10-11 saw it, once per tool approval.
+            _live_message(25, "SREAgent", "Approval Request for Processing Azure SRE Agent Request",
+                          approval={"status": "Approved", "command": "az tag update --tags a=1"}),
         ]
         self._route("POST", MESSAGES, (201, {"id": EMPTY_ID, "text": "Why is checkout slow?"}))
         self._route("GET", MESSAGES, (200, {"value": messages, "state": "Idle"}))
