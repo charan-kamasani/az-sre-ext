@@ -7,8 +7,8 @@ memory and run history. They ship in the same `az sre` extension (see
 preview, and need an SRE Agent role on the agent.
 
 28 CLI commands are planned: 13 in phase 1, 10 in phase 2 and 5 in phase 3. The 13 phase 1 CLI
-commands, marked **Built** below, are implemented, and live-verified except the changes since the
-2026-12-09 lab runs, which [Still open](#still-open) lists for the next live run. Eight are
+commands, marked **Built** below, are implemented, and live-verified except the changes since a
+live run on 2026-12-11, which [Still open](#still-open) lists for the next live run. Eight are
 generated from the provisional TypeSpec description under
 [`specification/app/data-plane`](../specification/README.md#agent-data-plane-provisional): six
 `thread` CLI commands, `incident count` and `approval approve`. The other five, `thread wait`,
@@ -24,7 +24,7 @@ to add the rest.
 | The [Azure MCP Server](https://github.com/microsoft/mcp)'s SRE Agent tools (`tools/Azure.Mcp.Tools.SreAgent`) | Thread, approval and memory routes and bodies. |
 | [Agent permissions](https://learn.microsoft.com/azure/sre-agent/permissions) on Learn | The agent acts with its own identity, and asks for the user's permissions (on-behalf-of) when that identity lacks them. Only an SRE Agent Administrator can authorize that, and the agent doesn't keep the permissions. |
 | The built-in SRE Agent role definitions | Read from ARM with `az role definition list`. |
-| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` CLI commands against seven more test agents, the built `incident` and `approval` CLI commands against another on 2026-12-02, and their changes up to then against one more on 2026-12-03. Six lab runs on 2026-12-09 used them on Azure Monitor incidents. The changes since those lab runs have run offline only ([Still open](#still-open), item 6). |
+| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` CLI commands against seven more test agents, the built `incident` and `approval` CLI commands against another on 2026-12-02, and their changes up to then against one more on 2026-12-03. Six lab runs on 2026-12-09 used them on Azure Monitor incidents, and the changes after those ran against one more test agent, with Azure Monitor, on 2026-12-11. The changes since then have run offline only ([Still open](#still-open), item 6). |
 
 The agent's API has no machine-readable description, so each route below was called on a running
 agent before it was planned. Details marked "to confirm live" haven't been seen on a running agent
@@ -367,10 +367,12 @@ REST:
   after. In the live run on Dec 11, that lasted 5 to 6 seconds for an `az tag update`, about 40
   seconds for a run with the caller's permissions, and 121 to 153 seconds for an `az group wait`.
   So while an agent command runs and nothing waits, the CLI keeps waiting, up to `--timeout`, as
-  during `Processing`. When nothing runs or waits, it keeps checking, and points to the portal for
-  that approval if the thread still reads that way after 60 seconds. `--timeout` ends each of these
-  waits with the same error as during `Processing`, so a script can tell a wait that ran out from
-  one that ended. On `Waiting`, it
+  during `Processing`. The CLI doesn't look for a tool call that runs, since none was seen in that
+  state: in that run, the thread left `PendingApproval` within about a second after a tool
+  approval was decided, and read `Processing`. When nothing runs or waits, it keeps checking, and
+  points to the portal for that approval if the thread still reads that way after 60 seconds.
+  `--timeout` ends each of these waits with the same error as during `Processing`, so a script can
+  tell a wait that ran out from one that ended. On `Waiting`, it
   prints the question with its options and the `thread send` CLI command that answers it. If the
   service reports `Failed`, the CLI command fails, with the agent's last reply as the reason. Agent
   commands, questions and that reply show the characters that aren't printable as escapes, as
@@ -533,8 +535,11 @@ REST:
   incident's `portalUrl` carries, found nothing. So for an alert's GUID in another case, or its
   resource ID (`/subscriptions/<sub>/[...]/providers/Microsoft.AlertsManagement/alerts/<guid>`,
   under the subscription or under the alert's resource), the CLI sends
-  `(incidentId eq '<id as given>' or incidentId eq '<GUID in lower case>')`. That filter hasn't
-  run live yet (Still open, item 6).
+  `(incidentId eq '<id as given>' or incidentId eq '<GUID in lower case>')`. In the live run on
+  Dec 11, the API answered that filter with 200 for an alert's GUID in upper case, and for its
+  resource ID under the subscription and under the resource group the alert was about; the clause
+  with the GUID in lower case is the one that matched. A resource ID under a resource inside a
+  group, as an alert about the group's tags had, is covered offline only.
 - One incident can have several threads, for example one per response plan that handles it (to
   confirm live). The CLI command then shows the most recently active one, so the output is always one
   thread, and a warning names the others for `thread show`. In the live check, two threads made
@@ -593,8 +598,11 @@ There are two kinds of pending item:
   `kubectlExecution` or `psqlExecution` object with `status: Pending`. These are what users
   approve, and what the `approval` CLI commands handle. In the live checks and the lab runs, every
   agent command that changed resources waited, kubectl ones included. Read-only ones, such as
-  `az vm show`, `az monitor metrics list` or `az group wait`, ran without asking.
-  `az vm run-command invoke` waited even with a read-only script.
+  `az vm show` or `az monitor metrics list`, ran without asking. `az group wait` ran without asking
+  once, but in the live run on Dec 11 the agent's read tool refused it, so the agent ran it with
+  its write tool, and it waited for approval. `az vm run-command invoke` waited even with a
+  read-only script. In that run, the agent also refused to run an Azure CLI write that didn't name
+  `--subscription`.
 - **Tool approvals.** A tool call can wait for approval too, as a message's `approval` object with
   `status: Pending`, the tool in `display.toolName` and the text the tool runs, if any, in
   `command`. It can be approved once or for later calls too. The lab runs on Dec 9 saw
@@ -738,8 +746,9 @@ REST for agent commands (confirmed):
     permissions:
     - With a container registry's scope, `https://containerregistry.azure.net/.default`, the
       service answered 200 `{"status": "PendingAuthorization", "reason":
-      "additional-scope-required"}`, and the agent command stayed `PendingAuthorization`. That
-      scope alone got 400 with Entra ID's AADSTS65002: the agent's app isn't allowed to ask for it.
+      "additional-scope-required"}`, after about 43 seconds in the live run on Dec 11, and the
+      agent command stayed `PendingAuthorization`. That scope alone got 400 with Entra ID's
+      AADSTS65002: the agent's app isn't allowed to ask for it.
     - With the agent API's own scope, `https://azuresre.dev/.default`, the service answered 401.
       That scope alone got 400 with AADSTS90009.
 
@@ -766,7 +775,9 @@ REST for agent commands (confirmed):
 - A gateway in front of the agent can give up on the decision's call before the agent answers. In a
   lab run, it answered 504 after about 108 seconds to the call that ran `az cosmosdb update` with
   the caller's permissions. The agent command ran on, and ended `Failed` about 50 seconds later,
-  when the agent's runner timed it out (exit code 124). So when the decision gets no answer or a
+  when the agent's runner timed it out (exit code 124). In the live run on Dec 11, the gateway
+  answered 504 after about 101 seconds, and the runner ended agent commands at about 120 seconds
+  of run time, with the same exit code. So when the decision gets no answer or a
   gateway error (502, 503 or 504), the CLI says so in a warning, reads the agent command's status,
   as `approve` does after an answer, and reports how the agent command ended. Its messages then
   start with "Sent the decision on agent command ..." instead of "Approved" or "Rejected", since
@@ -782,7 +793,9 @@ with `{"status": "Approved" or "Cancelled", "user": "<caller's object ID>", "sco
 approval's oboTokenScope>", "approveScope": "none"}` returned 200, and the agent went on: it ran
 the tool, or said the request was rejected. Other `status` values, such as `Rejected` or `Denied`,
 got 400 "Invalid status value", and `{}` got 400 naming `status`, `user` and `scope`. An approved
-Azure CLI write ran with the agent's identity, not the approver's, despite `oboTokenScope`.
+Azure CLI write ran with the agent's identity, not the approver's, despite `oboTokenScope`. In the
+live run on Dec 11, the agent command record that such a write left had `executedBy` with role
+`User`, but the activity log gave the agent's identity as the caller.
 `approveScope` values other than `none` weren't tried. `POST /api/v1/approvals/{id}/approve`
 doesn't exist (405).
 
@@ -973,27 +986,31 @@ the earlier commands at tag `data-plane-thread-incident`.
    approved agent command left `Pending` within about 10 seconds. An agent command that ends
    `Cancelled` after it was approved is covered offline only.
 5. **Which agent commands the agent runs without approval in review mode:** in the live checks and
-   the lab runs, every agent command that changed resources waited, read-only ones ran without
-   asking, and `az vm run-command invoke` waited even with a read-only script. Whether that's the
+   the lab runs, every agent command that changed resources waited, and read-only ones ran without
+   asking, although in the live run on Dec 11 the agent's read tool refused `az group wait` (see
+   `approval`). `az vm run-command invoke` waited even with a read-only script. Whether that's the
    rule isn't known, so the `approval` help says only that the agent can ask before it runs an
    agent command, such as an Azure CLI, kubectl or psql call that changes resources.
-6. **What changed after the lab runs has run offline only:** the lab runs on Dec 9 used a build
-   from before the fixes that came from them and from review. Offline tests cover each change, but
-   none has run against an agent yet. The next live run should check:
-   - the warnings from `thread create`, `send` and `wait` for a thread that waits for a tool
-     approval or for an agent command's authorization, and that they keep checking a thread that
-     reads `PendingApproval` with nothing waiting, right after an approved agent command has run;
-   - `approve --use-my-permissions` for an agent command whose scopes the agent can't get, which
-     should fail and say that approving it again won't help, and for one whose `/status` still
-     reads `PendingAuthorization` right after the answer;
-   - `approve` and `reject` when the decision gets no answer, such as a gateway's 504 for a long
-     agent command, and `reject` taking the status from the agent's answer;
-   - `incident show` with an alert's GUID in upper case, and with the alert's resource ID. Its
-     filter then joins two `incidentId` clauses with `or`, which hasn't run live, and the agent's
-     API answers OData it can't run with 500. `incident list` and `count` send the same shape,
-     `source eq 'Incident' and (... or ...)`, for `--status active`, `new` or `triggered`, and in a
-     lab run `--status new` and `active` matched a fresh Azure Monitor incident. So the API takes
-     `or` in parentheses; the `incidentId` clauses are what's left to check.
+6. **What changed after the live run on Dec 11 has run offline only:** that run used a build of
+   the changes up to then. Each check it made matched this plan: the warnings from
+   `thread create`, `send` and `wait` for a tool approval and for an agent command's
+   authorization; `approve --use-my-permissions` when the agent can't get the scopes, which sent
+   the decision once and failed on the agent's answer, saying that approving it again won't help;
+   `approve` when the decision got a gateway's 504, which then read the status and exited 1 for
+   `Failed` and 0 for `Completed`; `reject` taking its status from the agent's answer; and
+   `incident show` with an alert's GUID in upper case and with its resource ID. It also found that
+   a thread reads `PendingApproval` for as long as an approved agent command runs, so
+   `thread wait` stopped, and `send` asked, after 60 seconds of a long run (see `thread wait`). The
+   next live run should check:
+   - `thread wait` and `send` while an approved agent command runs for longer than 60 seconds, and
+     `thread wait --timeout` on a thread that reads `PendingApproval` with nothing waiting;
+   - `approve --use-my-permissions` for an agent command that runs for longer than the gateway
+     waits, which should stop 10 minutes after the decision was sent, and `approve` and `reject`
+     with `--approval-id` in upper case;
+   - what the run couldn't produce: a `/status` that still reads `PendingAuthorization` right after
+     an answer of `Running`, and a rejection without an answer, since the service answered each
+     cancel within about 2 seconds;
+   - `incident show` with an alert's resource ID under a resource inside a group.
 
 ## How the commands are built
 
