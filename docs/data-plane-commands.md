@@ -665,7 +665,9 @@ REST:
 
 REST for agent commands (confirmed):
 - The CLI reads the thread's messages for the agent command, to get its `executionType`, its text
-  and its status, and refuses an agent command that isn't `Pending` or `PendingAuthorization`.
+  and its status, and refuses an agent command that isn't `Pending` or `PendingAuthorization`. It
+  finds the agent command whatever the case of `--approval-id`, and sends its `id` as the message
+  has it, since the routes may not match it otherwise.
 - `approve`'s question shows the agent command as the agent wrote it, except for characters that
   aren't printable, such as a line break, a carriage return or an escape sequence. Those could make
   the terminal show something other than the agent command that runs, so the question shows them

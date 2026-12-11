@@ -430,6 +430,16 @@ class ApprovalCommandTests(AgentApiTestCase):
                     self.assertEqual(json.loads(output), {"id": COMMAND, "status": "Cancelled"})
                 self.assertIn(status_route, [call[1] for call in self._calls()])
 
+    def test_decisions_send_the_agent_commands_id_as_its_message_has_it(self):
+        # The CLI finds the agent command whatever the case of --approval-id, and the API's routes may not match it
+        # that way.
+        self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
+        self._route("POST", _command_route("action"), (200, {"status": "Running"}))
+        self._route("GET", _command_route("status"), (200, {"id": COMMAND, "status": "Completed"}))
+        self._invoke("approve", "-t", THREAD, "--approval-id", COMMAND.upper(), "--yes", group="approval")
+        self.assertEqual([call[:2] for call in self._calls()], [
+            ("GET", MESSAGES), ("POST", _command_route("action")), ("GET", _command_route("status"))])
+
     def test_decisions_need_a_command_that_waits_for_one(self):
         self._waiting(_execution(COMMAND, "Completed", "az group update -n rg --set tags.a=1"))
         code, _, errors = self._run("reject", "-t", THREAD, "--approval-id", COMMAND, group="approval")

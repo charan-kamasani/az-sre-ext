@@ -1196,6 +1196,9 @@ class _DecidesOnCommand(_OnAgentCommand):
                 f"{status}.")
         self._status_before = status
         self._prepare(thread_id, execution)
+        # _find matches --approval-id ignoring case, but the API's routes may not, so they get the agent command's ID
+        # as its message has it.
+        self.ctx.args.approval_id = str(execution.get("id"))
         self.ctx.args.execution_type = field
         self.ctx.args.action = self.ACTION
         self.ctx.args.user = self._object_id()
