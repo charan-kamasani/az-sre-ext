@@ -767,8 +767,8 @@ DATA_PLANE_COMMAND_HELP = {
             "or the match options 'az sre response-plan create' takes. --keywords, which can go with either, keeps "
             "the incidents whose title or description contains at least one keyword, ignoring case. The CLI applies "
             "it to the incidents the agent returns, up to 5,000, because the agent's incident query ignores keywords "
-            "along with match criteria, and warns when that limit cut the search short. Without criteria, it lists "
-            "every incident, as a plan without criteria matches every one.",
+            "along with match criteria, and warns when that limit cut the search short. Without criteria, every "
+            "incident matches, as for a plan without criteria, and --top still limits the list.",
             "The agent's incident platform decides which criteria it applies: with Azure Monitor, --priority, "
             "--title-contains and --title-not-contains limited the incidents in a live check, but --impacted-service, "
             "--incident-type and --owning-team didn't. Like the portal's preview, it leaves out a plan's Azure "
