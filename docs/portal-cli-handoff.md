@@ -20,13 +20,22 @@ Each tutorial step has one of these labels:
 | --- | --- |
 | CLI | A terminal command does the whole step: `az sre`, another `az` command, or a REST call the tutorial gives. The command is shown. |
 | Portal | Only the portal can do this step. The portal page is shown. |
+| Portal, or CLI in preview | The portal can do this step, and so can the preview `az sre` CLI command shown. If the agent asks for a tool approval on the way, approve or reject it in the portal. |
 | Portal, then CLI | Start in the portal, then finish with the commands shown. |
 | CLI, then portal | Run the command, then finish in the portal, usually to sign in or to set something the CLI can't. |
 | External | The step happens in another service, such as GitHub, PagerDuty or Azure DevOps. |
 
-Steps in the agent's chat, such as asking a question, approving an action or watching an
-investigation, are Portal steps. In preview, the `az sre thread`, `incident` and `approval`
-commands can do some of them from a terminal; see [data-plane-commands.md](data-plane-commands.md).
+Steps in the agent's chat, such as asking a question, watching an investigation or approving an
+agent command, are labeled Portal, or CLI in preview: the preview `az sre thread`, `incident` and
+`approval` CLI commands can do them from a terminal (see
+[data-plane-commands.md](data-plane-commands.md)). A chat step stays Portal when it needs
+something those CLI commands can't do yet:
+
+- a tool approval, such as for a connector's send operation set to Ask;
+- a file attached in chat;
+- a chat option, such as deep investigation;
+- the portal's Team onboarding thread.
+
 Parts of a tutorial that only describe behavior are left out.
 
 Set these variables once. The commands below use them:
@@ -132,8 +141,9 @@ This is the worked example for
 same flow, and their extra fields are included here.
 
 **Summary:** with Azure Monitor, every setup step works from the CLI except previewing matching
-incidents, and you follow incidents in the portal. With PagerDuty or ServiceNow, connect the
-platform in the portal, then create and manage response plans from the CLI.
+incidents. You follow incidents in the portal, or in preview with the `az sre incident`, `thread`
+and `approval` CLI commands. With PagerDuty or ServiceNow, connect the platform in the portal, then
+create and manage response plans from the CLI.
 
 The commands below were tested on a new agent on 2026-11-10.
 
@@ -285,7 +295,7 @@ az sre response-plan delete -g "$RG" --agent-name "$AGENT" \
 
 | Step | Label | How |
 | --- | --- | --- |
-| Watch the agent investigate and read its findings | Portal | Incidents (`/views/incidents`), then the incident's thread. In preview, `az sre incident list` and `incident show` find the incident's thread, and `az sre thread list-messages` reads it. |
+| Watch the agent investigate and read its findings | Portal, or CLI in preview | Incidents (`/views/incidents`), then the incident's thread. In preview, `az sre incident list -g "$RG" --agent-name "$AGENT"` and `incident show` find the incident's thread, and `az sre thread list-messages` reads it. In Review mode, `az sre approval list` lists the agent commands the agent waits to run, and `approval approve` or `reject` decides one. |
 
 ### Troubleshooting
 
@@ -305,13 +315,14 @@ These are the pages under Get started in the Learn table of contents, in order.
 ### Evaluate SRE Agent
 
 Learn: [Evaluate SRE Agent](https://learn.microsoft.com/azure/sre-agent/evaluate).
-**Summary:** CLI, except the evaluation ideas that need the agent's chat or the portal.
+**Summary:** CLI, except a query trigger and some incident setup steps, which need the portal.
+Investigating a root cause works in the portal, or in preview with `az sre thread create`.
 
 | Step | Label | How |
 | --- | --- | --- |
 | Check that a model provider is available in your region | CLI | `az sre agent list-models --location eastus2` |
 | Create one agent for one service | CLI | See [Create and set up](#create-and-set-up). |
-| Investigate a root cause | Portal | New chat (`/views/thread/new`). |
+| Investigate a root cause | Portal, or CLI in preview | New chat (`/views/thread/new`). In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<the problem>"` starts the chat and prints the agent's reply. |
 | Automate alert response | Portal, then CLI | See [Step 4](#step-4-set-up-incident-response). |
 | Automate workflows with an HTTP trigger or a scheduled health check | CLI | See [Create an HTTP trigger](#create-an-http-trigger) and [Create scheduled tasks](#create-scheduled-tasks). |
 | Automate workflows with a query trigger | Portal | Automation (`/views/automation`). `az sre` has no query triggers. |
@@ -338,7 +349,7 @@ connections, and resource-group permission levels.
 | Logs: Azure Data Explorer | CLI | See [Set up Kusto connector](#set-up-kusto-connector). |
 | Logs: Log Analytics Workspace or Application Insights | Portal | Connectors (`/views/extensions/connectors`). The wizard also assigns Log Analytics Reader and Monitoring Reader on the resource group and adds it to managed resources. |
 | Logs: other providers, such as Datadog or Splunk | Portal | Connectors. |
-| Ask "Check for any errors in the last 24 hours" | Portal | New chat. |
+| Ask "Check for any errors in the last 24 hours" | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "Check for any errors in the last 24 hours"`. |
 | Azure resources: a subscription or management group | CLI | `az sre managed-resource grant -g "$RG" --agent-name "$AGENT" --target-subscription "$SUBSCRIPTION_ID"`, or `--management-group <group>`. It assigns the same roles as the portal, but the scope isn't listed on the Managed resources page. |
 | Azure resources: a resource group with Reader or Privileged permissions | Portal | Managed resources (`/views/context/managedResourcesGroups`). The portal assigns roles based on the resource types in the group; `--target-resource-group` assigns only Reader and Monitoring Contributor. |
 | Done and go to agent | Portal | Agent home (`$PORTAL`). |
@@ -396,8 +407,8 @@ Learn: [Team onboarding](https://learn.microsoft.com/azure/sre-agent/team-onboar
 ### Complete setup
 
 Learn: [Complete setup](https://learn.microsoft.com/azure/sre-agent/complete-setup).
-**Summary:** connecting sources is mostly CLI. The setup page and the chat checks are in the
-portal.
+**Summary:** connecting sources is mostly CLI. The setup page is in the portal. The chat check
+works in the portal, or in preview with `az sre thread create`.
 
 | Step | Label | How |
 | --- | --- | --- |
@@ -407,18 +418,18 @@ portal.
 | Add knowledge files | CLI | `az sre knowledge create -g "$RG" --agent-name "$AGENT" --name runbook --type file --file-path ./runbook.md` |
 | Confirm connectors, knowledge files and Azure resources | CLI | `az sre connector list -g "$RG" --agent-name "$AGENT"`, `az sre knowledge list -g "$RG" --agent-name "$AGENT"`, `az sre managed-resource list -g "$RG" --agent-name "$AGENT"` |
 | Confirm code repositories and the Indexed status of knowledge files | Portal | Code access and Knowledge sources. `az sre` can't list repositories. |
-| Ask a question only the new source can answer | Portal | New chat. |
+| Ask a question only the new source can answer | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<question>"`. |
 | Return to the Team onboarding thread | Portal | Favorites > Team onboarding. |
 
 ### Run your first investigation
 
 Learn: [Run your first investigation](https://learn.microsoft.com/azure/sre-agent/first-investigation).
-**Summary:** Portal.
+**Summary:** Portal, or CLI in preview with `az sre thread`.
 
 | Step | Label | How |
 | --- | --- | --- |
-| Start a new chat and describe the problem | Portal | New chat (`/views/thread/new`). |
-| Watch the agent work and read the diagnosis | Portal | The chat thread. |
+| Start a new chat and describe the problem | Portal, or CLI in preview | New chat (`/views/thread/new`). In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<the problem>"` starts the chat and waits for the agent's reply. |
+| Watch the agent work and read the diagnosis | Portal, or CLI in preview | The chat thread. In preview, `thread create` prints the agent's reply once the agent stops working; `az sre thread list-messages -g "$RG" --agent-name "$AGENT" --thread-id <thread-id>` lists every message in the thread. |
 
 ### Automate incident response
 
@@ -432,7 +443,7 @@ Learn: [Automate incident response](https://learn.microsoft.com/azure/sre-agent/
 | Create a response plan: name, severity, title filters, response subagent, Review mode, reinvestigation cooldown | CLI | `az sre response-plan create`, see [Create a response plan](#create-a-response-plan). |
 | Preview matching alerts | Portal | Triggers & response plans (`/views/incidents/triggersAndResponsePlans`). |
 | Check that the plan is On and in Review mode | CLI | `az sre response-plan list -g "$RG" --agent-name "$AGENT" -o table` |
-| Watch the investigation when an alert fires | Portal | Incidents (`/views/incidents`). |
+| Watch the investigation when an alert fires | Portal, or CLI in preview | Incidents (`/views/incidents`). In preview, `az sre incident list -g "$RG" --agent-name "$AGENT"` lists the incident once its thread appears, and `az sre thread list-messages` reads the thread. |
 
 ### Automate workflows
 
@@ -606,7 +617,7 @@ Learn: [Manage permissions](https://learn.microsoft.com/azure/sre-agent/manage-p
 | Add or remove managed resource groups | Portal | Managed resources (`/views/context/managedResourcesGroups`). `az sre managed-resource grant --target-resource-group` assigns only Reader and Monitoring Contributor, and the group isn't listed on this page. |
 | Set the permission level to Reader or Privileged | Portal | Managed resources. |
 | Grant subscription-level Reader access | CLI | Command below. |
-| Ask "What Azure resources can you see?" | Portal | New chat. To list the agent identity's role assignments: `az sre managed-resource list -g "$RG" --agent-name "$AGENT"` |
+| Ask "What Azure resources can you see?" | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "What Azure resources can you see?"`. To list the agent identity's role assignments: `az sre managed-resource list -g "$RG" --agent-name "$AGENT"` |
 
 `managed-resource grant` assigns Reader and Monitoring Contributor, one more role than the
 tutorial's Reader. It targets the agent's system-assigned identity; pass `--identity` with a
@@ -701,7 +712,7 @@ in the portal.
 | --- | --- | --- |
 | Create a Stop hook that checks responses (prompt hook) | CLI | `az sre hook create`, below. |
 | Create a PostToolUse hook that blocks dangerous commands (Python command hook) | CLI | `az sre hook create`, below. |
-| Test the hooks | Portal | New chat (`/views/thread/new`). |
+| Test the hooks | Portal, or CLI in preview | New chat (`/views/thread/new`). In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<a request the hooks check>"`. |
 | Edit a hook | CLI | Run `az sre hook create` again with `--overwrite true`. |
 | Delete a hook | CLI | `az sre hook delete -g "$RG" --agent-name "$AGENT" --name require-table-format --yes` |
 | Add a Stop hook to one subagent | Portal | Agent Canvas, the subagent > Manage Hooks. `az sre subagent create --pre-tool-use-script-file` adds only a script that runs before every tool call. |
@@ -766,7 +777,7 @@ edits the tool.
 | Describe the tool and generate its code | Portal | Agent Canvas > Create > Tool > Python tool. |
 | Test with real inputs | Portal | The Python tool dialog's Test playground tab. |
 | Create the tool | CLI | `az sre tool create`, below, with your code in `functionCode`. |
-| Ask the agent to use the tool | Portal | New chat. |
+| Ask the agent to use the tool | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<a request that needs the tool>"`. |
 | Edit or delete the tool | CLI | `az sre tool create ... --overwrite true`, or `az sre tool delete -g "$RG" --agent-name "$AGENT" --name sla-calculator --yes` |
 
 ```bash
@@ -826,8 +837,8 @@ Learn: [Use code interpreter](https://learn.microsoft.com/azure/sre-agent/use-co
 ### Create a subagent
 
 Learn: [Create a subagent](https://learn.microsoft.com/azure/sre-agent/create-subagent).
-**Summary:** CLI to create and edit the subagent. AI help, most hooks and testing are in the
-portal.
+**Summary:** CLI to create and edit the subagent. AI help and most hooks are in the portal.
+Testing is in the portal, or in preview with `az sre thread create --subagent`.
 
 | Step | Label | How |
 | --- | --- | --- |
@@ -836,7 +847,7 @@ portal.
 | Choose skills and tools | CLI | `allowedSkills`, `tools` and `mcpTools` in `--value`. |
 | Add a hook that runs a script before every tool call | CLI | `--pre-tool-use-script-file <script>` |
 | Add other hooks | Portal | Agent Canvas, the subagent > Manage Hooks. |
-| Test the subagent | Portal | The dialog's Test live agent panel, or Agent Canvas > Test playground. |
+| Test the subagent | Portal, or CLI in preview | The dialog's Test live agent panel, or Agent Canvas > Test playground. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --subagent health-check-reporter --message "<request>"` sends the first message of a new thread to the subagent. |
 | Edit the subagent | CLI | Run `az sre subagent create` again with `--overwrite true`. |
 | Edit with YAML | Portal | The dialog's YAML tab. |
 
@@ -855,14 +866,15 @@ az sre subagent create -g "$RG" --agent-name "$AGENT" \
 ### Create a skill
 
 Learn: [Create a skill](https://learn.microsoft.com/azure/sre-agent/create-skill).
-**Summary:** CLI for the skill and its tools. Supporting files and testing are in the portal.
+**Summary:** CLI for the skill and its tools. Supporting files are in the portal. Testing is in
+the portal, or in preview with `az sre thread create`.
 
 | Step | Label | How |
 | --- | --- | --- |
 | Create the skill: name, description and SKILL.md instructions | CLI | `az sre skill create`, below, with the tutorial's SKILL.md. |
 | Choose tools | CLI | `--tools`, a space-separated list of tool names. |
 | Add supporting files | Portal | Agent Canvas, the skill > Files. `az sre skill create` uploads only SKILL.md. |
-| Test the skill | Portal | New chat, or Agent Canvas > Test playground. |
+| Test the skill | Portal, or CLI in preview | New chat, or Agent Canvas > Test playground. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<a question the skill covers>"`. |
 | Edit the skill | CLI | Run `az sre skill create` again with `--overwrite true`. |
 
 ```bash
@@ -873,25 +885,26 @@ az sre skill create -g "$RG" --agent-name "$AGENT" \
 ### Use DocsGuide
 
 Learn: [Use DocsGuide](https://learn.microsoft.com/azure/sre-agent/use-docsguide).
-**Summary:** Portal.
+**Summary:** Portal, or CLI in preview with `az sre thread create`.
 
 | Step | Label | How |
 | --- | --- | --- |
-| Ask concept, setup, feature and "Can I" questions | Portal | New chat (`/views/thread/new`). |
+| Ask concept, setup, feature and "Can I" questions | Portal, or CLI in preview | New chat (`/views/thread/new`). In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<question>"`. |
 
 ## Tutorials: Knowledge and data sources
 
 ### Set up GitHub connector
 
 Learn: [Set up GitHub connector (OAuth/PAT)](https://learn.microsoft.com/azure/sre-agent/setup-github-connector).
-**Summary:** Portal. This connector gives the agent GitHub issue and pull request tools; for
+**Summary:** Portal to add the connector. The chat check also works in preview with
+`az sre thread create`. This connector gives the agent GitHub issue and pull request tools; for
 code, see [Connect a source code service](#connect-a-source-code-service).
 
 | Step | Label | How |
 | --- | --- | --- |
 | Add the GitHub OAuth connector, then sign in or paste a PAT | Portal | Connectors (`/views/extensions/connectors`) > Add connector > GitHub OAuth connector. |
 | Create a PAT, if you use one | External | GitHub: Settings > Developer settings. |
-| Ask about recent issues | Portal | New chat. |
+| Ask about recent issues | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<question>"`. |
 
 ### Set up GitHub BYO App
 
@@ -940,7 +953,7 @@ Explorer, and the connection test is in the portal.
 | Make the connector's query tools visible to the main agent | CLI | `--tool-access true` |
 | Use a different managed identity for a cluster group | CLI | `--identity <identity-resource-id>` on that group's connector. |
 | Test the connection | Portal | Connectors (`/views/extensions/connectors`), the connector. |
-| Ask the agent to list the tables | Portal | New chat. |
+| Ask the agent to list the tables | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<question>"`. |
 
 ```bash
 az sre connector create -g "$RG" --agent-name "$AGENT" \
@@ -954,14 +967,15 @@ az sre connector create -g "$RG" --agent-name "$AGENT" \
 ### Set up Azure DevOps connector
 
 Learn: [Set up Azure DevOps connector](https://learn.microsoft.com/azure/sre-agent/azure-devops-connector).
-**Summary:** Portal. For Azure DevOps code, see
+**Summary:** Portal to add the connector. The chat check also works in preview with
+`az sre thread create`. For Azure DevOps code, see
 [Connect a source code service](#connect-a-source-code-service).
 
 | Step | Label | How |
 | --- | --- | --- |
 | Add the Azure DevOps OAuth connector with your account or a managed identity | Portal | Connectors (`/views/extensions/connectors`) > Add connector > Azure DevOps OAuth connector. |
 | Use the Documentation connector with a PAT instead | Portal | Connectors > Add connector > Documentation connector. |
-| Ask about repositories or commits | Portal | New chat. |
+| Ask about repositories or commits | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<question>"`. |
 | Edit or delete the connector | Portal | Connectors, the connector's **...** menu. |
 
 ### Set up Outlook connector
@@ -993,7 +1007,7 @@ tools for the main agent are in the portal.
 | Connect the GitHub MCP server | CLI | `az sre connector create -g "$RG" --agent-name "$AGENT" --name github --data-connector-type Mcp --github true` |
 | Use the SSE connection type | Portal | Connectors > Add connector > MCP server. The CLI's `--mcp-endpoint` uses the HTTP transport. |
 | Select the connector's tools for the main agent | Portal | Connectors, the connector > Edit > MCP Tools. For a custom agent, list the tools in `mcpTools` with `az sre subagent create`. |
-| Test in chat | Portal | New chat. |
+| Test in chat | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<a request that uses the server's tools>"`. |
 
 ### Set up SRE Agent MCP server
 
@@ -1036,7 +1050,7 @@ GitLab are in the portal.
 | GitLab with a PAT | Portal | Code access > Add repository > GitLab. `az sre repo connect` supports GitHub and Azure DevOps only. |
 | Add more repositories and set display names | CLI | One `az sre repo connect` per repository, with `--display-name`. |
 | Use the Remote option for Azure DevOps search without cloning | Portal | Code access, while adding the repository. |
-| Ask a question about the repositories | Portal | New chat. |
+| Ask a question about the repositories | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<question>"`. |
 
 ### Connect a notification service
 
@@ -1054,7 +1068,8 @@ which `az sre` doesn't create.
 ### Connect a telemetry source
 
 Learn: [Connect a telemetry source](https://learn.microsoft.com/azure/sre-agent/connect-telemetry-source).
-**Summary:** CLI for Azure Data Explorer, portal for everything else.
+**Summary:** CLI for Azure Data Explorer, portal for the other sources. The chat check also works
+in preview with `az sre thread create`.
 
 | Step | Label | How |
 | --- | --- | --- |
@@ -1062,13 +1077,14 @@ Learn: [Connect a telemetry source](https://learn.microsoft.com/azure/sre-agent/
 | Log Analytics Workspace or Application Insights | Portal | Connectors (`/views/extensions/connectors`) > Add connector > Telemetry. |
 | Datadog, Elasticsearch, Dynatrace, New Relic, Splunk or Hawkeye | Portal | Same tab. |
 | Set up query tools: Allow for reads, Ask for changes | Portal | Same wizard. |
-| Ask a question the source can answer | Portal | New chat. |
+| Ask a question the source can answer | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<question>"`. |
 
 ### Connect Log Analytics and Application Insights
 
 Learn: [Set up Log Analytics connector](https://learn.microsoft.com/azure/sre-agent/setup-log-analytics-connector).
-**Summary:** Portal. When you save, the portal assigns Log Analytics Reader and Monitoring Reader
-on the workspace's resource group and adds the group to the agent's managed resources.
+**Summary:** Portal to add the connector. When you save, the portal assigns Log Analytics Reader
+and Monitoring Reader on the workspace's resource group and adds the group to the agent's managed
+resources. The chat check also works in preview with `az sre thread create`.
 
 | Step | Label | How |
 | --- | --- | --- |
@@ -1076,7 +1092,7 @@ on the workspace's resource group and adds the group to the agent's managed reso
 | Select the workspace or resource, or enter its resource ID | Portal | Same wizard. |
 | Find a workspace's Customer ID for manual entry | CLI | `az monitor log-analytics workspace show -g <workspace-rg> --workspace-name <workspace> --query customerId -o tsv` |
 | Add the connector and check it's Connected | Portal | Same wizard, then Connectors. |
-| Ask what tables the workspace has | Portal | New chat. |
+| Ask what tables the workspace has | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<question>"`. |
 
 ### Create a Kusto tool
 
@@ -1114,30 +1130,31 @@ az sre tool create -g "$RG" --agent-name "$AGENT" \
 ### Upload knowledge documents
 
 Learn: [Upload knowledge documents](https://learn.microsoft.com/azure/sre-agent/tutorial-upload-knowledge-document).
-**Summary:** CLI for single files. Runbooks written by the agent, folders and indexing status
-are in the portal.
+**Summary:** CLI for single files. Folders and indexing status are in the portal. Runbooks written
+by the agent, and the chat check, work in the portal, or in preview with `az sre thread`.
 
 | Step | Label | How |
 | --- | --- | --- |
-| Ask the agent to turn an investigation into a runbook | Portal | The investigation's chat thread. |
+| Ask the agent to turn an investigation into a runbook | Portal, or CLI in preview | The investigation's chat thread. In preview, `az sre thread send -g "$RG" --agent-name "$AGENT" --thread-id <thread-id> --message "<request>"` asks in that thread. |
 | Check that the runbook is Indexed | Portal | Knowledge sources (`/views/context/knowledgeSources`). `az sre knowledge list -g "$RG" --agent-name "$AGENT"` lists it. |
 | Upload a file | CLI | `az sre knowledge create -g "$RG" --agent-name "$AGENT" --name high-memory-runbook --type file --file-path ./high-memory-runbook.md` |
 | Upload a folder | Portal | Knowledge sources > Add file. |
-| Ask a question the runbook answers | Portal | New chat. |
+| Ask a question the runbook answers | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<question>"`. |
 | Replace a document | CLI | Run `az sre knowledge create` again with `--overwrite true`. |
 | Delete a document | CLI | `az sre knowledge delete -g "$RG" --agent-name "$AGENT" --name high-memory-runbook --yes` |
 
 ### Connect Azure DevOps Wiki
 
 Learn: [Connect Azure DevOps Wiki](https://learn.microsoft.com/azure/sre-agent/connect-devops-wiki).
-**Summary:** Portal, after preparing access in Azure DevOps.
+**Summary:** Portal, after preparing access in Azure DevOps. The chat check also works in preview
+with `az sre thread create`.
 
 | Step | Label | How |
 | --- | --- | --- |
 | Copy the wiki URL | External | Azure DevOps: the project's Wiki. |
 | Add the agent's managed identity to the organization, or create a PAT with Code (Read) | External | Azure DevOps: Organization settings > Users, or your PAT settings. |
 | Add the Documentation connector with the wiki URL and authentication | Portal | Connectors (`/views/extensions/connectors`) > Add connector > Documentation connector. |
-| Ask a question the wiki answers | Portal | New chat. |
+| Ask a question the wiki answers | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<question>"`. |
 
 ### Manage global tools
 
@@ -1165,13 +1182,14 @@ Learn: [Connect ADO repo with managed identity](https://learn.microsoft.com/azur
 ### Cross-account Azure DevOps access
 
 Learn: [Cross-account ADO access](https://learn.microsoft.com/azure/sre-agent/cross-account-azdo-oauth-authorization).
-**Summary:** Portal. The browser sign-in uses an account from the other tenant.
+**Summary:** Portal. The browser sign-in uses an account from the other tenant. The chat check also
+works in preview with `az sre thread create`.
 
 | Step | Label | How |
 | --- | --- | --- |
 | Connect with Your account, sign in with the other tenant's account and authorize | Portal | Code access (`/views/context/codeAccess`) > Add repository > Azure DevOps. |
 | Select repositories and save | Portal | Same dialog. |
-| Ask about the repositories | Portal | New chat. |
+| Ask about the repositories | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<question>"`. |
 
 ### Add a web page knowledge source
 
@@ -1183,5 +1201,5 @@ Learn: [Add a web page knowledge source](https://learn.microsoft.com/azure/sre-a
 | Add the web page with its URL and a name | CLI | `az sre knowledge create -g "$RG" --agent-name "$AGENT" --name azure-monitor-overview --type webpage --url "https://learn.microsoft.com/azure/azure-monitor/overview"` |
 | Add a description | Portal | Knowledge sources (`/views/context/knowledgeSources`) > Add web page. The CLI has no description option. |
 | Check the knowledge source | CLI | `az sre knowledge show -g "$RG" --agent-name "$AGENT" --name azure-monitor-overview`. The indexing status is on the Knowledge sources page. |
-| Ask a question the page answers | Portal | New chat. |
+| Ask a question the page answers | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<question>"`. |
 | Refresh the page's content | CLI | Run `az sre knowledge create` again with `--overwrite true`. |
