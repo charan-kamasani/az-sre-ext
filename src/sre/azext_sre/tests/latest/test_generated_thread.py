@@ -1138,6 +1138,21 @@ class ThreadCommandTests(AgentApiTestCase):
             ("Idle", [*asked, _message("SREAgent", "Tagged.")])))
         self.assertEqual(self._invoke("wait", "-t", THREAD)["reply"], "Tagged.")
 
+    def test_wait_keeps_checking_after_a_tool_call_is_approved(self):
+        # A lab run saw this right after 'approval approve' decided a tool call: the thread read PendingApproval while
+        # the agent command that the agent started for the call was Running. Neither that agent command nor the
+        # decided tool approval waits for a decision, so wait keeps checking, as after an approved agent command.
+        approved = _tool_approval("RunAzCliWriteCommands", status="Approved", command="az tag update --tags a=1")
+        running = _message("SREAgent", "", azCliExecution={"status": "Running", "command": "az tag update --tags a=1"})
+        asked = [_message("User", "Tag it"), approved, running]
+        self._use_a_fake_clock()
+        self._route("GET", MESSAGES, _thread_states(
+            ("PendingApproval", asked), ("Idle", [*asked, _message("SREAgent", "Tagged.")])))
+        code, output, errors = self._run("wait", "-t", THREAD)
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(json.loads(output), {"threadId": THREAD, "state": "Idle", "reply": "Tagged."})
+        self.assertNotIn("approval", errors)
+
     def test_send_asks_about_a_pending_approval_with_nothing_waiting_only_after_a_minute(self):
         # As for wait, a thread that reads PendingApproval with nothing waiting may only not have gone on yet.
         ran = _message("SREAgent", "", azCliExecution={"status": "Completed", "command": "az group update -n rg"})
