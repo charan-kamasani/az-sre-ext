@@ -3,7 +3,7 @@
 Only the services are faked: ARM, the agent's own API, GitHub and Azure
 DevOps answer from one in-memory store at requests' Session.send, which
 both the AAZ pipeline and send_raw_request go through. Any other host fails
-the test. The connections file is redirected to a temporary folder.
+the test. Azure CLI's config folder and the home folder are temporary folders.
 """
 
 import base64
@@ -214,7 +214,9 @@ class _CliTestCase(unittest.TestCase):
         self.addCleanup(stack.close)
         root = stack.enter_context(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))
         self.config_dir = os.path.join(root, "cfg")
+        self.home = os.path.join(root, "home")
         os.makedirs(self.config_dir)
+        os.makedirs(self.home)
         with open(os.path.join(self.config_dir, "azureProfile.json"), "w", encoding="utf-8") as handle:
             json.dump({"subscriptions": [
                 {"id": sub, "name": name, "state": "Enabled", "isDefault": sub == SUB_ONE, "tenantId": TENANT,
@@ -223,6 +225,8 @@ class _CliTestCase(unittest.TestCase):
                 for sub, name in ((SUB_ONE, "sub-one"), (SUB_TWO, "sub-two"))]}, handle)
         stack.enter_context(patch.dict(os.environ, {
             "AZURE_CONFIG_DIR": self.config_dir,
+            "HOME": self.home,
+            "USERPROFILE": self.home,
             "AZURE_CORE_COLLECT_TELEMETRY": "no",
             "AZURE_CORE_USE_COMMAND_INDEX": "no",
             "AZURE_CORE_ONLY_SHOW_ERRORS": "no",
@@ -254,8 +258,7 @@ class _CliTestCase(unittest.TestCase):
             requests.sessions.Session, "send",
             lambda session, request, **kwargs: self.services.send(session, request, **kwargs)))
         stack.enter_context(patch.dict(custom._FEATURES_MEMORY, {}, clear=True))
-        self.connections_file = os.path.join(root, "home", ".azure", "sreAgentConnections.json")
-        stack.enter_context(patch.object(custom, "_CONNECTIONS_FILE", self.connections_file))
+        self.connections_file = os.path.join(self.config_dir, "sreAgentConnections.json")
         real_invoke = custom._cli_invoke
 
         def nested_invoke(cli_ctx, *args, **kwargs):
@@ -588,6 +591,14 @@ class EndpointShowCliTests(_CliTestCase):
         endpoints = {entry["agentEndpoint"] for entry in self.saved().values()}
         self.assertEqual(endpoints, set(ENDPOINTS.values()))
 
+    def test_the_file_is_saved_in_azure_cli_config_folder_not_the_home_folder(self):
+        code, stdout, stderr = self.invoke(*self.SHOW)
+
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(json.loads(stdout)["connectionsFile"], self.connections_file)
+        self.assertEqual([entry["agentEndpoint"] for entry in self.saved().values()], [ENDPOINTS[SUB_ONE]])
+        self.assertEqual(os.listdir(self.home), [])
+
     def test_entries_saved_by_older_versions_are_kept(self):
         older = {"rg2/other": {"name": "other", "resourceGroup": "rg2",
                                "agentEndpoint": "https://other.example.azuresre.ai",
@@ -622,7 +633,7 @@ class EndpointShowCliTests(_CliTestCase):
         self.assertNotIn("Traceback", stderr)
         with open(self.connections_file, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), original)
-        self.assertEqual(os.listdir(os.path.dirname(self.connections_file)), ["sreAgentConnections.json"])
+        self.assertEqual([name for name in os.listdir(self.config_dir) if name.endswith(".tmp")], [])
 
 
 if __name__ == "__main__":

@@ -5678,7 +5678,7 @@ class ConnectionShowDefaultAudienceTests(unittest.TestCase):
         with patch.object(AAZCommand, "_handler", lambda self, command_args: None), \
              patch("azext_sre.custom._cli_invoke", fake_cli_invoke), \
              tempfile.TemporaryDirectory() as tmp_dir, \
-             patch("azext_sre.custom._CONNECTIONS_FILE", os.path.join(tmp_dir, "sreAgentConnections.json")):
+             patch.dict(os.environ, {"AZURE_CONFIG_DIR": tmp_dir}):
             result = command._handler({})
         return result
 
@@ -5709,14 +5709,14 @@ class ConnectionShowDefaultAudienceTests(unittest.TestCase):
 
         with patch.object(AAZCommand, "_handler", lambda self, command_args: None), \
              patch("azext_sre.custom._cli_invoke", fake_cli_invoke), \
-             tempfile.TemporaryDirectory() as tmp_dir:
+             tempfile.TemporaryDirectory() as tmp_dir, \
+             patch.dict(os.environ, {"AZURE_CONFIG_DIR": tmp_dir}):
             path = os.path.join(tmp_dir, "sreAgentConnections.json")
             for bad in ("{not json", "[1, 2]"):
                 with open(path, "w", encoding="utf-8") as handle:
                     handle.write(bad)
-                with patch("azext_sre.custom._CONNECTIONS_FILE", path):
-                    with self.assertRaises(CLIError):
-                        command._handler({})
+                with self.assertRaises(CLIError):
+                    command._handler({})
                 with open(path, "r", encoding="utf-8") as handle:
                     self.assertEqual(handle.read(), bad)
 

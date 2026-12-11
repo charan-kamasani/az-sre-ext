@@ -527,10 +527,16 @@ def _warn_if_secret_typed(flag, safer):
 # extension -- see running notes section 1) is expected to read from, the
 # same way `az aks get-credentials` writes kubeconfig for kubectl to pick
 # up. Keeping the bridge file format here (not duplicated at the data-plane
-# side) means this is the only place the on-disk schema is defined.
-_CONNECTIONS_FILE = os.path.join(
-    os.path.expanduser("~"), ".azure", "sreAgentConnections.json"
-)
+# side) means this is the only place the on-disk schema is defined. It's in
+# Azure CLI's configuration folder: AZURE_CONFIG_DIR when that's set, and
+# ~/.azure otherwise, so a reader has to look in the same place.
+_CONNECTIONS_FILE_NAME = "sreAgentConnections.json"
+
+
+def _connections_file():
+    from azure.cli.core._environment import get_config_dir
+
+    return os.path.join(get_config_dir(), _CONNECTIONS_FILE_NAME)
 
 
 def _write_json_file_atomically(path, data):
@@ -4551,20 +4557,21 @@ class GetConnection(AAZCommand):
         if not endpoint:
             raise _missing_agent_endpoint_error(name)
 
+        connections_file = _connections_file()
         connections = {}
-        if os.path.exists(_CONNECTIONS_FILE):
+        if os.path.exists(connections_file):
             try:
                 # utf-8-sig: editors such as Windows PowerShell 5.1 save JSON with a BOM.
-                with open(_CONNECTIONS_FILE, "r", encoding="utf-8-sig") as handle:
+                with open(connections_file, "r", encoding="utf-8-sig") as handle:
                     connections = json.load(handle)
             except (OSError, ValueError) as ex:
                 raise CLIError(
-                    f"Could not read existing {_CONNECTIONS_FILE} ({ex}). "
+                    f"Could not read existing {connections_file} ({ex}). "
                     "The file was left unchanged; fix or delete it and retry."
                 ) from ex
             if not isinstance(connections, dict):
                 raise CLIError(
-                    f"{_CONNECTIONS_FILE} does not contain a JSON object. "
+                    f"{connections_file} does not contain a JSON object. "
                     "The file was left unchanged; fix or delete it and retry."
                 )
         subscription = parse_resource_id(agent.get("id") or "").get("subscription")
@@ -4583,15 +4590,15 @@ class GetConnection(AAZCommand):
         previous = connections.get(key)
         connections[key] = entry
         try:
-            _write_json_file_atomically(_CONNECTIONS_FILE, connections)
+            _write_json_file_atomically(connections_file, connections)
         except OSError as ex:
             raise CLIError(
-                f"Could not write {_CONNECTIONS_FILE} ({ex}). The file was left unchanged."
+                f"Could not write {connections_file} ({ex}). The file was left unchanged."
             ) from ex
         if previous is not None and previous != entry:
-            logger.warning("Updated '%s' in %s", key, _CONNECTIONS_FILE)
+            logger.warning("Updated '%s' in %s", key, connections_file)
         else:
-            logger.warning("Saved '%s' to %s", key, _CONNECTIONS_FILE)
+            logger.warning("Saved '%s' to %s", key, connections_file)
 
         return {
             "subscriptionId": subscription,
@@ -4599,7 +4606,7 @@ class GetConnection(AAZCommand):
             "resourceGroup": resource_group,
             "agentEndpoint": endpoint,
             "dataPlaneAudience": audience,
-            "connectionsFile": _CONNECTIONS_FILE,
+            "connectionsFile": connections_file,
         }
 
 
