@@ -24,7 +24,7 @@ thirteen other than `approval show`. The other six, `thread wait`, `incident lis
 | The [Azure MCP Server](https://github.com/microsoft/mcp)'s SRE Agent tools (`tools/Azure.Mcp.Tools.SreAgent`) | Thread, approval and memory routes and bodies. |
 | [Agent permissions](https://learn.microsoft.com/azure/sre-agent/permissions) on Learn | The agent acts with its own identity, and asks for the user's permissions (on-behalf-of) when that identity lacks them. Only an SRE Agent Administrator can authorize that, and the agent doesn't keep the permissions. |
 | The built-in SRE Agent role definitions | Read from ARM with `az role definition list`. |
-| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` CLI commands against seven more test agents, the built `incident` and `approval` CLI commands and the phase 2 CLI commands against one more each on 2026-12-02, and the changes to phase 1's and phase 2's CLI commands up to then, `incident create` among them, against one more each on 2026-12-03. Six lab runs on 2026-12-09 used them on Azure Monitor incidents. Phase 1's changes after those ran against one more test agent, with Azure Monitor, on 2026-12-11, and phase 2's against another on 2026-12-09 and 2026-12-10. Phase 3's routes, and then its built CLI commands, against one more test agent on 2026-12-09 and 2026-12-10, with Azure Monitor as its incident platform and a permission rule that says ask for the agent's Azure CLI writes. The changes that have run offline only are in [Still open](#still-open), items 6 and 7. |
+| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` CLI commands against seven more test agents, the built `incident` and `approval` CLI commands and the phase 2 CLI commands against one more each on 2026-12-02, and the changes to phase 1's and phase 2's CLI commands up to then, `incident create` among them, against one more each on 2026-12-03. Six lab runs on 2026-12-09 used them on Azure Monitor incidents. Phase 1's changes after those ran against one more test agent, with Azure Monitor, on 2026-12-11, and phase 2's against another on 2026-12-09 and 2026-12-10. Phase 3's routes, and then its built CLI commands, against one more test agent on 2026-12-09 and 2026-12-10, with Azure Monitor as its incident platform and a permission rule that says ask for the agent's Azure CLI writes, and on 2026-12-11 the incident query's keywords and a tool decision's record against another. The changes that have run offline only, phase 3's among them, are in [Still open](#still-open), items 6 and 7. |
 | The SRE Agent portal | The web app each agent serves, for which routes the portal calls and what it sends: tool approval decisions, files, thread modes, live reports, the incident query its plan preview sends, and the daily usage of each thread. Each route was then called on a running agent. |
 
 The agent's API has no machine-readable description, so each route below was called on a running
@@ -1192,9 +1192,10 @@ false for about 30 seconds, then true. The memories the agent saves itself aren'
 REST: `DELETE /api/v1/agentmemory/document/{name}` returns 200
 `{"message": "Document '<name>' deleted successfully"}`, and the file is no longer listed. Again,
 or for a name that isn't there, 404 `{"error": "Document '<name>' not found or could not be
-deleted"}`. `GET` on that path returns 404. The CLI command asks first, naming the file, since the
-agent no longer finds its content, and so does its error without a terminal; a knowledge source
-itself is deleted with `knowledge delete`.
+deleted"}`. `GET` on that path returns 404, and a search for its content 26 seconds later found
+nothing. The CLI command asks first, naming the file, since the agent no longer finds its content,
+and so does its error without a terminal; a knowledge source itself is deleted with `knowledge
+delete`.
 
 ## automation scheduled-task (existing group)
 
@@ -1322,8 +1323,9 @@ REST:
   "Statuses": [...], "PageSize", "PageNumber"}` (names ignore case) returns
   `{"items": [incident], "totalCount"}`. With Azure Monitor, an item is the platform's incident:
   `id` (the alert's GUID), `alertId`, `title`, `description`, `status`, `priority`, `incidentType`,
-  `createdAt`, `targetResourceId`, `threadId` and `properties.essentials`. The CLI lists the
-  newest first.
+  `createdAt`, `targetResourceId`, `threadId` and `properties.essentials`. Items came newest first
+  in every live check, from one page to the next too, so the first page holds the newest; the CLI
+  lists them newest first.
 - Neither `Filter` nor `Keywords` returns 400 "Invalid query request", so the CLI always sends a
   `Filter`; an empty one matches every incident, as a plan without criteria does. A `null`
   `Filter` returns 400 "Invalid incident filter document". `Keywords` as a string returns 500.
@@ -1582,12 +1584,21 @@ agent wrote it; opened outside the portal, it doesn't query the agent's connecto
      an answer of `Running`, and a rejection without an answer, since the service answered each
      cancel within about 2 seconds;
    - `incident show` with an alert's resource ID under a resource inside a group;
-   - phase 3's fixes from the macOS lab runs on Dec 10-11: the warnings that list each waiting
-     agent command or tool call on a line of its own, `thread create --no-wait`'s `threadId`,
-     `thread delete`'s question and the deletes' errors without a terminal, `thread rename`'s
-     error for a long title, and `approve`'s read of a tool approval after an answer that keeps
-     its status. A wheel of the fixes ran `response-plan preview --keywords` and `approval show`
-     on a tool approval on Dec 11.
+   - phase 3's changes since its live checks on Dec 9 and 10. A wheel of the fixes ran
+     `response-plan preview --keywords` and `approval show` on a tool approval on Dec 11; the rest
+     has run offline only:
+     - `approve` following the agent command that an approved tool call starts, and its read of
+       a tool approval after an answer that keeps its status;
+     - a tool decision that gets no answer, and `reject` taking a tool approval's status from the
+       answer;
+     - the checks of route names and of `--file`'s folder before anything is sent;
+     - the fixes from the macOS lab runs on Dec 10-11: `thread download-file` refusing another
+       thread's file after `tmp/ThreadFiles/`, `approve --allow-in-thread` refused for a tool call
+       without a pattern, the warnings that list each waiting agent command or tool call on a line
+       of its own, the question warning's quoted answer, the reply without a tool approval's card,
+       `thread create --no-wait`'s `threadId`, `thread list-needs-attention`'s table for a tool
+       approval, the deletes' questions and their errors without a terminal, and
+       `thread rename`'s error for a long title.
 7. **Phase 2 details marked "to confirm live" above:** incident IDs longer than 1,000 characters or
    with other characters, and whether an incident's title has a length limit; what PDF and Office
    files' search matches look like, and what `connector show-status`'s `requiredAction` says when
