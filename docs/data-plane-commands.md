@@ -880,8 +880,10 @@ waiting for.
 
 REST: the thread's messages, to find it. For an agent command, `GET
 /api/v1/{executionType}/{threadId}/{executionId}/status`, which has the latest status and the
-agent command's output; for a tool approval, the record the message holds. Errors that can't say how
-a decision ended, in `approve` and `reject`, name this CLI command.
+agent command's output; for a tool approval, the record the message holds. The record's own
+`toolName` is null, with the tool under `display`, so the CLI adds `kind` `toolCall`, `toolName` and
+`command` as `approval list` gives them, and keeps the record's other fields. Errors that can't say
+how a decision ended, in `approve` and `reject`, name this CLI command.
 
 ### az sre approval approve and reject (built)
 

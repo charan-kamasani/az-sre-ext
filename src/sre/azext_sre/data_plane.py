@@ -1538,6 +1538,13 @@ def _flags(text):
     return {flag.strip() for flag in str(text or "").split(",") if flag.strip()}
 
 
+def _tool_call_fields(record):
+    """What 'approval list' and 'show' add to a tool approval: kind toolCall, the call as command, and its tool as
+    toolName. The record's own toolName is null: the tool is under display."""
+    display = record.get("display") if isinstance(record.get("display"), dict) else {}
+    return {"kind": "toolCall", "command": _tool_call_text(record), "toolName": display.get("toolName")}
+
+
 def _approval_item(thread_id, field, record):
     """An agent command or tool approval waiting for a decision, as 'approval list' prints it: kind agentCommand, with
     the message field that holds it as executionType, or toolCall, with its tool as toolName."""
@@ -1547,13 +1554,13 @@ def _approval_item(thread_id, field, record):
                 "requiredScopes": record.get("requiredScopes"), "createdTimestamp": record.get("createdTimestamp"),
                 "executionType": field, "toolName": None}
     status = record.get("status")
-    display = record.get("display") if isinstance(record.get("display"), dict) else {}
-    return {"threadId": thread_id, "id": record.get("id"), "kind": "toolCall", "status": status,
-            "command": _tool_call_text(record), "description": record.get("description"),
+    fields = _tool_call_fields(record)
+    return {"threadId": thread_id, "id": record.get("id"), "kind": fields["kind"], "status": status,
+            "command": fields["command"], "description": record.get("description"),
             # Like an agent command's requiredScopes: what approving it again runs it with.
             "requiredScopes": record.get("oboTokenScope") if status == "PendingAuthorization" else None,
             "createdTimestamp": record.get("createdTimestamp"), "executionType": None,
-            "toolName": display.get("toolName")}
+            "toolName": fields["toolName"]}
 
 
 # It reads what's waiting on you as 'thread list-needs-attention' does, then each listed thread's messages.
@@ -1654,7 +1661,7 @@ class _ApprovalShowCommand(_OnApproval, _AgentDataPlaneCommand, _GeneratedApprov
 class ApprovalShow(_OnApproval, _AgentDataPlaneCommand, _GeneratedApprovalShowCommand):
     __doc__ = f"""Show an agent command or a tool approval.
 
-    Finds --approval-id in the thread's messages, whether or not it still waits for approval. For an agent command, it shows its status from the agent and, once it has run, its output: for example, to check on an agent command after 'az sre approval approve' stopped waiting for it. For a tool call, it shows the approval with its status and, once it's decided, who decided it and when.
+    Finds --approval-id in the thread's messages, whether or not it still waits for approval. For an agent command, it shows its status from the agent and, once it has run, its output: for example, to check on an agent command after 'az sre approval approve' stopped waiting for it. For a tool call, it shows the approval as the agent recorded it, with its status and, once it's decided, who decided it and when, and adds kind toolCall, the tool as toolName and the call as command, as 'az sre approval list' gives them.
     {READ_ROLE_HELP}
 
     :example: Check on an agent command after its approval stopped waiting
@@ -1680,7 +1687,7 @@ class ApprovalShow(_OnApproval, _AgentDataPlaneCommand, _GeneratedApprovalShowCo
         self.pre_operations()
         field, record = self._find(_arg_value(self.ctx.args.thread_id), _arg_value(self.ctx.args.approval_id))
         if field == _TOOL_APPROVAL_FIELD:
-            self._result = record
+            self._result = {**record, **_tool_call_fields(record)}
         else:
             # The agent command's own route has its latest status and output.
             self.ctx.args.execution_type = field

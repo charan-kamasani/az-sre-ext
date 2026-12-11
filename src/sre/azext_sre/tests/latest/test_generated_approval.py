@@ -709,22 +709,29 @@ class ApprovalCommandTests(AgentApiTestCase):
              "requiredScopes": ARM, "toolName": "RestartContainerApp"}])
 
     def test_show_finds_an_agent_command_or_a_tool_approval(self):
-        approval = _tool_record("Approved")
+        # As in a live run, a tool approval's toolName at its top is null: the tool is under display.
+        approval = _tool_record("Approved", toolName=None)
+        restart = _tool_record("Pending", id=SECOND_COMMAND, command=None, toolName=None, display={
+            "toolName": "RestartContainerApp", "parameters": [{"name": "name", "value": "web"}]})
         self._route("GET", MESSAGES, (200, {"value": [
             _message("SREAgent", "", kubectlExecution=_execution(COMMAND, "Running", "kubectl get pods")),
-            _message("SREAgent", "", approval=approval)]}))
+            _message("SREAgent", "", approval=approval), _message("SREAgent", "", approval=restart)]}))
         self._route("GET", _command_route("status", "kubectlExecution"),
                     (200, {"id": COMMAND, "status": "Completed", "output": "web-1 Running"}))
         # An agent command's status comes from its own route, which has its output.
         self.assertEqual(self._invoke("show", "-t", THREAD, "--approval-id", COMMAND, group="approval"),
                          {"id": COMMAND, "status": "Completed", "output": "web-1 Running"})
+        # A tool approval is the record, with kind, toolName and command as 'approval list' gives them.
         self.assertEqual(self._invoke("show", "-t", THREAD, "--approval-id", TOOL_APPROVAL, group="approval"),
-                         approval)
+                         {**approval, "kind": "toolCall", "toolName": "RunAzCliWriteCommands", "command": TAG_WRITE})
+        self.assertEqual(self._invoke("show", "-t", THREAD, "--approval-id", SECOND_COMMAND, group="approval"),
+                         {**restart, "kind": "toolCall", "toolName": "RestartContainerApp",
+                          "command": "RestartContainerApp(name=web)"})
         self.assertEqual([call[1] for call in self._calls()],
-                         [MESSAGES, _command_route("status", "kubectlExecution"), MESSAGES])
-        code, _, errors = self._run("show", "-t", THREAD, "--approval-id", SECOND_COMMAND, group="approval")
+                         [MESSAGES, _command_route("status", "kubectlExecution"), MESSAGES, MESSAGES])
+        code, _, errors = self._run("show", "-t", THREAD, "--approval-id", OTHER_THREAD, group="approval")
         self.assertEqual(code, 3)
-        self.assertIn(f"Thread '{THREAD}' has no agent command or tool approval '{SECOND_COMMAND}'.", errors)
+        self.assertIn(f"Thread '{THREAD}' has no agent command or tool approval '{OTHER_THREAD}'.", errors)
 
     def test_approve_asks_first_and_decides_a_tool_call(self):
         approve = ("approve", "-t", THREAD, "--approval-id", TOOL_APPROVAL)
