@@ -1035,7 +1035,9 @@ noted):
     `decisionUser.displayName`, whatever the string is, so the record of a decision the CLI made
     shows the caller's object ID. The answer's `decisionMaker` is that string too, while its
     `decisionMakerName` and `decisionMakerId` come from the caller's token. The portal sends the
-    `puid` claim of the user's token, or the object ID when the token has none. See Still open.
+    `puid` claim of the user's token, or the object ID when the token has none, so its records show
+    an ID too. Decided on Dec 11: the CLI keeps sending the caller's object ID, and the help of
+    `approve` and `reject` says what the record shows.
   - `Cancelled` returned 200, with the same fields as `Approved`'s answer, and the agent replied
     that the command wasn't run. It's the only way to decline: `Rejected`, `Denied` and other words
     returned 400 "Invalid status value: ...".
@@ -1585,16 +1587,12 @@ agent wrote it; opened outside the portal, it doesn't query the agent's connecto
 9. **Live reports from connectors, and with Standard User and Author:** `live-report show`,
    `list-versions` and `download` ran as Reader and Administrator, on a static report; the test
    agent wouldn't save one that queries its connectors. The report's portal link wasn't opened.
-10. **Who a tool decision names:** `approve` and `reject` send the caller's object ID as a tool
-    decision's `user`, which the record then shows as the user's ID and name. The portal sends the
-    `puid` claim of the user's token, or the object ID when the token has none. A name would make
-    the record readable, but isn't an ID. Which to send is still to decide.
-11. **The labs' own scripts (microsoft/sre-agent), seen in the lab runs on Dec 10-11:** the
+10. **The labs' own scripts (microsoft/sre-agent), seen in the lab runs on Dec 10-11:** the
     vm-cosmosdb and deployment-compliance labs' `post-deploy.sh` sends an incident filter with
     `maxAttempts` and `instructions`, which the service now refuses with 400; the labs need PyYAML;
-    their check that the activity log reaches Log Analytics misreads
-    Azure CLI 2.92's `{"value": [...]}` output; and the onboarding lab's tool policy denies
-    `CreateFile`. `response-plan create` sends neither field in its filter.
+    their check that the activity log reaches Log Analytics misreads Azure CLI 2.92's
+    `{"value": [...]}` output; and the onboarding lab's tool policy denies `CreateFile`.
+    `response-plan create` sends neither field in its filter.
 
 ## How the commands are built
 

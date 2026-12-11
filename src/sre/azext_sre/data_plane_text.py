@@ -39,6 +39,14 @@ NOT_STARTED_SECONDS = 60
 # Processing, or PendingApproval while an approved agent command runs or with nothing waiting. Its help gives it.
 CANCEL_SECONDS = 60
 
+# Who the agent's record of a decision on a tool call names, as the help of 'approval approve' and 'reject' says.
+TOOL_DECISION_USER_HELP = (
+    "For a tool call, the agent's record of the decision names you by your object ID: the CLI sends it, and the agent "
+    "stores it as both decisionUser.userId and decisionUser.displayName. 'az sre approval show' shows that record. The "
+    "portal's records name the user by an ID too: the PUID claim of the user's token, or the object ID when there's "
+    "none. The agent's answer to the decision names you from your token, in decisionMakerName and decisionMakerId."
+)
+
 # The help of the groups whose class custom.py defines, which replaces the generated group when the extension loads:
 # the class takes it as its docstring, and the generator gives the generated group the same help, with the lines
 # after the first joined into one.

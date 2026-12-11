@@ -675,6 +675,7 @@ DATA_PLANE_COMMAND_HELP = {
             "lab, RunAzCliWriteCommands(*az containerapp *) let the agent redo, without asking, a change the user had "
             "undone. A tool call without a promotionPattern can't be allowed that way, so approve refuses "
             "--allow-in-thread for it.",
+            _TEXT.TOOL_DECISION_USER_HELP,
             _ADMIN_ROLE_HELP,
         ],
     },
