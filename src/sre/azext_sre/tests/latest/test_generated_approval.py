@@ -797,6 +797,21 @@ class ApprovalCommandTests(AgentApiTestCase):
                                                  "approveScope": "none"})
         self.assertEqual(post.headers["x-sreagent-obo-scope"], ARM)
 
+    def test_approve_doesnt_wait_when_the_answer_keeps_the_tool_approvals_status(self):
+        # As for an agent command, an answer that gives the status from before the decision shows that it hasn't moved,
+        # as when the agent couldn't get your permissions. So approve reads the record once, rather than for
+        # DECISION_SECONDS. No tool approval waiting for authorization was seen live.
+        self._use_a_fake_clock()
+        self._route("GET", OBO_SCOPE, (200, {"scope": None}))
+        self._route("POST", DECISION, (200, {"status": "PendingAuthorization"}))
+        self._route("GET", MESSAGES, _tool_call_messages(_tool_record("PendingAuthorization")))
+        code, output, errors = self._run("approve", "-t", THREAD, "--approval-id", TOOL_APPROVAL,
+                                         "--use-my-permissions", group="approval")
+        self.assertEqual((code, output), (1, ""), errors)
+        self.assertIn(f"Approved tool approval '{TOOL_APPROVAL}' in thread '{THREAD}', but the tool approval's status "
+                      "is PendingAuthorization, so the approval hasn't taken effect.", errors)
+        self.sleep.assert_not_called()
+
     def test_approve_of_a_tool_call_exits_0_only_when_its_command_completes(self):
         # Approving the call doesn't run its command field: the agent then runs it as an agent command, which can
         # fail, or wait for authorization when the agent's identity lacks the permission, as in a live check.

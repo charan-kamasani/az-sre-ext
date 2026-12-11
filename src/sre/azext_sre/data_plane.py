@@ -1951,9 +1951,9 @@ class _DecidesOnCommand(_OnApproval):  # pylint: disable=too-many-instance-attri
         return bool(self._unanswered) and not self._moved
 
     def _effect_unknown(self):
-        """True while neither a read nor the agent's answer has settled the agent command's status: no read since the
-        decision has given a status other than the one before it, and the agent's answer, if any, doesn't give that
-        status either.
+        """True while neither a read nor the agent's answer has settled the status of the agent command or tool
+        approval: no read since the decision has given a status other than the one before it, and the agent's answer,
+        if any, doesn't give that status either.
 
         After a decision without an answer, the agent may not have received it. After an answer, a read right after it
         can still give the status from before the decision. An answer that gives that status itself, such as
@@ -1963,7 +1963,8 @@ class _DecidesOnCommand(_OnApproval):  # pylint: disable=too-many-instance-attri
 
     def _decided_tool_approval(self):
         """The tool approval as its thread's messages hold it once it shows the decision, or the last one read after
-        DECISION_SECONDS."""
+        DECISION_SECONDS. While neither a read nor the agent's answer has settled its status (see _effect_unknown),
+        read it again, as _outcome reads an agent command's status."""
         thread_id = _arg_value(self.ctx.args.thread_id)
         approval_id = _arg_value(self.ctx.args.approval_id)
         start = time.monotonic()
@@ -1971,7 +1972,7 @@ class _DecidesOnCommand(_OnApproval):  # pylint: disable=too-many-instance-attri
             _, approval = self._find(thread_id, approval_id)
             if approval.get("status") != self._status_before:
                 self._moved = True
-            if approval.get("status") not in _WAITING_STATUSES or time.monotonic() - start >= DECISION_SECONDS:
+            if not self._effect_unknown() or time.monotonic() - start >= DECISION_SECONDS:
                 return approval
             time.sleep(WAIT_INTERVAL_SECONDS)
 

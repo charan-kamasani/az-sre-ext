@@ -1055,7 +1055,8 @@ noted):
     `--allow-in-thread` for such a call, and its question offers it only with a pattern, which it
     names.
 - `approve` then reads the thread's messages until the record shows the decision, up to 30
-  seconds; the record showed the decision at once in the live checks.
+  seconds; the record showed the decision at once in the live checks. As for an agent command,
+  an answer that gives the status from before the decision ends that wait at once.
 - Approving a tool call that runs a command, such as an Azure CLI write, doesn't run the command:
   the agent then runs it as an agent command, which can complete, fail or wait for authorization.
   In the live checks, that agent command appeared in the thread within a second of the decision,
