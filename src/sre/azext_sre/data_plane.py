@@ -668,10 +668,11 @@ def _pending_decisions(messages):
 
 
 def _pending_commands(messages, status):
-    """The text of each agent command and tool call in the messages that waits with this status, Pending or
-    PendingAuthorization, as a question or a warning shows it: each once, sorted."""
-    return sorted({_shown(_decision_text(field, record)) for field, record in _pending_decisions(messages)
-                   if record.get("status") == status})
+    """(text, ID) of each agent command and tool call in the messages that waits with this status, Pending or
+    PendingAuthorization: its text as a question or a warning shows it, and the ID that 'az sre approval approve' and
+    'reject' take as --approval-id. Each once, sorted."""
+    return sorted({(_shown(_decision_text(field, record)), _shown(record.get("id") or ""))
+                   for field, record in _pending_decisions(messages) if record.get("status") == status})
 
 
 def _started_command(messages, approval):
@@ -695,26 +696,42 @@ def _started_command(messages, approval):
     return None
 
 
-# What the warning after a thread ends in PendingApproval adds to each kind of wait that _waits_for describes.
-_WAIT_HINTS = {
-    "approval": "'az sre approval list' lists the agent commands and tool calls waiting for approval, and 'az sre "
-                "approval approve' or 'reject' decides one.",
-    "authorization": "The agent's own identity couldn't run it, so 'az sre approval approve --use-my-permissions' runs "
-                     "it once with your own Azure permissions; 'az sre approval reject' rejects it, and 'az sre "
-                     "approval list' gives its ID.",
-}
+def _one_per_line(pending):
+    """Each agent command or tool call that _pending_commands gives on a line of its own, with its approval ID, so
+    that several don't read as one shell line."""
+    return "".join(f"\n  {text}" + (f" (approval ID {approval_id})" if approval_id else "")
+                   for text, approval_id in pending)
 
 
 def _waits_for(thread_id, messages):
-    """What a thread in state PendingApproval waits for, from its messages: (kind, sentence) for the agent commands and
-    tool calls waiting for approval ("approval"), and those waiting for authorization ("authorization"), which the
-    agent's own identity couldn't run."""
-    approval = "; ".join(_pending_commands(messages, "Pending"))
+    """What a thread in state PendingApproval waits for, from its messages: (sentence, hint) for the agent commands and
+    tool calls waiting for approval, and for those waiting for authorization, which the agent's own identity couldn't
+    run. The sentence lists each on a line of its own. The hint says how to decide them, for the warning that 'thread
+    wait' gives, in the plural when several wait."""
+    approval = _pending_commands(messages, "Pending")
     if approval:
-        yield "approval", f"The agent is waiting for an approval on thread '{thread_id}' before it runs: {approval}."
-    authorization = "; ".join(_pending_commands(messages, "PendingAuthorization"))
+        if len(approval) == 1:
+            yield (f"The agent is waiting for an approval on thread '{thread_id}' before it runs:"
+                   + _one_per_line(approval),
+                   "'az sre approval approve' or 'reject' with --thread-id and its --approval-id decides it.")
+        else:
+            yield (f"The agent is waiting for approvals on thread '{thread_id}' before it runs:"
+                   + _one_per_line(approval),
+                   "'az sre approval approve' or 'reject' with --thread-id and one's --approval-id decides that one.")
+    authorization = _pending_commands(messages, "PendingAuthorization")
     if authorization:
-        yield "authorization", f"The agent is waiting on thread '{thread_id}' for authorization to run: {authorization}."
+        sentence = f"The agent is waiting on thread '{thread_id}' for authorization to run:" + _one_per_line(
+            authorization)
+        if len(authorization) == 1:
+            yield (sentence,
+                   "The agent's own identity couldn't run it, so 'az sre approval approve --use-my-permissions' with "
+                   "its --approval-id runs it once with your own Azure permissions; 'az sre approval reject' rejects "
+                   "it.")
+        else:
+            yield (sentence,
+                   "The agent's own identity couldn't run them, so 'az sre approval approve --use-my-permissions' with "
+                   "one's --approval-id runs that one once with your own Azure permissions; 'az sre approval reject' "
+                   "rejects one.")
 
 
 def _pending_questions(messages):
@@ -873,8 +890,8 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
                            + (f" It said: {_shown_lines(reply)}" if reply else ""))
         if state == "PendingApproval":
             waits = list(_waits_for(thread_id, messages))
-            for kind, sentence in waits:
-                logger.warning("%s %s", sentence, _WAIT_HINTS[kind])
+            for sentence, hint in waits:
+                logger.warning("%s\n%s", sentence, hint)
             if not waits:
                 logger.warning(
                     "The agent is waiting for an approval on thread '%s', but no agent command or tool call in its "
@@ -1093,9 +1110,10 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
         finally:
             if progress is not None:
                 progress.end()
-        waiting = " ".join(sentence for _, sentence in _waits_for(thread_id, messages))
-        statement = ((waiting or f"The agent is waiting for an approval on thread '{thread_id}'.")
-                     + " Sending a message cancels the pending approvals and the agent commands waiting on them, and "
+        # Each sentence lists what waits on lines of its own, so the rest starts on a line of its own too.
+        waiting = "\n".join(sentence for sentence, _ in _waits_for(thread_id, messages))
+        statement = ((f"{waiting}\n" if waiting else f"The agent is waiting for an approval on thread '{thread_id}'. ")
+                     + "Sending a message cancels the pending approvals and the agent commands waiting on them, and "
                      "the agent works on your message instead.")
         _ask(f"{statement} Send it anyway?", f"{statement} To send it anyway, which cancels them, use --yes.")
 
