@@ -163,19 +163,19 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    defines, such as `ROLES` or `_not_found`. A mixin's hooks, such as
    `pre_operations`, call `super()`, so the hooks of the classes after it
    still run.
-   To run another route, such as one that only another command calls,
-   subclass its generated command the same way and run it with `_call`, as
-   `thread create --subagent` runs `_ThreadShowSubagent`. If that
-   generated command is registered, set `AZ_NAME = None` on the subclass, as
-   `_ThreadState` does, so `commands.py` doesn't register it in the
-   command's place.
+   To run another route, such as one that only another CLI command calls,
+   subclass its generated CLI command the same way and run it with `_call`,
+   as `thread create --subagent` runs `_ThreadShowSubagent`. If that
+   generated CLI command is registered, set `AZ_NAME = None` on the subclass,
+   as `_ThreadState` does, so `commands.py` doesn't register it in the
+   CLI command's place.
    Without `@register_command`, the subclass keeps the
    generated name, help, examples and preview flag, and `commands.py`
-   registers it. A command written by hand on another generated command,
-   such as `incident list` on the thread list, gets `@register_command` with
-   its own name and help instead. aaz-dev leaves out a group whose generated
-   commands are all unregistered, so each group needs one registered
-   generated command, as `approval` has `approve`.
+   registers it. A CLI command written by hand on another generated CLI
+   command, such as `incident list` on the thread list, gets
+   `@register_command` with its own name and help instead. aaz-dev leaves out
+   a group whose generated CLI commands are all unregistered, so each group
+   needs one registered generated CLI command, as `approval` has `approve`.
    Set `ROLES` to `READ_ROLES`, `WRITE_ROLES`, `ADMIN_ROLES` or a new tuple in
    `roles.py` of the roles that passed in a live check, and add
    only what the generator can't express: extra options in

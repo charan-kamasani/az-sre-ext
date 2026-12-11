@@ -19,7 +19,7 @@ regenerate (see [CONTRIBUTING.md](../CONTRIBUTING.md#regenerating-the-generated-
 ## Agent data plane (provisional)
 
 The agent's own API has no published contract yet. The preview
-`az sre thread`, `incident` and `approval` commands are generated from a
+`az sre thread`, `incident` and `approval` CLI commands are generated from a
 provisional description of it, written in TypeSpec. It's based on the public
 [API reference](https://sre.azure.com/docs/reference/api-reference) and
 checked against a running agent.

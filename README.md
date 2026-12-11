@@ -5,7 +5,8 @@
 repositories, data connectors, tools, skills, scheduled tasks, and incident
 response plans under `az sre`. In preview, `az sre thread` also chats with a
 running agent through the agent's own API, and `az sre incident` and
-`az sre approval` read its incidents and decide on the commands it waits to run.
+`az sre approval` read its incidents and decide on the agent commands it waits
+to run.
 
 > [!NOTE]
 > This project is in preview. The command surface is not stable. Use it in
@@ -154,7 +155,7 @@ az group delete \
 | `subagent` | `create, show, list, delete` | Manage named subagents the main agent hands work to (portal: Agent Canvas). |
 | `thread` (preview) | `create, send, wait, list, show, list-messages, list-needs-attention` | Start and continue conversations with a running agent, read its replies, and list what's waiting on you, such as agent commands to approve. Needs an SRE Agent role on the agent; see the [data-plane plan](docs/data-plane-commands.md). |
 | `incident` (preview) | `list, show, count` | Read the incidents a running agent works on; each is a thread. Needs an SRE Agent role on the agent. |
-| `approval` (preview) | `list, approve, reject` | List the commands a running agent waits for approval to run, and approve or reject one. Approving and rejecting need the SRE Agent Administrator role. |
+| `approval` (preview) | `list, approve, reject` | List the agent commands waiting for approval on a running agent, and approve or reject one. Approving and rejecting need the SRE Agent Administrator role. |
 | `tool` | `create, show, list, delete` | Manage custom tools the agent can invoke. |
 | `usage` | `list` | View agent usage and billing statistics. |
 | `automation` | **scheduled-task:** `create, show, list, delete, pause, resume`<br>**http-trigger:** `create, show, list, delete, invoke` | Manage scheduled runs and inbound webhook triggers. |
@@ -204,10 +205,10 @@ cd src/sre
 pip install azure-cli-core azure-cli-testsdk msrest azure-common build setuptools wheel
 ```
 
-Most commands are generated from the `Microsoft.App/agents` API spec under
+Most CLI commands are generated from the `Microsoft.App/agents` API spec into
 `azext_sre/aaz/latest/`. Don't edit those by hand. Hand-written behavior lives in
 `azext_sre/custom.py`, and in `azext_sre/data_plane.py` for the `thread`, `incident`
-and `approval` commands, which use the agent's own API. They're generated from a
+and `approval` CLI commands, which use the agent's own API. They're generated from a
 provisional description of that API, except five written by hand on generated
 operations, such as `thread wait`. See the
 [development guide](docs/development.md) and
