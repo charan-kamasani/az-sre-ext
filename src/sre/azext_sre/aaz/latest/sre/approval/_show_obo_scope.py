@@ -12,7 +12,7 @@ from azure.cli.core.aaz import *
 
 
 class ShowOboScope(AAZCommand):
-    """Show the scope to run a command with your permissions. Called by 'sre approval approve'.
+    """Show the scope to run an agent command with your permissions. Called by 'sre approval approve'.
     """
 
     _aaz_info = {

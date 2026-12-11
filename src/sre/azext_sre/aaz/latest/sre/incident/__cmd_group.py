@@ -18,7 +18,7 @@ from azure.cli.core.aaz import *
 class __CMDGroup(AAZCommandGroup):
     """Read the incidents an SRE Agent handles.
 
-    An incident is a thread the agent opened for an incident, with source Incident; 'az sre thread' commands read and continue it like any thread. These commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it; any role can read incidents. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
+    An incident is a thread the agent opened for an incident, with source Incident; 'az sre thread' CLI commands read and continue it like any thread. These CLI commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it; any role can read incidents. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
     """
     pass
 

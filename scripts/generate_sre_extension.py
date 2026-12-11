@@ -229,7 +229,7 @@ DATA_PLANE_ARGS = {
     (("sre", "approval", "approve"), "$Path.threadId"): _THREAD_ID_ARG,
     (("sre", "approval", "approve"), "$Path.executionId"): {
         "options": ["approval-id"],
-        "help": {"short": "The command's ID: its id in 'az sre approval list'."},
+        "help": {"short": "The agent command's ID: its id in 'az sre approval list'."},
     },
 }
 # Minutes shown in approve's help; data_plane.py uses the same value in seconds.
@@ -243,7 +243,7 @@ DATA_PLANE_GROUP_HELP = {
         "short": "Chat with an SRE Agent in conversation threads.",
         # One line: aaz-dev adds a stray backslash between the lines of a group's help.
         "lines": [
-            "These commands call the agent's own API, so the agent must be running and you need an SRE Agent "
+            "These CLI commands call the agent's own API, so the agent must be running and you need an SRE Agent "
             f"role on it. Reading threads takes any SRE Agent role; starting or continuing one takes {_WRITE_ROLES}. "
             + _AGENT_URL_HELP,
         ],
@@ -251,18 +251,19 @@ DATA_PLANE_GROUP_HELP = {
     ("sre", "incident"): {
         "short": "Read the incidents an SRE Agent handles.",
         "lines": [
-            "An incident is a thread the agent opened for an incident, with source Incident; 'az sre thread' "
-            "commands read and continue it like any thread. These commands call the agent's own API, so the agent "
-            "must be running and you need an SRE Agent role on it; any role can read incidents. " + _AGENT_URL_HELP,
+            "An incident is a thread the agent opened for an incident, with source Incident; 'az sre thread' CLI "
+            "commands read and continue it like any thread. These CLI commands call the agent's own API, so the "
+            "agent must be running and you need an SRE Agent role on it; any role can read incidents. "
+            + _AGENT_URL_HELP,
         ],
     },
     ("sre", "approval"): {
-        "short": "Approve or reject the commands an SRE Agent waits to run.",
+        "short": "Approve or reject the agent commands an SRE Agent waits to run.",
         "lines": [
-            "In review mode, the agent can ask before it runs an Azure CLI, kubectl or psql command, such as one "
-            "that changes resources. These commands call the agent's own API, so the agent must be running and you "
-            "need an SRE Agent role on it. Listing takes any SRE Agent role; approving or rejecting takes "
-            f"{_ADMIN_ROLES}. " + _AGENT_URL_HELP,
+            "In review mode, the agent can ask before it runs an agent command, such as an Azure CLI, kubectl or "
+            "psql call that changes resources. These CLI commands call the agent's own API, so the agent must be "
+            "running and you need an SRE Agent role on it. Listing takes any SRE Agent role; approving or rejecting "
+            f"takes {_ADMIN_ROLES}. " + _AGENT_URL_HELP,
         ],
     },
 }
@@ -293,7 +294,7 @@ DATA_PLANE_COMMAND_HELP = {
             "Prints the thread's ID, the agent's state and its reply. With --no-wait it prints the new thread "
             "as soon as it exists; run 'az sre thread wait' to wait for the reply later.",
             "--subagent sends only the first message to that subagent; later messages go to the main agent. If the "
-            "agent has no subagent by that name, the command fails before it sends the message.",
+            "agent has no subagent by that name, the CLI command fails before it sends the message.",
             _WRITE_ROLE_HELP,
         ],
     },
@@ -303,8 +304,8 @@ DATA_PLANE_COMMAND_HELP = {
             "The agent takes one message at a time. While it's still working on the thread, run "
             "'az sre thread wait' first.",
             "When the agent is waiting for your answer to its question, the message answers it.",
-            "When the agent is waiting for an approval, the message cancels the pending approvals and the commands "
-            "waiting on them, so the command asks first. --yes skips the question.",
+            "When the agent is waiting for an approval, the message cancels the pending approvals and the agent "
+            "commands waiting on them, so the CLI command asks first. --yes skips the question.",
             _WRITE_ROLE_HELP,
         ],
     },
@@ -337,28 +338,28 @@ DATA_PLANE_COMMAND_HELP = {
     ("sre", "approval", "approve"): {
         "short": "Approve an agent command and wait until it has run.",
         "lines": [
-            "In review mode, the agent can wait for approval before it runs a command, such as one that changes "
-            "resources. A command waiting with status Pending runs with the agent's own identity once approved. A "
-            "command that failed with that identity, such as for lack of a permission, waits with status "
-            "PendingAuthorization, whether it was approved or ran without an approval, as reads can; approving it "
-            "runs it once with your own Azure permissions, which the agent doesn't keep.",
-            "It shows the agent command and asks before approving it, and --yes skips the question. For a command "
-            "waiting with status PendingAuthorization, --use-my-permissions skips the question instead, with or "
-            "without --yes, and --yes alone fails. A command waiting with status Pending runs with the agent's "
-            "identity, so --use-my-permissions doesn't apply to it, and a warning says so.",
-            "Then it waits for the agent command to run. When the agent command completes, it prints the command's "
-            "status and output and exits with code 0, and the agent goes on with the thread. If the agent command "
-            "fails, is cancelled, waits with status PendingAuthorization again, hasn't started after "
+            "In review mode, the agent can wait for approval before it runs an agent command, such as one that "
+            "changes resources. An agent command waiting with status Pending runs with the agent's own identity once "
+            "approved. An agent command that failed with that identity, such as for lack of a permission, waits with "
+            "status PendingAuthorization, whether it was approved or ran without an approval, as reads can; "
+            "approving it runs it once with your own Azure permissions, which the agent doesn't keep.",
+            "It shows the agent command and asks before approving it, and --yes skips the question. For an agent "
+            "command waiting with status PendingAuthorization, --use-my-permissions skips the question instead, with "
+            "or without --yes, and --yes alone fails. An agent command waiting with status Pending runs with the "
+            "agent's identity, so --use-my-permissions doesn't apply to it, and a warning says so.",
+            "Then it waits for the agent command to run. When the agent command completes, it prints the agent "
+            "command's status and output and exits with code 0, and the agent goes on with the thread. If the agent "
+            "command fails, is cancelled, waits with status PendingAuthorization again, hasn't started after "
             f"{_TEXT.NOT_STARTED_SECONDS} seconds or is still running after {_APPROVAL_WAIT_MINUTES} minutes, it exits "
-            "with an error that names the command's status; for PendingAuthorization, the error gives the command "
-            "that approves it with --use-my-permissions. If the agent can't get your permissions for the command, "
-            "as for a scope its app isn't allowed to ask for, the error says so: approving it again won't help, so "
-            "reject it or give the agent's own identity the permission instead.",
+            "with an error that names the agent command's status; for PendingAuthorization, the error gives the CLI "
+            "command that approves it with --use-my-permissions. If the agent can't get your permissions for the "
+            "agent command, as for a scope its app isn't allowed to ask for, the error says so: approving it again "
+            "won't help, so reject it or give the agent's own identity the permission instead.",
             _ADMIN_ROLE_HELP,
         ],
     },
     ("sre", "approval", "show-obo-scope"): {
-        "short": "Show the scope to run a command with your permissions. Called by 'sre approval approve'.",
+        "short": "Show the scope to run an agent command with your permissions. Called by 'sre approval approve'.",
     },
 }
 DATA_PLANE_EXAMPLES = {
@@ -455,7 +456,7 @@ DATA_PLANE_EXAMPLES = {
     ("sre", "approval", "show-command"): [],
     ("sre", "approval", "approve"): [
         {
-            "name": "List the commands waiting for approval, then approve one",
+            "name": "List the agent commands waiting for approval, then approve one",
             "commands": [
                 "sre approval list -g myrg --agent-name myagent",
                 "sre approval approve -g myrg --agent-name myagent --thread-id <thread-id> "
@@ -463,7 +464,8 @@ DATA_PLANE_EXAMPLES = {
             ],
         },
         {
-            "name": "Approve a command waiting for authorization without the question; it runs with your permissions",
+            "name": "Approve an agent command waiting for authorization without the question; it runs with your "
+                    "permissions",
             "commands": [
                 "sre approval approve -g myrg --agent-name myagent --thread-id <thread-id> "
                 "--approval-id <approval-id> --use-my-permissions",
