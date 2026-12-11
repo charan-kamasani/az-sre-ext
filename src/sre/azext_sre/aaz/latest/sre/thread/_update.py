@@ -22,9 +22,13 @@ class Update(AAZCommand):
     The change applies from the agent's next run on a message: a message the agent has already started on keeps the mode it started with. So to have the agent ask before it acts on a thread's first request, start the thread with a question, change its mode, then send the request with 'az sre thread send'.
     Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
-    :example: On an agent in autonomous mode, have the agent ask before it acts in one thread
+    :example: Start a thread with a question, and print its ID
         az sre thread create -g myrg --agent-name myagent --message "Which apps restarted today?" --query threadId -o tsv
+
+    :example: On an agent in autonomous mode, have the agent ask before it acts in that thread
         az sre thread update -g myrg --agent-name myagent --thread-id <thread-id> --mode Review
+
+    :example: Then send the request it should ask about before it acts
         az sre thread send -g myrg --agent-name myagent --thread-id <thread-id> --message "Restart the checkout app."
     """
 
