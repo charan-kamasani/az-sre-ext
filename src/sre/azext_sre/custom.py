@@ -3726,8 +3726,13 @@ def _managed_resources_agent(cli_ctx, agent_name, resource_group):
     return agent
 
 
+def _read_as_another_identity(knowledge_identity, identity):
+    """Whether the agent's knowledge graph reads its managed resources as another identity than this one."""
+    return bool(knowledge_identity) and knowledge_identity.casefold() != identity.casefold()
+
+
 def _warn_if_read_as_another_identity(agent_name, knowledge_identity, identity, to_do):
-    if knowledge_identity and knowledge_identity.casefold() != identity.casefold():
+    if _read_as_another_identity(knowledge_identity, identity):
         logger.warning(
             "Agent '%s' reads its managed resources as %s, not as the identity used here. To %s, "
             "run the CLI command again with --identity %s.",
@@ -3782,16 +3787,26 @@ def _add_managed_resource(cli_ctx, agent_name, resource_group, scope, identity):
     _save_knowledge_graph_configuration(cli_ctx, agent["id"], knowledge_identity or identity, scopes + [scope])
 
 
-def _remove_managed_resource(cli_ctx, agent_name, resource_group, scope, identity):
-    """Take scope off the agent's managed resources. True if it was there."""
-    agent = _managed_resources_agent(cli_ctx, agent_name, resource_group)
-    knowledge_identity, scopes = _knowledge_graph_configuration(agent)
-    _warn_if_read_as_another_identity(agent_name, knowledge_identity, identity, "remove its roles")
-    kept = [listed for listed in scopes if not _same_scope(scope, listed)]
-    if len(kept) == len(scopes):
-        return False
-    _save_knowledge_graph_configuration(cli_ctx, agent["id"], knowledge_identity, kept)
-    return True
+def _role_assignments_on_scope(cli_ctx, object_id, scope):
+    """The role assignments of object_id on exactly scope, without inherited ones or ones below it."""
+    assignments = _cli_invoke(
+        cli_ctx, "role", "assignment", "list",
+        "--assignee-object-id", object_id, "--scope", scope, "--fill-principal-name", "false",
+    )
+    return [
+        assignment for assignment in (assignments if isinstance(assignments, list) else [])
+        if isinstance(assignment, dict)
+        and str(assignment.get("principalId", "")).lower() == object_id.lower()
+        and _same_scope(str(assignment.get("scope") or ""), scope)
+    ]
+
+
+def _is_assignment_of(assignment, role):
+    """Whether a role assignment is of role, given as --roles takes it: a name or a role definition ID."""
+    role = role.strip()
+    definition_id = str(assignment.get("roleDefinitionId") or "")
+    return role.casefold() == str(assignment.get("roleDefinitionName") or "").casefold() or (
+        bool(definition_id) and role.rsplit("/", 1)[-1].casefold() == definition_id.rsplit("/", 1)[-1].casefold())
 
 
 def _with_managed_resources(assignments, scopes):
@@ -3899,9 +3914,10 @@ class _ManagedResourceGroup(AAZCommandGroup):
     """Let the agent monitor resources outside its resource group.
 
     Grants/revokes the built-in 'Reader' + 'Monitoring Contributor' roles
-    together on a subscription, resource group, or management group, and
-    adds the scope to or removes it from the agent's managed resources,
-    which the portal lists on its Managed resources page. Use
+    together on a subscription, resource group, or management group. Grant
+    also adds the scope to the agent's managed resources, which the portal
+    lists on its Managed resources page. Revoke takes it off when the
+    knowledge-graph identity has no roles left there. Use
     --roles to pick different roles, e.g. Contributor or Monitoring Reader.
     Defaults to the system-assigned identity, or, on an agent without one, to
     its only user-assigned identity. Use --identity with an assigned
@@ -3973,13 +3989,16 @@ class ManagedResourceGrant(_ManagedResourceScopeCommand):
 class ManagedResourceRevoke(_ManagedResourceScopeCommand):
     """Remove the agent's Reader and Monitoring Contributor on a scope.
 
-    First takes the scope off the agent's managed resources, which the portal
-    lists on its Managed resources page, even when --roles names only some of
-    its roles, and waits until the agent has saved that, about a minute.
-    Then removes these two roles (or the ones given with --roles) for the
-    selected identity on the exact requested scope. Other identities, roles,
-    and scopes are unaffected. Defaults to the system-assigned identity, or,
-    on an agent without one, to its only user-assigned identity.
+    Removes these two roles (or the ones given with --roles) for the selected
+    identity on the exact requested scope. Other identities, roles, and scopes
+    are unaffected. If that identity is the agent's knowledge-graph identity
+    and has no roles left on the scope, the scope also comes off the agent's
+    managed resources, which the portal lists on its Managed resources page.
+    Waits until the agent has saved that, which takes about a minute. If the
+    identity still has roles there, the scope stays listed. A revoke as
+    another identity leaves the list alone, because the knowledge graph reads
+    the managed resources as its own identity. Defaults to the system-assigned
+    identity, or, on an agent without one, to its only user-assigned identity.
 
     :example: Revoke access to a resource group
         az sre managed-resource revoke --agent-name myagent --resource-group myrg \\
@@ -3998,22 +4017,50 @@ class ManagedResourceRevoke(_ManagedResourceScopeCommand):
         super()._handler(command_args)
         identity, principal_id, scope = self._resolve()
         agent_name = _arg_value(self.ctx.args.agent_name)
-        # Like the portal does for subscriptions and resource groups, the scope comes off before the roles.
-        removed = _remove_managed_resource(
-            self.cli_ctx, agent_name, _arg_value(self.ctx.args.resource_group), scope, identity)
+        roles = self._roles()
+        agent = _managed_resources_agent(self.cli_ctx, agent_name, _arg_value(self.ctx.args.resource_group))
+        knowledge_identity, scopes = _knowledge_graph_configuration(agent)
+        _warn_if_read_as_another_identity(agent_name, knowledge_identity, identity, "remove its roles")
+        kept = [listed for listed in scopes if not _same_scope(scope, listed)]
+        # The knowledge graph reads the managed resources as its own identity, so a revoke as another
+        # identity doesn't change its access, and leaves the list alone. The warning above says so.
+        changes_list = len(kept) < len(scopes) and not _read_as_another_identity(knowledge_identity, identity)
+        roles_left = []
+        if changes_list:
+            roles_left = list(dict.fromkeys(
+                str(assignment.get("roleDefinitionName") or assignment.get("roleDefinitionId"))
+                for assignment in _role_assignments_on_scope(self.cli_ctx, principal_id, scope)
+                if not any(_is_assignment_of(assignment, role) for role in roles)))
+        # Unlike in the portal, the roles come off before the scope. A failure part-way then leaves the
+        # scope listed while the identity still has roles there, rather than unlisted while it has them.
         invoke = partial(_cli_invoke, self.cli_ctx)
-        try:
-            for role in self._roles():
+        removed = []
+        for role in roles:
+            try:
                 invoke(
                     "role", "assignment", "delete",
                     "--role", role, "--assignee-object-id", principal_id, "--scope", scope,
                 )
+            except Exception as ex:
+                if not removed:
+                    raise
+                raise CLIError(
+                    f"Removed {_quoted_list(removed)} on '{scope}', but removing '{role}' failed: {ex}\n"
+                    f"The managed resources of agent '{agent_name}' weren't changed.") from ex
+            removed.append(role)
+        if not changes_list:
+            return
+        if roles_left:
+            logger.warning(
+                "'%s' stays on the managed resources of agent '%s', because %s still has %s there.",
+                scope, agent_name, _identity_description(identity), _quoted_list(roles_left))
+            return
+        try:
+            _save_knowledge_graph_configuration(self.cli_ctx, agent["id"], knowledge_identity, kept)
         except Exception as ex:
-            if not removed:
-                raise
             raise CLIError(
-                f"'{scope}' was taken off the managed resources of agent '{agent_name}', but removing its "
-                f"roles failed: {ex}") from ex
+                f"The roles on '{scope}' were removed, but taking the scope off the managed resources of agent "
+                f"'{agent_name}' failed: {ex}\nRemove it on the portal's Managed resources page.") from ex
 
 
 @register_command("sre managed-resource list")

@@ -169,7 +169,7 @@ resource group, or management group. Like the portal's Build + setup >
 Context > Managed resources page, grant also adds the scope to the agent's
 managed resources (`properties.knowledgeGraphConfiguration.managedResources`),
 which that page lists and the agent's knowledge graph reads, and revoke takes
-it off:
+it off once the knowledge-graph identity has no roles left there:
 
 ```bash
 az sre managed-resource grant -g myrg --agent-name myagent \
@@ -189,7 +189,9 @@ was checked live on 2026-12-11:
   `az sre agent create` leaves one, gets the identity grant gave the roles to.
 - The knowledge graph reads the managed resources as that identity, and the
   portal gives it the roles. When grant, revoke or list target another
-  identity, they warn and name the identity to pass as `--identity`.
+  identity, they warn and name the identity to pass as `--identity`. A revoke
+  as another identity leaves the list alone, since it doesn't change the
+  knowledge-graph identity's access.
 - The service doesn't check the scopes, and drops ones that differ only in
   case. Grant adds a scope only if it isn't there in any case, and the portal
   lists only management groups, subscriptions and resource groups, so a
@@ -198,8 +200,15 @@ was checked live on 2026-12-11:
   refuses other changes (`OperationConflict`) until it ends, so grant and
   revoke wait for it.
 - Grant adds the scope after the roles; when that fails, running grant again
-  adds it, since the roles it finds are kept. Revoke takes the scope off before
-  it removes the roles, even when `--roles` names only some of its roles.
+  adds it, since the roles it finds are kept. Revoke as the knowledge-graph
+  identity also removes the roles first, then takes the scope off only if
+  that identity has no roles left on that exact scope, which it works out
+  from one read of the identity's role assignments there before it starts. A
+  `--roles` revoke that leaves other roles keeps the scope listed and says so.
+  The portal takes the scope off first; removing the roles first means a
+  failure part-way leaves the scope listed while the identity still has roles
+  there, never unlisted with roles in place. If taking the scope off fails
+  after the roles are gone, remove it on the portal's Managed resources page.
 
 All three commands default to the agent's **system-assigned managed identity
 (SAMI)**, even when its knowledge graph, action configuration, or a connector
