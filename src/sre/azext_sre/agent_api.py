@@ -2,8 +2,8 @@
 # Copyright (c) Microsoft Corporation. All rights reserved.
 # Licensed under the MIT License. See License.txt in the project root for license information.
 # --------------------------------------------------------------------------------------------
-"""Rules for every call to an agent's own API, shared by the generated data-plane commands (data_plane.py) and
-custom.py's _data_plane_request: when a request is sent again and how long it waits first, how the API's error
+"""Rules for every call to an agent's own API, shared by the generated data-plane CLI commands (data_plane.py)
+and custom.py's _data_plane_request: when a request is sent again and how long it waits first, how the API's error
 bodies read, and what an error tells the user, including the roles a 403 needs."""
 
 import json
@@ -127,7 +127,7 @@ def service_message(text):
 
 def read_error(response):
     """(status, the API's own message or None, whether the body is a web page) for an error response, from azure-core
-    in the generated commands or from requests in custom.py."""
+    in the generated CLI commands or from requests in custom.py."""
     content_type = response.headers.get("Content-Type")
     page = isinstance(content_type, str) and "html" in content_type.lower()
     try:
@@ -163,7 +163,7 @@ def page_message(agent_url_given):
 
 
 def general_error(status, message, page, roles=None, agent_url_given=False):
-    """(error class, text) for an error from the agent's API that no command explains better.
+    """(error class, text) for an error from the agent's API that no CLI command explains better.
 
     roles are the roles a 403 names. agent_url_given says whether the user named the agent with --agent-url, and so
     may have no access to its ARM resource, which changes the hints."""

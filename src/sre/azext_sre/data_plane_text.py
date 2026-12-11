@@ -2,7 +2,7 @@
 # Copyright (c) Microsoft Corporation. All rights reserved.
 # Licensed under the MIT License. See License.txt in the project root for license information.
 # --------------------------------------------------------------------------------------------
-"""Help text and values that scripts/generate_sre_extension.py puts in the generated data-plane commands, and that
+"""Help text and values that scripts/generate_sre_extension.py puts in the generated data-plane CLI commands, and that
 data_plane.py uses too. This module imports nothing, so the generator loads it by path without Azure CLI, as it loads
 roles.py."""
 

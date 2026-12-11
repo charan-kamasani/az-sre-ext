@@ -3,7 +3,7 @@
 # Licensed under the MIT License. See License.txt in the project root for license information.
 # --------------------------------------------------------------------------------------------
 """The built-in SRE Agent roles. This module imports nothing, so scripts/generate_sre_extension.py loads it without
-Azure CLI and names the same roles in the commands' help that the commands name in a 403."""
+Azure CLI and names the same roles in the CLI commands' help that the CLI commands name in a 403."""
 
 # Each role by the name 'az sre access grant --role' takes, in the order its help lists them. The full role name
 # starts with "SRE Agent ".
@@ -27,7 +27,7 @@ def role_names(roles, prefix=""):
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} or {names[-1]}"
 
 
-# The end of a data-plane command's help: what it needs to run.
+# The end of a data-plane CLI command's help: what it needs to run.
 READ_ROLE_HELP = f"Needs a running agent and any SRE Agent role on it: {role_names(READ_ROLES)}."
 WRITE_ROLE_HELP = f"Needs a running agent and the SRE Agent {role_names(WRITE_ROLES)} role on it."
 ADMIN_ROLE_HELP = f"Needs a running agent and the SRE Agent {role_names(ADMIN_ROLES)} role on it."
