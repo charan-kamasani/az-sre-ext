@@ -1338,7 +1338,10 @@ plan and keep the handler's other fields, such as `tools` set in the portal.
 `create --overwrite` does the same. A plan without instructions gets a new
 handler whose `id` is the plan name. If a handler with that `id` belongs to
 another plan, or the agent has no handler API (it answers with a web page),
-`create` and `update` fail before anything is saved. If a handler with that
+`create` and `update` fail before anything is saved. Without `--instructions`
+or `--processing-guide`, `create`, `show` and `delete` work on an agent
+without the handler API and leave out the instructions; only `--debug` output
+mentions it. If a handler with that
 `id` isn't linked to any plan (its `incidentFilterId` is missing, null or
 empty), `create --overwrite` and `update` take it over: they link it to the
 plan, apply the new fields, keep its other fields and warn. `create` without
