@@ -6,10 +6,12 @@ memory and run history. They ship in the same `az sre` extension (see
 [shape-design.md](shape-design.md#decision-3-one-cli-az-sre-for-both-planes)), are marked
 preview, and need an SRE Agent role on the agent.
 
-28 commands are planned: 13 in phase 1, 10 in phase 2 and 5 in phase 3. The 13 phase 1 commands,
-marked **Built** below, are implemented. Eight are generated from the provisional TypeSpec
-description under [`specification/app/data-plane`](../specification/README.md#agent-data-plane-provisional):
-six `thread` commands, `incident count` and `approval approve`. The other five, `thread wait`,
+28 CLI commands are planned: 13 in phase 1, 10 in phase 2 and 5 in phase 3. The 13 phase 1 CLI
+commands, marked **Built** below, are implemented, and live-verified except the changes since the
+2026-12-09 lab runs, which [Still open](#still-open) lists for the next live run. Eight are
+generated from the provisional TypeSpec description under
+[`specification/app/data-plane`](../specification/README.md#agent-data-plane-provisional): six
+`thread` CLI commands, `incident count` and `approval approve`. The other five, `thread wait`,
 `incident list` and `show`, and `approval list` and `reject`, are written by hand on generated
 operations. [CONTRIBUTING.md](../CONTRIBUTING.md#adding-an-agent-data-plane-command) explains how
 to add the rest.
@@ -22,7 +24,7 @@ to add the rest.
 | The [Azure MCP Server](https://github.com/microsoft/mcp)'s SRE Agent tools (`tools/Azure.Mcp.Tools.SreAgent`) | Thread, approval and memory routes and bodies. |
 | [Agent permissions](https://learn.microsoft.com/azure/sre-agent/permissions) on Learn | The agent acts with its own identity, and asks for the user's permissions (on-behalf-of) when that identity lacks them. Only an SRE Agent Administrator can authorize that, and the agent doesn't keep the permissions. |
 | The built-in SRE Agent role definitions | Read from ARM with `az role definition list`. |
-| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` commands against seven more test agents, and the built `incident` and `approval` commands against another on 2026-12-02, and their changes since then against one more on 2026-12-03. |
+| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` CLI commands against seven more test agents, the built `incident` and `approval` CLI commands against another on 2026-12-02, and their changes up to then against one more on 2026-12-03. Six lab runs on 2026-12-09 used them on Azure Monitor incidents. The changes since those lab runs have run offline only ([Still open](#still-open), item 6). |
 
 The agent's API has no machine-readable description, so each route below was called on a running
 agent before it was planned. Details marked "to confirm live" haven't been seen on a running agent

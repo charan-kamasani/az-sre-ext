@@ -5,11 +5,13 @@ connectors, networking, runbook-extension mechanics) are built, unit-tested,
 and live-verified. Priority 1 — making threads/incidents actually usable from
 a terminal — has started: the data plane is part of `az sre` (see
 [docs/shape-design.md](docs/shape-design.md#decision-3-one-cli-az-sre-for-both-planes)),
-the 28 planned commands are in
+the 28 planned CLI commands are in
 [docs/data-plane-commands.md](docs/data-plane-commands.md), and phase 1's 13
-preview commands, `az sre thread`, `incident` and `approval`, are built and
-live-verified: eight generated, and five written by hand on generated
-operations.
+preview CLI commands, `az sre thread`, `incident` and `approval`, are built:
+eight generated, and five written by hand on generated operations. They're
+live-verified, except the changes since the 2026-12-09 lab runs, which the
+plan's [Still open](docs/data-plane-commands.md#still-open) list gives for the
+next live run.
 
 ## Scope: control plane vs. data plane
 
