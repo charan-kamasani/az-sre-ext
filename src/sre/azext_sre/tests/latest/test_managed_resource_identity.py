@@ -16,6 +16,7 @@ import requests
 
 from azure.cli.core import get_default_cli
 from azure.cli.core.extension import DevExtension
+from knack.util import CLIError
 
 
 class ManagedResourceIdentityCliTests(unittest.TestCase):
@@ -80,6 +81,7 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         self.runtime_configuration = copy.deepcopy(self.agent["properties"])
         self.assignments = []
         self.role_commands = []
+        self.failing_role_deletes = set()
         self.next_assignment_id = 0
         self.agent_updates = []
         self.operation_outcome = "Succeeded"
@@ -201,7 +203,7 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
                 matches = [
                     assignment for assignment in self.assignments
                     if assignment["scope"] == options["--scope"]
-                    and assignment["roleDefinitionName"] == options["--role"]
+                    and assignment["roleDefinitionName"] == options.get("--role", assignment["roleDefinitionName"])
                 ]
             return copy.deepcopy([a for a in matches if a["principalId"] == principal])
         role, scope = options["--role"], options["--scope"]
@@ -209,6 +211,8 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
             self.assertEqual(options.get("--assignee-principal-type"), "ServicePrincipal")
             return self._add_assignment(principal, role, scope)
         self.assertEqual(action, "delete")
+        if role in self.failing_role_deletes:
+            raise CLIError(f"(AuthorizationFailed) The client can't delete the '{role}' role assignment.")
         self.assignments[:] = [
             assignment for assignment in self.assignments
             if (assignment["principalId"], assignment["roleDefinitionName"], assignment["scope"])
@@ -458,19 +462,61 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
 
     def test_grant_lists_the_scope_on_the_managed_resources_page_and_revoke_takes_it_off(self):
         # The knowledge graph reads as the user-assigned identity, as on an agent made in the portal.
-        _, errors = self._invoke("grant", "--scope", self.SCOPE)
+        _, errors = self._invoke("grant", "--identity", self.UAMI_ID, "--scope", self.SCOPE)
         self.assertEqual(self._managed_resources(), [self.SCOPE])
-        self.assertIn(f"reads its managed resources as user-assigned identity '{self.UAMI_ID}'", errors)
-        self.assertIn(f"--identity {self.UAMI_ID}", errors)
-        output, _ = self._invoke("list")
+        self.assertNotIn("reads its managed resources", errors)
+        output, _ = self._invoke("list", "--identity", self.UAMI_ID)
         self.assertEqual({(item["roleDefinitionName"], item["managedResource"]) for item in json.loads(output)},
                          {("Reader", True), ("Monitoring Contributor", True)})
-        self._invoke("revoke", "--scope", self.SCOPE)
+        self._invoke("revoke", "--identity", self.UAMI_ID, "--scope", self.SCOPE)
         self.assertEqual(self._managed_resources(), [])
         self.assertEqual(self.assignments, [])
         # The service replaces the whole configuration, so the identity goes with every list.
         self.assertEqual(self.agent_updates, [{"identity": self.UAMI_ID, "managedResources": [self.SCOPE]},
                                               {"identity": self.UAMI_ID, "managedResources": []}])
+
+    def test_a_revoke_as_another_identity_leaves_the_managed_resources_alone(self):
+        # The knowledge graph reads as the user-assigned identity; grant and revoke use the system-assigned one.
+        _, errors = self._invoke("grant", "--scope", self.SCOPE)
+        self.assertEqual(self._managed_resources(), [self.SCOPE])
+        self.assertIn(f"reads its managed resources as user-assigned identity '{self.UAMI_ID}'", errors)
+        self.assertIn(f"--identity {self.UAMI_ID}", errors)
+        _, errors = self._invoke("revoke", "--scope", self.SCOPE)
+        self.assertEqual(self.assignments, [])
+        self.assertEqual(self._managed_resources(), [self.SCOPE])
+        self.assertIn(f"reads its managed resources as user-assigned identity '{self.UAMI_ID}'", errors)
+        self.assertEqual(len(self.agent_updates), 1)
+
+    def test_a_partial_revoke_keeps_the_scope_listed(self):
+        self._invoke("grant", "--identity", self.UAMI_ID, "--scope", self.SCOPE)
+        _, errors = self._invoke("revoke", "--identity", self.UAMI_ID, "--scope", self.SCOPE, "--roles", "Reader")
+        self.assertEqual([assignment["roleDefinitionName"] for assignment in self.assignments],
+                         ["Monitoring Contributor"])
+        self.assertEqual(self._managed_resources(), [self.SCOPE])
+        self.assertIn(f"'{self.SCOPE}' stays on the managed resources of agent 'testagent', because user-assigned "
+                      f"identity '{self.UAMI_ID}' still has 'Monitoring Contributor' there.", errors)
+        self.assertEqual(len(self.agent_updates), 1)
+
+    def test_a_revoke_that_removes_the_last_roles_takes_the_scope_off(self):
+        self._invoke("grant", "--identity", self.UAMI_ID, "--scope", self.SCOPE)
+        self._invoke("revoke", "--identity", self.UAMI_ID, "--scope", self.SCOPE, "--roles", "Reader")
+        _, errors = self._invoke("revoke", "--identity", self.UAMI_ID, "--scope", self.SCOPE,
+                                 "--roles", "Monitoring Contributor")
+        self.assertEqual(self.assignments, [])
+        self.assertEqual(self._managed_resources(), [])
+        self.assertNotIn("stays on the managed resources", errors)
+
+    def test_a_revoke_that_fails_part_way_leaves_the_scope_listed(self):
+        self._invoke("grant", "--identity", self.UAMI_ID, "--scope", self.SCOPE)
+        self.failing_role_deletes.add("Monitoring Contributor")
+        _, errors = self._invoke("revoke", "--identity", self.UAMI_ID, "--scope", self.SCOPE, succeeds=False)
+        self.assertIn(f"Removed 'Reader' on '{self.SCOPE}', but removing 'Monitoring Contributor' failed: "
+                      "(AuthorizationFailed)", errors)
+        self.assertIn("The managed resources of agent 'testagent' weren't changed.", errors)
+        self.assertEqual([assignment["roleDefinitionName"] for assignment in self.assignments],
+                         ["Monitoring Contributor"])
+        self.assertEqual(self._managed_resources(), [self.SCOPE])
+        self.assertEqual(len(self.agent_updates), 1)
 
     def test_an_agent_without_a_knowledge_graph_identity_gets_the_granted_one(self):
         # As 'az sre agent create' leaves an agent. The service refuses managed resources without an identity.

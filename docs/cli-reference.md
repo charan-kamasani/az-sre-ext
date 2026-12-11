@@ -1637,7 +1637,7 @@ Prints the memory's settings, with the indexer's status under indexer. indexer.l
 
 Let the agent monitor resources outside its resource group.
 
-Grants/revokes the built-in 'Reader' + 'Monitoring Contributor' roles together on a subscription, resource group, or management group, and adds the scope to or removes it from the agent's managed resources, which the portal lists on its Managed resources page. Use --roles to pick different roles, e.g. Contributor or Monitoring Reader. Defaults to the system-assigned identity, or, on an agent without one, to its only user-assigned identity. Use --identity with an assigned user-assigned identity's ARM resource ID to target it instead.
+Grants/revokes the built-in 'Reader' + 'Monitoring Contributor' roles together on a subscription, resource group, or management group. Grant also adds the scope to the agent's managed resources, which the portal lists on its Managed resources page. Revoke takes it off when the knowledge-graph identity has no roles left there. Use --roles to pick different roles, e.g. Contributor or Monitoring Reader. Defaults to the system-assigned identity, or, on an agent without one, to its only user-assigned identity. Use --identity with an assigned user-assigned identity's ARM resource ID to target it instead.
 
 | Verb | Exact syntax |
 | --- | --- |
@@ -1735,7 +1735,7 @@ Shows role assignments under the current subscription for the selected identity,
 
 Remove the agent's Reader and Monitoring Contributor on a scope.
 
-First takes the scope off the agent's managed resources, which the portal lists on its Managed resources page, even when --roles names only some of its roles, and waits until the agent has saved that, about a minute. Then removes these two roles (or the ones given with --roles) for the selected identity on the exact requested scope. Other identities, roles, and scopes are unaffected. Defaults to the system-assigned identity, or, on an agent without one, to its only user-assigned identity.
+Removes these two roles (or the ones given with --roles) for the selected identity on the exact requested scope. Other identities, roles, and scopes are unaffected. If that identity is the agent's knowledge-graph identity and has no roles left on the scope, the scope also comes off the agent's managed resources, which the portal lists on its Managed resources page. Waits until the agent has saved that, which takes about a minute. If the identity still has roles there, the scope stays listed. A revoke as another identity leaves the list alone, because the knowledge graph reads the managed resources as its own identity. Defaults to the system-assigned identity, or, on an agent without one, to its only user-assigned identity.
 
 **Syntax**
 
