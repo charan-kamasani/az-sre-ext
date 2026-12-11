@@ -66,6 +66,23 @@ def _question(text, status="Pending"):
     return _agent(text, userQuestion={"question": text, "status": status, "options": [{"label": "a"}, {"label": "b"}]})
 
 
+def _messages(lines):
+    """The messages in lines, as notices gives them: each is a line, except one that names what waits for a decision,
+    which is a line that ends with a colon, a line for each agent command or tool call, indented, and the line after
+    them."""
+    messages = []
+    start = 0
+    while start < len(lines):
+        end = start + 1
+        if lines[start].endswith(":") and end < len(lines) and lines[end].startswith("  "):
+            while end < len(lines) and lines[end].startswith("  "):
+                end += 1
+            end = min(end + 1, len(lines))
+        messages.append("\n".join(lines[start:end]))
+        start = end
+    return messages
+
+
 # The earlier turn, which the reply must never hold.
 EARLIER = _message("User", "Is the group tagged?")
 EARLIER_REPLY = _agent("It isn't tagged yet.")
@@ -95,14 +112,14 @@ STARTS = {
     # A message cancels what waits for a decision, as live for an agent command waiting for approval.
     "an agent command waiting for approval": Start(
         [(0, "PendingApproval", [EARLIER, _command("Pending")])], [EARLIER, _command("Cancelled"), SENT],
-        "PendingApproval", f"before it runs: {COMMAND}"),
+        "PendingApproval", f"before it runs:\n  {COMMAND}"),
     "an agent command waiting for authorization": Start(
         [(0, "PendingApproval", [EARLIER, _command("PendingAuthorization")])], [EARLIER, _command("Cancelled"), SENT],
-        "PendingApproval", f"for authorization to run: {COMMAND}"),
+        "PendingApproval", f"for authorization to run:\n  {COMMAND}"),
     "a tool waiting for approval": Start(
         [(0, "PendingApproval", [EARLIER, _tool_approval("RestartContainerApp")])],
         [EARLIER, _tool_approval("RestartContainerApp", status="Cancelled"), SENT], "PendingApproval",
-        "before it runs: RestartContainerApp(revisionName=ca-api--0000001)"),
+        "before it runs:\n  RestartContainerApp(revisionName=ca-api--0000001)"),
     # As recorded: the thread reads Processing as soon as the service takes the message, and the agent command's
     # message stays before the new one, where only its status changes.
     "an approved agent command running": Start(
@@ -155,7 +172,7 @@ def _scenarios(running):
                 None, 0, "waiting for your answer", None),
             "another agent command waits for approval during the run": Scenario(
                 [_phase(0, "Processing"), _phase(2, "PendingApproval", NEEDS_APPROVAL)], None, 0,
-                f"before it runs: {OTHER}", None),
+                f"before it runs:\n  {OTHER}", None),
             "the agent's run on the message fails during the run": Scenario(
                 [_phase(0, "Processing"), _phase(2, "Failed", FAILURE)], None, 1, None,
                 "failed. It said: I couldn't tag it"),
@@ -180,15 +197,15 @@ def _scenarios(running):
             "waiting for your answer", None),
         "an agent command waits for approval": Scenario(
             [_phase(0, None), _phase(1, "Processing"), _phase(4, "PendingApproval", NEEDS_APPROVAL)], None, 0,
-            f"before it runs: {OTHER}", None),
+            f"before it runs:\n  {OTHER}", None),
         "an agent command waits for authorization": Scenario(
             [_phase(0, None), _phase(1, "Processing"),
              _phase(4, "PendingApproval", _command("PendingAuthorization", OTHER, "I need your permissions."))],
-            None, 0, f"for authorization to run: {OTHER}", None),
+            None, 0, f"for authorization to run:\n  {OTHER}", None),
         "a tool waits for approval": Scenario(
             [_phase(0, None), _phase(1, "Processing"),
              _phase(4, "PendingApproval", _tool_approval("RunAzCliWriteCommands"))], None, 0,
-            "before it runs: RunAzCliWriteCommands(revisionName=ca-api--0000001)", None),
+            "before it runs:\n  RunAzCliWriteCommands(revisionName=ca-api--0000001)", None),
         "the agent runs an approved agent command, then answers": Scenario(
             [_phase(0, None), _phase(1, "Processing"), _phase(2, "PendingApproval", _command("Running", OTHER)),
              _phase(32, "Processing", _command("Completed", OTHER)),
@@ -281,7 +298,7 @@ ANSWERS = {
 class ThreadSendMatrixTests(AgentApiTestCase):
 
     def _assert_logged(self, logged, *texts):
-        """That the CLI command logged one line holding each of texts, a warning or its error, or with no texts,
+        """That the CLI command logged one message holding each of texts, a warning or its error, or with no texts,
         nothing."""
         self.assertEqual(len(logged), 1 if texts else 0, logged)
         for text in texts:
@@ -302,7 +319,7 @@ class ThreadSendMatrixTests(AgentApiTestCase):
                   "none": {"side_effect": NoTTYException}}[terminal]
         with patch("knack.prompting.prompt_y_n", **prompt) as asked:
             code, output, errors = self._run("send", "-t", THREAD, "--message", NEW, *flags)
-        logged = notices(errors)
+        logged = _messages(notices(errors))
 
         asks = start.asks is not None and not yes
         self.assertEqual(asked.called, asks, errors)
@@ -608,7 +625,7 @@ class RecordedSequenceTests(_SequenceTestCase):
                     printed = json.loads(output)
                     self.assertEqual((printed["reply"], printed["state"]),
                                      (preamble[0]["text"] if preamble else "", "PendingApproval"), waits)
-                    self.assertIn(f"before it runs: {WAIT_B}.", errors)
+                    self.assertIn(f"before it runs:\n  {WAIT_B}", errors)
                     self.assertNotIn(EARLIER_TURN, errors)
 
 

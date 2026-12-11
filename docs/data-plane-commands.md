@@ -360,8 +360,9 @@ REST:
   tool approval became `Cancelled` the same way, and its command didn't run. So unless `--yes` is
   given, the CLI first reads the state with `GET .../messages?top=0`, and in `PendingApproval` it
   reads the messages and names what waits in them: each agent command and tool call waiting for
-  approval or for authorization, as `approval list` lists them. Then it asks before sending. Without
-  a terminal, it fails with an error that names what waits and says that `--yes` sends the message
+  approval or for authorization, as `approval list` lists them, on a line of its own with its
+  approval ID, so that several don't read as one shell line. Then it asks before sending. Without a
+  terminal, it fails with an error that names what waits and says that `--yes` sends the message
   anyway, which cancels it. The question shows the characters in those agent commands and tool calls
   that aren't printable, such as a carriage return or an escape sequence, as escapes such as `\r` or
   `\x1b`, so the terminal can't be made to show something other than what would run.
@@ -570,18 +571,19 @@ REST:
   after the last user message; the other case is covered offline. It reads all of it at the first
   such check only: later checks read again from the first message that holds an agent command that
   waits or runs, or a tool call that waits, since its status can still change, and keep the messages
-  before it. It says what the thread waits for: agent commands and tool calls waiting for approval,
-  with `approval list`, `approve` and `reject`, and those waiting for authorization, with `approve
-  --use-my-permissions`. A thread also reads `PendingApproval` while an approved agent command runs,
-  with the agent command's `status` `Running` in its messages, and for about a second after. In the
-  live run on Dec 11, where no message was sent during a run, that lasted for the whole run: 5 to 6
-  seconds for an `az tag update`, about 40 seconds for a run with the caller's permissions, and 121
-  to 153 seconds for an `az group wait`, and so it did in the control of the first live run on Dec
-  14. In runs 2 to 6 of that run, a message sent during the run made the thread read `Processing` at
-  once, and `Idle` once the agent had answered it, while the agent command still ran; `send`'s wait
-  in run 4, and `thread wait` after `send --no-wait` in run 5, then ended before the agent command
-  did ([record][send-run]; see `send`). In the second, where the message asked for an agent command
-  of its own, the thread read `Processing` after the message, then `PendingApproval` from when the
+  before it. It says what the thread waits for, each on a line of its own with its approval ID:
+  agent commands and tool calls waiting for approval, with `approve` and `reject`, and those waiting
+  for authorization, with `approve --use-my-permissions`, in the plural when several wait. A thread
+  also reads `PendingApproval` while an approved agent command runs, with the agent command's
+  `status` `Running` in its messages, and for about a second after. In the live run on Dec 11, where
+  no message was sent during a run, that lasted for the whole run: 5 to 6 seconds for an `az tag
+  update`, about 40 seconds for a run with the caller's permissions, and 121 to 153 seconds for an
+  `az group wait`, and so it did in the control of the first live run on Dec 14. In runs 2 to 6 of
+  that run, a message sent during the run made the thread read `Processing` at once, and `Idle` once
+  the agent had answered it, while the agent command still ran; `send`'s wait in run 4, and `thread
+  wait` after `send --no-wait` in run 5, then ended before the agent command did
+  ([record][send-run]; see `send`). In the second, where the message asked for an agent command of
+  its own, the thread read `Processing` after the message, then `PendingApproval` from when the
   agent proposed that agent command until it had run, and the earlier turn's agent command's end
   didn't change the state ([record][send-run-2]). So while the thread reads `PendingApproval`, an
   agent command runs and nothing waits, the CLI keeps waiting, up to `--timeout`, as during
@@ -592,10 +594,10 @@ REST:
   `--timeout` ends each of these waits with the same error as during `Processing`, so a script can
   tell a wait that ran out from one that ended. On `Waiting`, it prints the question with its
   options and the `thread send` CLI command that answers it, with the answer in quotes, so that one
-      with spaces or a semicolon stays one value. If the service reports `Failed`, the
-  CLI command fails, with the agent's last reply as the reason. Agent commands, questions and that
-  reply show the characters that aren't printable as escapes, as `send`'s question does; a question
-  and the reply keep their line breaks and tabs.
+  with spaces or a semicolon stays one value. If the service reports `Failed`, the CLI command
+  fails, with the agent's last reply as the reason. Agent commands, questions and that reply show
+  the characters that aren't printable as escapes, as `send`'s question does; a question and the
+  reply keep their line breaks and tabs.
 - Output as for `create`.
 
 ### az sre thread cancel (built)
