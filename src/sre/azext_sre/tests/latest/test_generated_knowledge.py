@@ -213,7 +213,7 @@ class KnowledgeCommandTests(AgentApiTestCase):
         self.assertNotEqual(code, 0)
         self.assertIn("Operation cancelled", errors)
         self.assertIn("The agent will no longer find the content of 'runbook.md'.", prompt.call_args.args[0])
-        # Without an answer, nothing is deleted, and the error names the file too.
+        # Without an answer, nothing is deleted, and the error says what the question was about.
         for unanswered in no_answer():
             with self.subTest(unanswered=unanswered.attribute):
                 with unanswered:

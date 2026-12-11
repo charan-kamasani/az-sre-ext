@@ -216,11 +216,9 @@ DATA_PLANE_PREVIEW_GROUPS = (
 # The question a CLI command asks before it runs, which --yes skips. aaz-dev
 # gives every delete CLI command a generic one. data_plane.py asks it through
 # _asks_first, which fills in a {name} in braces with the value of that
-# argument.
+# argument. Without a terminal, the error gives the same statement.
 DATA_PLANE_CONFIRMATIONS = {
-    ("sre", "thread", "delete"): (
-        f"{_TEXT.THREAD_DELETE_WARNING} Are you sure you want to perform this operation?"
-    ),
+    ("sre", "thread", "delete"): f"{_TEXT.THREAD_DELETE_WARNING} Are you sure you want to delete it?",
     ("sre", "knowledge", "file", "delete"): (
         f"{_TEXT.KNOWLEDGE_FILE_DELETE_WARNING} Are you sure you want to delete the file from the agent's memory?"
     ),

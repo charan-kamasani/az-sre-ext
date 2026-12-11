@@ -152,7 +152,9 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    before it runs gets the question in `DATA_PLANE_CONFIRMATIONS`. In
    `data_plane.py`, its `AZ_CONFIRMATION` then asks that question through
    `_asks_first`, as `thread delete`'s does, so that without a terminal the
-   error says what the question was about.
+   error says what the question was about. A `{name}` in the question is the
+   value of that argument, which `_asks_first` fills in from the arguments
+   it's given.
 3. **Generate.** Run the generator as described above. The diff should touch
    only the Swagger, the new CLI command's files, its group's `__init__.py`
    (and `__cmd_group.py` for a new group) and `docs/cli-reference.md`, and a

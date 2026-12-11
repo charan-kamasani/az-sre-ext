@@ -48,9 +48,12 @@ CANCEL_SECONDS = 60
 # seconds, couldn't be ruled out. The help of 'thread wait' gives it.
 REPLY_GRACE_SECONDS = 5
 
-# Why 'thread delete' and 'knowledge file delete' ask first: each question starts with it, and so does its error without
-# a terminal. A {name} in braces is the value of that argument, which data_plane.py fills in through _asks_first.
-THREAD_DELETE_WARNING = "Deleting a thread also deletes the scheduled tasks that run in it."
+# What 'thread delete' and 'knowledge file delete' say before they delete: their questions start with it, and so do
+# their errors without a terminal. A {name} in braces is the value of that argument, which data_plane.py fills in
+# through _asks_first. A live report the agent wrote in a thread keeps its link to the thread.
+THREAD_DELETE_WARNING = (
+    "Deleting thread '{thread_id}' also deletes the scheduled tasks that run in it, and the live reports the agent "
+    "wrote in it keep pointing to the deleted thread.")
 KNOWLEDGE_FILE_DELETE_WARNING = "The agent will no longer find the content of '{name}'."
 
 # Who the agent's record of a decision on a tool call names, as the help of 'approval approve' and 'reject' says.

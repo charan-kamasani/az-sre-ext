@@ -1453,7 +1453,8 @@ class ThreadDelete(_AgentDataPlaneCommand, _GeneratedThreadDelete):
     ROLES = ADMIN_ROLES
     # knack takes a confirmation that's a bool, a string or a callable.
     AZ_CONFIRMATION = staticmethod(_asks_first(
-        _GeneratedThreadDelete.AZ_CONFIRMATION, f"{THREAD_DELETE_WARNING} To delete the thread anyway, use --yes."))
+        _GeneratedThreadDelete.AZ_CONFIRMATION, f"{THREAD_DELETE_WARNING} To delete the thread anyway, use --yes.",
+        ("thread_id",)))
 
 
 class ThreadUpdate(_AgentDataPlaneCommand, _GeneratedThreadUpdate):

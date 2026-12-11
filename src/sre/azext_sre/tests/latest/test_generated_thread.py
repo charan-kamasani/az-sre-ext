@@ -1661,11 +1661,14 @@ class ThreadCommandTests(AgentApiTestCase):
 
     def test_delete_asks_before_deleting_the_thread(self):
         self._route("DELETE", f"{THREADS}/{THREAD}", (204, None))
+        # A live report the agent wrote in the thread keeps its link to the thread, which then no longer exists.
+        said = (f"Deleting thread '{THREAD}' also deletes the scheduled tasks that run in it, and the live reports the "
+                "agent wrote in it keep pointing to the deleted thread.")
         with patch("knack.prompting.prompt_y_n", return_value=False) as prompt:
             code, _, errors = self._run("delete", "-t", THREAD)
         self.assertNotEqual(code, 0)
         self.assertIn("Operation cancelled", errors)
-        self.assertIn("scheduled tasks", prompt.call_args.args[0])
+        self.assertEqual(prompt.call_args.args[0], f"{said} Are you sure you want to delete it?")
         self.assertEqual(self.requests, [])
 
         # Without an answer, the error says what the question was about, as the other questions' errors do.
@@ -1674,8 +1677,8 @@ class ThreadCommandTests(AgentApiTestCase):
                 with unanswered:
                     code, _, errors = self._run("delete", "-t", THREAD)
                 self.assertNotEqual(code, 0)
-                self.assertIn("Unable to prompt for confirmation as no tty available. Deleting a thread also deletes "
-                              "the scheduled tasks that run in it. To delete the thread anyway, use --yes.", errors)
+                self.assertIn(f"Unable to prompt for confirmation as no tty available. {said} To delete the thread "
+                              "anyway, use --yes.", errors)
                 self.assertEqual(self.requests, [])
 
         # A yes deletes the thread, as --yes does without the question.
