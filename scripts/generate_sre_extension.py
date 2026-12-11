@@ -215,7 +215,8 @@ DATA_PLANE_PREVIEW_GROUPS = (
 )
 # The question a CLI command asks before it runs, which --yes skips. aaz-dev
 # gives every delete CLI command a generic one. data_plane.py asks it through
-# _asks_first.
+# _asks_first, which fills in a {name} in braces with the value of that
+# argument.
 DATA_PLANE_CONFIRMATIONS = {
     ("sre", "thread", "delete"): (
         f"{_TEXT.THREAD_DELETE_WARNING} Are you sure you want to perform this operation?"

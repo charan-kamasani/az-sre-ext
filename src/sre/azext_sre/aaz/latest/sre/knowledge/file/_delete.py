@@ -14,7 +14,7 @@ from azure.cli.core.aaz import *
 @register_command(
     "sre knowledge file delete",
     is_preview=True,
-    confirmation="The agent will no longer find the file's content. Are you sure you want to delete the file from the agent's memory?",
+    confirmation="The agent will no longer find the content of '{name}'. Are you sure you want to delete the file from the agent's memory?",
 )
 class Delete(AAZCommand):
     """Delete a file from the agent's memory.

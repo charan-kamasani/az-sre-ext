@@ -1392,17 +1392,29 @@ class ThreadRename(_AgentDataPlaneCommand, _GeneratedThreadRename):
             raise self._not_found(None)
 
 
-def _asks_first(question, refusal):
+def _asks_first(question, refusal, names=()):
     """The confirmation of a CLI command with a question that --yes skips, such as a delete, for its AZ_CONFIRMATION:
     knack calls it with the CLI command's arguments before the CLI command runs, unless --yes is given. It asks
     question, the generated one, with _ask, so that without a terminal the error says what it was about, refusal. True
-    for yes; _ask fails otherwise."""
+    for yes; _ask fails otherwise.
+
+    names are the arguments whose values fill the {placeholders} of question and refusal, such as the name of the file
+    a delete removes. knack asks before the CLI command runs, so the values come from what Azure CLI parsed."""
 
     def ask(command_args):
-        del command_args
-        _ask(question, refusal)
+        values = {name: _parsed_value(command_args, name) for name in names}
+        _ask(question.format(**values), refusal.format(**values))
         return True
     return ask
+
+
+def _parsed_value(command_args, dest):
+    """An argument's value as Azure CLI parsed it, before the CLI command runs. AAZ keeps the value as operations that
+    build it, which it applies to the CLI command's arguments only when the CLI command runs."""
+    operations = command_args.get(dest)
+    value = {}
+    operations.apply(value, dest)
+    return value[dest]
 
 
 class ThreadDelete(_AgentDataPlaneCommand, _GeneratedThreadDelete):
@@ -2723,7 +2735,7 @@ class KnowledgeFileDelete(_AgentDataPlaneCommand, _GeneratedKnowledgeFileDelete)
     ROLES = ADMIN_ROLES
     AZ_CONFIRMATION = staticmethod(_asks_first(
         _GeneratedKnowledgeFileDelete.AZ_CONFIRMATION,
-        f"{KNOWLEDGE_FILE_DELETE_WARNING} To delete the file anyway, use --yes."))
+        f"{KNOWLEDGE_FILE_DELETE_WARNING} To delete the file anyway, use --yes.", ("name",)))
 
     def pre_operations(self):
         _check_path_name(_arg_value(self.ctx.args.name), "file name")

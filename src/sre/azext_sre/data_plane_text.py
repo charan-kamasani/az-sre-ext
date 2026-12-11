@@ -49,9 +49,9 @@ CANCEL_SECONDS = 60
 REPLY_GRACE_SECONDS = 5
 
 # Why 'thread delete' and 'knowledge file delete' ask first: each question starts with it, and so does its error without
-# a terminal.
+# a terminal. A {name} in braces is the value of that argument, which data_plane.py fills in through _asks_first.
 THREAD_DELETE_WARNING = "Deleting a thread also deletes the scheduled tasks that run in it."
-KNOWLEDGE_FILE_DELETE_WARNING = "The agent will no longer find the file's content."
+KNOWLEDGE_FILE_DELETE_WARNING = "The agent will no longer find the content of '{name}'."
 
 # The help of the groups whose class custom.py defines, which replaces the generated group when the extension loads:
 # the class takes it as its docstring, and the generator gives the generated group the same help, with the lines
