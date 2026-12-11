@@ -46,7 +46,7 @@ class IncidentCommandTests(AgentApiTestCase):
         self._route("GET", THREADS, _pages(incidents))
         code, output, errors = self._run("list", "--top", "1", "--skip", "1", group="incident")
         self.assertEqual((code, json.loads(output)), (0, incidents[1:2]), errors)
-        self.assertIn("There are more incidents than the 1 listed. Run the same command with --skip 2 to list the "
+        self.assertIn("There are more incidents than the 1 listed. Run the same CLI command with --skip 2 to list the "
                       "next ones, or with a larger --top.", errors)
         # No warning when the incidents end at exactly --top, when the request is capped at the largest top, or for
         # --top 0, which still asks for none.

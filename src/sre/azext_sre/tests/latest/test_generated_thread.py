@@ -275,8 +275,8 @@ class ThreadCommandTests(AgentApiTestCase):
         self._route("GET", THREADS, _pages(threads))
         code, output, errors = self._run("list", "--top", "2")
         self.assertEqual((code, json.loads(output)), (0, threads[:2]), errors)
-        self.assertIn("There are more threads than the 2 listed. Run the same command with --skip 2 to list the next "
-                      "ones, or with a larger --top.", errors)
+        self.assertIn("There are more threads than the 2 listed. Run the same CLI command with --skip 2 to list the "
+                      "next ones, or with a larger --top.", errors)
         # No warning when the threads end at exactly --top, when the request is capped at the largest top, or for
         # --top 0, which still asks for none.
         for top, listed in (("3", threads), ("2147483647", threads), ("0", [])):
@@ -680,7 +680,7 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertNotEqual(code, 0)
         self.assertIn("Operation cancelled", errors)
         self.assertIn(f"approval on thread '{THREAD}' before it runs: az group update -n rg. Sending a message cancels "
-                      "the pending approvals and the commands waiting on them", prompt.call_args.args[0])
+                      "the pending approvals and the agent commands waiting on them", prompt.call_args.args[0])
         self.assertNotIn("POST", [call[0] for call in self._calls()])
 
         with patch("knack.prompting.prompt_y_n", side_effect=NoTTYException):
@@ -689,8 +689,8 @@ class ThreadCommandTests(AgentApiTestCase):
         # Without a terminal, the error names what the message would cancel, and that --yes cancels it.
         self.assertIn(f"Unable to prompt for confirmation as no tty available. The agent is waiting for an approval on "
                       f"thread '{THREAD}' before it runs: az group update -n rg. Sending a message cancels the pending "
-                      "approvals and the commands waiting on them, and the agent works on your message instead. To send "
-                      "it anyway, which cancels them, use --yes.", errors)
+                      "approvals and the agent commands waiting on them, and the agent works on your message instead. To "
+                      "send it anyway, which cancels them, use --yes.", errors)
         self.assertNotIn("POST", [call[0] for call in self._calls()])
 
         with patch("knack.prompting.prompt_y_n", return_value=True):
@@ -821,8 +821,8 @@ class ThreadCommandTests(AgentApiTestCase):
         code, output, errors = self._run("wait", "-t", THREAD)
         self.assertEqual(code, 0, errors)
         self.assertEqual(json.loads(output)["state"], "PendingApproval")
-        self.assertIn("before it runs: az group update -n rg. 'az sre approval list' lists the commands waiting for "
-                      "approval", errors)
+        self.assertIn("before it runs: az group update -n rg. 'az sre approval list' lists the agent commands waiting "
+                      "for approval", errors)
         # A command the agent's own identity couldn't run waits for authorization, not for an approval before it runs.
         self.assertIn(f"The agent is waiting on thread '{THREAD}' for authorization to run: kubectl rollout restart "
                       "deployment/web. The agent's own identity couldn't run it, so 'az sre approval approve "

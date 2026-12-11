@@ -120,15 +120,15 @@ class ApprovalCommandTests(AgentApiTestCase):
             code, _, errors = self._run(*APPROVE, group="approval")
         self.assertNotEqual(code, 0)
         self.assertIn("Operation cancelled", errors)
-        self.assertIn(f"The agent is waiting for approval to run this command in thread '{THREAD}': {command}. "
+        self.assertIn(f"The agent is waiting for approval to run this agent command in thread '{THREAD}': {command}. "
                       "Approving runs it with the agent's own identity. Approve it?", prompt.call_args.args[0])
         with patch("knack.prompting.prompt_y_n", side_effect=NoTTYException):
             code, _, errors = self._run(*APPROVE, group="approval")
         self.assertNotEqual(code, 0)
-        # Without a terminal, the error names the command it didn't ask about.
+        # Without a terminal, the error names the agent command it didn't ask about.
         self.assertIn("Unable to prompt for confirmation as no tty available. The agent is waiting for approval to run "
-                      f"this command in thread '{THREAD}': {command}. Approving runs it with the agent's own identity. "
-                      "To approve it without the question, use --yes.", errors)
+                      f"this agent command in thread '{THREAD}': {command}. Approving runs it with the agent's own "
+                      "identity. To approve it without the question, use --yes.", errors)
         self.assertNotIn("POST", [call[0] for call in self._calls()])
 
         self.requests.clear()
@@ -152,7 +152,7 @@ class ApprovalCommandTests(AgentApiTestCase):
         # would show only the text after them, not the command that runs.
         command = "az group delete -n prod --yes #\r\x1b[2Kaz group show -n prod \u202eon\n tag=caf\u00e9"
         shown = "az group delete -n prod --yes #\\r\\x1b[2Kaz group show -n prod \\u202eon\\n tag=caf\u00e9"
-        note = "The command contains invisible or control characters, shown as escapes."
+        note = "The agent command contains invisible or control characters, shown as escapes."
         self._waiting(_execution(COMMAND, "Pending", command))
         with patch("knack.prompting.prompt_y_n", return_value=False) as prompt:
             self._run(*APPROVE, group="approval")
@@ -197,7 +197,7 @@ class ApprovalCommandTests(AgentApiTestCase):
                 self._route("GET", OBO_SCOPE, (200, {"scope": obo_scope}))
                 with patch("knack.prompting.prompt_y_n", return_value=True) as prompt:
                     self.assertEqual(self._invoke(*APPROVE, group="approval"), {"id": COMMAND, "status": "Completed"})
-                self.assertIn(f"The agent's own identity can't run this command in thread '{THREAD}': {command}. "
+                self.assertIn(f"The agent's own identity can't run this agent command in thread '{THREAD}': {command}. "
                               f"Approving runs it once with your own Azure permissions, for {scope}. Approve it?",
                               prompt.call_args.args[0])
                 post = self.requests.index(self._post())
@@ -262,8 +262,8 @@ class ApprovalCommandTests(AgentApiTestCase):
             code, _, errors = self._run(*APPROVE, "--use-my-permissions", group="approval")
         self.assertNotEqual(code, 0)
         self.assertIn("Approving runs it with the agent's own identity. Approve it?", prompt.call_args.args[0])
-        self.assertIn("--use-my-permissions applies only to a command waiting for authorization. Approving agent "
-                      f"command '{COMMAND}' runs it with the agent's own identity.", errors)
+        self.assertIn("--use-my-permissions applies only to an agent command waiting for authorization. Approving "
+                      f"agent command '{COMMAND}' runs it with the agent's own identity.", errors)
         self.assertNotIn("POST", [call[0] for call in self._calls()])
 
     def test_approve_fails_and_says_how_to_go_on_when_the_command_waits_again(self):
@@ -313,7 +313,7 @@ class ApprovalCommandTests(AgentApiTestCase):
                               f"permissions {said}: it needs permissions for {scopes} that the agent couldn't get with "
                               "your sign-in, so approving it again won't help. Reject it with 'az sre approval reject "
                               f"--thread-id {THREAD} --approval-id {COMMAND}' with the same agent options, or give the "
-                              "agent's own identity the permission the command needs.", errors)
+                              "agent's own identity the permission the agent command needs.", errors)
                 self.assertNotIn("az login", errors)
                 self.assertEqual([call[0] for call in self._calls()].count("POST"), 1)
 
@@ -339,10 +339,10 @@ class ApprovalCommandTests(AgentApiTestCase):
                 code, output, errors = self._run(*APPROVE, "--yes", group="approval")
                 self.assertEqual(code, 1, errors)
                 self.assertEqual(output, "")
-                self.assertIn(f"Approved agent command '{COMMAND}' in thread '{THREAD}', but the command ended with "
-                              f"status {ended} 'az sre thread list-messages --thread-id {THREAD}' with the same agent "
-                              "options shows the command's status.", errors)
-                self.assertNotIn("checking on the command failed", errors)
+                self.assertIn(f"Approved agent command '{COMMAND}' in thread '{THREAD}', but the agent command ended "
+                              f"with status {ended} 'az sre thread list-messages --thread-id {THREAD}' with the same "
+                              "agent options shows the agent command's status.", errors)
+                self.assertNotIn("checking on the agent command failed", errors)
 
     def test_reject_cancels_without_asking(self):
         self._waiting(_execution(COMMAND, "PendingAuthorization", "kubectl delete pod web-1", requiredScopes=ARM),
@@ -366,9 +366,9 @@ class ApprovalCommandTests(AgentApiTestCase):
         reject = ("reject", "-t", THREAD, "--approval-id", COMMAND)
         action_route = _command_route("action", "kubectlExecution")
         status_route = _command_route("status", "kubectlExecution")
-        not_cancelled = (f"Rejected agent command '{COMMAND}' in thread '{THREAD}', but the command's status is "
+        not_cancelled = (f"Rejected agent command '{COMMAND}' in thread '{THREAD}', but the agent command's status is "
                          f"Running, not Cancelled, so the rejection hasn't taken effect. 'az sre thread list-messages "
-                         f"--thread-id {THREAD}' with the same agent options shows the command's status.")
+                         f"--thread-id {THREAD}' with the same agent options shows the agent command's status.")
         # The answer's status decides, without a read of the agent command's status.
         self._route("POST", action_route, (200, {"status": "Running"}))
         self._route("GET", status_route, (200, {"id": COMMAND, "status": "Cancelled"}))
@@ -433,7 +433,7 @@ class ApprovalCommandTests(AgentApiTestCase):
         self._route("GET", _command_route("status"), (404, NOT_FOUND, "application/problem+json"))
         code, _, errors = self._run(*APPROVE, "--yes", group="approval")
         self.assertEqual(code, 3)
-        self.assertIn(f"but checking on the command failed: {named}", errors)
+        self.assertIn(f"but checking on the agent command failed: {named}", errors)
 
     def test_a_decision_names_your_object_id(self):
         self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
@@ -457,19 +457,19 @@ class ApprovalCommandTests(AgentApiTestCase):
         for command, before, flags, answer, answered, statuses, code, said in (
                 ("approve", "PendingAuthorization", ("--use-my-permissions",), (504, b"stream timeout", "text/plain"),
                  "504: stream timeout", ("Running", "Failed"), 1,
-                 "the command ended with status Failed: Command failed with exit code 124."),
+                 "the agent command ended with status Failed: Command failed with exit code 124."),
                 ("approve", "PendingAuthorization", ("--use-my-permissions",), timeout, "Read timed out.",
                  ("Running", "Completed"), 0, None),
                 # The agent got the decision after the first look at the command, so approve looks again.
                 ("approve", "PendingAuthorization", ("--use-my-permissions",), (504, None), "504: no details",
                  ("PendingAuthorization", "Running", "Completed"), 0, None),
                 ("approve", "PendingAuthorization", ("--use-my-permissions",), (504, None), "504: no details",
-                 ("PendingAuthorization",), 1, f"the command is still PendingAuthorization {not_received}"),
+                 ("PendingAuthorization",), 1, f"the agent command is still PendingAuthorization {not_received}"),
                 ("approve", "Pending", ("--yes",), (502, None), "502: no details", ("Pending",), 1,
-                 f"the command is still Pending {not_received}"),
+                 f"the agent command is still Pending {not_received}"),
                 ("reject", "Pending", (), (504, None), "504: no details", ("Pending", "Cancelled"), 0, None),
                 ("reject", "Pending", (), (504, None), "504: no details", ("Pending",), 1,
-                 f"the command is still Pending {not_received}")):
+                 f"the agent command is still Pending {not_received}")):
             with self.subTest(command=command, answered=answered, statuses=statuses):
                 self.requests.clear()
                 self._waiting(_execution(COMMAND, before, "az cosmosdb update -n db", requiredScopes=ARM))
@@ -494,17 +494,17 @@ class ApprovalCommandTests(AgentApiTestCase):
         self._route("GET", _command_route("status"), (503, {"error": "Service unavailable"}))
         code, _, errors = self._run(*APPROVE, "--yes", group="approval")
         self.assertEqual(code, 1)
-        self.assertIn(f"Approved agent command '{COMMAND}' in thread '{THREAD}', but checking on the command failed: "
-                      "The agent's API isn't answering (503", errors)
+        self.assertIn(f"Approved agent command '{COMMAND}' in thread '{THREAD}', but checking on the agent command "
+                      "failed: The agent's API isn't answering (503", errors)
         self.assertIn(f"'az sre thread list-messages --thread-id {THREAD}' with the same agent options shows the "
-                      "command's status.", errors)
+                      "agent command's status.", errors)
 
     def test_approve_stops_waiting_with_the_status_it_last_saw(self):
         self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
         self._route("POST", _command_route("action"), (200, {"status": "Running"}))
         self._use_a_fake_clock()
         see_status = (f"'az sre thread list-messages --thread-id {THREAD}' with the same agent options shows the "
-                      "command's status.")
+                      "agent command's status.")
         # A command still Pending hasn't started, so approve stops sooner than for one that's running.
         for statuses, said, seconds in (
                 (("Pending",), "Pending after 2 seconds, so it hasn't started.", 2),
@@ -518,9 +518,9 @@ class ApprovalCommandTests(AgentApiTestCase):
                     code, output, errors = self._run(*APPROVE, "--yes", group="approval")
                 self.assertEqual(code, 1, errors)
                 self.assertEqual(output, "")
-                self.assertIn(f"Approved agent command '{COMMAND}' in thread '{THREAD}', but the command was still "
-                              f"{said} {see_status}", errors)
-                self.assertNotIn("checking on the command failed", errors)
+                self.assertIn(f"Approved agent command '{COMMAND}' in thread '{THREAD}', but the agent command was "
+                              f"still {said} {see_status}", errors)
+                self.assertNotIn("checking on the agent command failed", errors)
                 self.assertEqual(self.sleep.call_count, seconds)
 
     def test_interrupting_approve_says_the_decision_was_sent(self):
@@ -534,7 +534,7 @@ class ApprovalCommandTests(AgentApiTestCase):
                 self.assertNotEqual(code, 0)
                 self.assertIn(said, errors)
                 self.assertIn(f"'az sre thread list-messages --thread-id {THREAD}' with the same agent options shows the "
-                              "command's status.", errors)
+                              "agent command's status.", errors)
 
     def test_a_failed_check_on_the_command_keeps_azure_clis_advice_for_the_error(self):
         # The error that says the command was approved keeps its type, so Azure CLI still explains it: here, a proxy
@@ -544,8 +544,8 @@ class ApprovalCommandTests(AgentApiTestCase):
         self._route("GET", _command_route("status"), requests.exceptions.SSLError("certificate verify failed"))
         code, _, errors = self._run(*APPROVE, "--yes", group="approval")
         self.assertEqual(code, 1)
-        self.assertIn(f"Approved agent command '{COMMAND}' in thread '{THREAD}', but checking on the command failed: "
-                      "certificate verify failed", errors)
+        self.assertIn(f"Approved agent command '{COMMAND}' in thread '{THREAD}', but checking on the agent command "
+                      "failed: certificate verify failed", errors)
         self.assertIn("Certificate verification failed. This typically happens when using Azure CLI behind a proxy",
                       self.stderr)
 

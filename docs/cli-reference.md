@@ -511,8 +511,8 @@ In review mode, the agent can wait for approval before it runs a command, such a
 | `--approval-id` | String | Yes |  |  | The command's ID: its id in 'az sre approval list'. |
 | `-t`, `--thread-id` | String | Yes |  |  | The thread's ID, a GUID. |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
-| `--yes`, `-y` | Flag | No |  |  | Approve without asking first. A command waiting for authorization takes --use-my-permissions instead; --yes alone doesn't approve it. |
-| `--use-my-permissions` | Boolean | No |  | `false`, `true` | Approve a command waiting for authorization without asking first, with or without --yes; it runs with your own permissions. It doesn't apply to a command that runs with the agent's identity. |
+| `--yes`, `-y` | Flag | No |  |  | Approve without asking first. An agent command waiting for authorization takes --use-my-permissions instead; --yes alone doesn't approve it. |
+| `--use-my-permissions` | Boolean | No |  | `false`, `true` | Approve an agent command waiting for authorization without asking first, with or without --yes; it runs with your own permissions. It doesn't apply to an agent command that runs with the agent's identity. |
 
 **Examples**
 
@@ -532,7 +532,7 @@ In review mode, the agent can wait for approval before it runs a command, such a
 
 List the agent commands waiting for approval.
 
-In review mode, the agent can wait for approval before it runs an Azure CLI, kubectl or psql command, such as one that changes resources. This lists the commands waiting across the agent, or in one thread with --thread-id. 'az sre approval approve' and 'reject' take a command's threadId and id. A command with status PendingAuthorization failed with the agent's own identity, such as for lack of a permission, whether it was approved or ran without an approval, as reads can; approving it runs it once with your permissions. A thread waiting for a tool approval, which isn't an agent command, is named in a warning with the tool; approve or reject that one in the SRE Agent portal. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+In review mode, the agent can wait for approval before it runs an agent command, such as an Azure CLI, kubectl or psql call that changes resources. This lists the agent commands waiting across the agent, or in one thread with --thread-id. 'az sre approval approve' and 'reject' take an agent command's threadId and id. An agent command with status PendingAuthorization failed with the agent's own identity, such as for lack of a permission, whether it was approved or ran without an approval, as reads can; approving it runs it once with your permissions. A thread waiting for a tool approval, which isn't an agent command, is named in a warning with the tool; approve or reject that one in the SRE Agent portal. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
 **Syntax**
 
@@ -543,16 +543,16 @@ In review mode, the agent can wait for approval before it runs an Azure CLI, kub
 | `--agent-name` | String | No |  |  | Name of the SRE Agent. |
 | `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
-| `-t`, `--thread-id` | String | No |  |  | Only this thread's commands. The thread's ID, a GUID. |
+| `-t`, `--thread-id` | String | No |  |  | Only this thread's agent commands. The thread's ID, a GUID. |
 
 **Examples**
 
-- List the commands waiting for approval
+- List the agent commands waiting for approval
 
   ```bash
   az sre approval list -g myrg --agent-name myagent
   ```
-- List the commands waiting in one thread
+- List the agent commands waiting in one thread
 
   ```bash
   az sre approval list -g myrg --agent-name myagent --thread-id <thread-id>
@@ -578,7 +578,7 @@ The agent doesn't run the agent command, and goes on with the thread without it.
 
 **Examples**
 
-- Reject a command the agent is waiting to run
+- Reject an agent command waiting for approval
 
   ```bash
   az sre approval reject -g myrg --agent-name myagent --thread-id <thread-id> --approval-id <approval-id>
@@ -1213,7 +1213,7 @@ An incident is a thread whose source is Incident, such as one the agent opened f
 
 Show an incident's thread.
 
-Finds the incident's thread by the incident's ID on its incident platform, which 'az sre incident list' shows as status.incidentStatus.incidentId. When the agent has several threads for the incident, the command shows the most recently active one and names the others. For Azure Monitor, the incident's ID is the alert's GUID in lower case; the command also takes the GUID in other cases, and the alert's resource ID. When no thread has the alert's ID, as for an alert once another one was merged into its incident, the command looks for the thread of the alert. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+Finds the incident's thread by the incident's ID on its incident platform, which 'az sre incident list' shows as status.incidentStatus.incidentId. When the agent has several threads for the incident, the CLI command shows the most recently active one and names the others. For Azure Monitor, the incident's ID is the alert's GUID in lower case; the CLI command also takes the GUID in other cases, and the alert's resource ID. When no thread has the alert's ID, as for an alert once another one was merged into its incident, the CLI command looks for the thread of the alert. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
 **Syntax**
 
@@ -2442,7 +2442,7 @@ Needs a running agent and any SRE Agent role on it: Reader, Standard User, Autho
 
 Wait until the agent stops working on a thread.
 
-Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the command says so. The command fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message after 60 seconds. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the CLI command says so. It fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message after 60 seconds. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
 **Syntax**
 
