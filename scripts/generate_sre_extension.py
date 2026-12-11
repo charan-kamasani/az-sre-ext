@@ -136,7 +136,7 @@ DATA_PLANE_COMMANDS = {
     ("/api/v1/agentidentity/oboscope", "get"): ("sre", "approval", "show-obo-scope"),
     ("/api/v2/extendedagent/agents/{}", "get"): ("sre", "thread", "show-subagent"),
 }
-# Commands generated without @register_command: data_plane.py calls them to
+# CLI commands generated without @register_command: data_plane.py calls them to
 # check 'thread create --subagent', for 'incident show', and for
 # 'approval approve' and 'reject'.
 DATA_PLANE_UNREGISTERED_COMMANDS = (

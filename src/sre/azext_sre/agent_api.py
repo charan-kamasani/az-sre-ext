@@ -145,7 +145,7 @@ def refuse_web_page(content_type, method, path):
             f"The agent doesn't support '{method} {path}' (it returned a web page, not data).")
 
 
-def forbidden_message(roles, needs="This command"):
+def forbidden_message(roles, needs="This CLI command"):
     """What a 403 tells the user: the role or roles that would have worked, and how to grant the first one."""
     names = role_names(roles, "SRE Agent ")
     one = len(roles) == 1

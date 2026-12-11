@@ -1,4 +1,4 @@
-"""Data-plane `sre approval` commands, run through the real Azure CLI with a fake network."""
+"""Data-plane `sre approval` CLI commands, run through the real Azure CLI with a fake network."""
 
 import base64
 import json
@@ -49,7 +49,7 @@ def _command_route(verb, kind="azCliExecution"):
 class ApprovalCommandTests(AgentApiTestCase):
 
     def _waiting(self, execution, kind="azCliExecution"):
-        """The thread's messages, ending with the agent's command."""
+        """The thread's messages, ending with the agent's message that holds the agent command."""
         self._route("GET", MESSAGES, (200, {"value": [_message("User", "Tag it"), _message("SREAgent", "", **{
             kind: execution})], "state": "PendingApproval"}))
 
@@ -85,7 +85,8 @@ class ApprovalCommandTests(AgentApiTestCase):
             _messages_of(QUIET_THREAD)])
 
     def test_list_of_one_thread_doesnt_warn_while_an_approved_command_runs_or_just_ran(self):
-        # The thread can still read PendingApproval while an approved command runs, and for a moment after it has run.
+        # The thread can still read PendingApproval while an approved agent command runs, and for a moment after it
+        # has run.
         for status in ("Running", "Completed"):
             with self.subTest(status=status):
                 approved = _execution(COMMAND, status, "az group update -n rg --set tags.a=1")
@@ -100,7 +101,7 @@ class ApprovalCommandTests(AgentApiTestCase):
                 self.assertEqual([call[1] for call in self._calls()], [MESSAGES, MESSAGES])
 
     def test_list_of_one_thread_lists_a_waiting_command_whatever_the_threads_state(self):
-        # approve takes a command waiting for a decision whatever the thread's state, so the list shows it too.
+        # approve takes an agent command waiting for a decision whatever the thread's state, so the list shows it too.
         authorizing = _execution(COMMAND, "PendingAuthorization", "az group update -n rg --set tags.a=2",
                                  requiredScopes=ARM)
         self._route("GET", MESSAGES, (200, {"value": [], "state": "Idle"}),
@@ -149,7 +150,7 @@ class ApprovalCommandTests(AgentApiTestCase):
 
     def test_approve_shows_hidden_characters_in_the_agents_text_escaped(self):
         # On a terminal, the carriage return and the escape sequence would erase the start of the line, so the line
-        # would show only the text after them, not the command that runs.
+        # would show only the text after them, not the agent command that runs.
         command = "az group delete -n prod --yes #\r\x1b[2Kaz group show -n prod \u202eon\n tag=caf\u00e9"
         shown = "az group delete -n prod --yes #\\r\\x1b[2Kaz group show -n prod \\u202eon\\n tag=caf\u00e9"
         note = "The agent command contains invisible or control characters, shown as escapes."
@@ -184,10 +185,10 @@ class ApprovalCommandTests(AgentApiTestCase):
     def test_approve_runs_a_command_waiting_for_authorization_with_your_permissions(self):
         command = "az group update -n rg --set tags.a=2"
         self._waiting(_execution(COMMAND, "PendingAuthorization", command, requiredScopes=ARM))
-        # Approving with your permissions answers once the command has run, still saying Running.
+        # Approving with your permissions answers once the agent command has run, still saying Running.
         self._route("POST", _command_route("action"), (200, {"status": "Running", "completedTimestamp": "now"}))
         self._route("GET", _command_route("status"), (200, {"id": COMMAND, "status": "Completed"}))
-        # Without the agent-wide oboScope, the command's requiredScopes; with it, the oboScope, here another
+        # Without the agent-wide oboScope, the agent command's requiredScopes; with it, the oboScope, here another
         # downstream API's.
         log_analytics = "https://api.loganalytics.io/.default"
         for obo_scope, scope in ((None, ARM), (log_analytics, log_analytics)):
@@ -217,7 +218,7 @@ class ApprovalCommandTests(AgentApiTestCase):
         self._route("GET", OBO_SCOPE, (403, None))
         code, _, errors = self._run(*APPROVE, "--yes", group="approval")
         self.assertNotEqual(code, 0)
-        self.assertIn("This command needs the SRE Agent Administrator role on the agent.", errors)
+        self.assertIn("This CLI command needs the SRE Agent Administrator role on the agent.", errors)
         self.assertNotIn("POST", [call[0] for call in self._calls()])
 
     def test_use_my_permissions_approves_with_your_permissions_without_asking(self):
@@ -351,7 +352,7 @@ class ApprovalCommandTests(AgentApiTestCase):
     def test_approve_fails_when_the_command_ends_without_completing(self):
         self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
         self._route("POST", _command_route("action"), (200, {"status": "Running"}))
-        # A status the CLI doesn't know means the command didn't complete either.
+        # A status the CLI doesn't know means the agent command didn't complete either.
         for status, error, ended in (
                 ("Failed", "ERROR: (AuthorizationFailed) The client can't write tags.\n",
                  "Failed: ERROR: (AuthorizationFailed) The client can't write tags."),
@@ -433,17 +434,17 @@ class ApprovalCommandTests(AgentApiTestCase):
         self._route("POST", _command_route("action"), (403, None))
         code, _, errors = self._run("reject", "-t", THREAD, "--approval-id", COMMAND, group="approval")
         self.assertNotEqual(code, 0)
-        self.assertIn("This command needs the SRE Agent Administrator role on the agent. Someone who can assign roles "
-                      "on the agent can grant it, for example with 'az sre access grant -g <group> --agent-name "
+        self.assertIn("This CLI command needs the SRE Agent Administrator role on the agent. Someone who can assign "
+                      "roles on the agent can grant it, for example with 'az sre access grant -g <group> --agent-name "
                       "<agent> --assignee <you> --role admin'.", errors)
-        # Two or more roles keep the wording they had.
+        # With two or more roles, it names them all and asks for one.
         self._route("GET", NEEDS_ATTENTION, (403, None))
         code, _, errors = self._run("list", group="approval")
         self.assertNotEqual(code, 0)
-        self.assertIn("This command needs one of these roles on the agent: SRE Agent Reader, SRE Agent Standard User, "
-                      "SRE Agent Author or SRE Agent Administrator. Someone who can assign roles on the agent can grant "
-                      "one, for example with 'az sre access grant -g <group> --agent-name <agent> --assignee <you> "
-                      "--role reader'.", errors)
+        self.assertIn("This CLI command needs one of these roles on the agent: SRE Agent Reader, SRE Agent Standard "
+                      "User, SRE Agent Author or SRE Agent Administrator. Someone who can assign roles on the agent "
+                      "can grant one, for example with 'az sre access grant -g <group> --agent-name <agent> --assignee "
+                      "<you> --role reader'.", errors)
 
     def test_a_404_names_the_agent_command(self):
         self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
@@ -474,8 +475,9 @@ class ApprovalCommandTests(AgentApiTestCase):
                 self.assertNotIn("POST", [call[0] for call in self._calls()])
 
     def test_a_decision_without_an_answer_reports_the_commands_status(self):
-        # No answer came, or the gateway in front of the agent gave up, as for a command that runs with your permissions
-        # for longer than the gateway waits. The agent may have got the decision, so the command's status tells.
+        # No answer came, or the gateway in front of the agent gave up, as for an agent command that runs with your
+        # permissions for longer than the gateway waits. The agent may have got the decision, so the agent command's
+        # status tells.
         self._route("GET", OBO_SCOPE, (200, {"scope": None}))
         self._use_a_fake_clock()
         not_received = "after 60 seconds, so the agent may not have received the decision."
@@ -488,7 +490,7 @@ class ApprovalCommandTests(AgentApiTestCase):
                  "with status Failed: Command failed with exit code 124."),
                 ("approve", "PendingAuthorization", ("--use-my-permissions",), timeout, "Read timed out.",
                  ("Running", "Completed"), 0, None),
-                # The agent got the decision after the first look at the command, so approve looks again.
+                # The agent got the decision after the first look at the agent command, so approve looks again.
                 ("approve", "PendingAuthorization", ("--use-my-permissions",), (504, None), "504: no details",
                  ("PendingAuthorization", "Running", "Completed"), 0, None),
                 ("approve", "PendingAuthorization", ("--use-my-permissions",), (504, None), "504: no details",
@@ -533,7 +535,7 @@ class ApprovalCommandTests(AgentApiTestCase):
         self._use_a_fake_clock()
         see_status = (f"'az sre thread list-messages --thread-id {THREAD}' with the same agent options shows the "
                       "agent command's status.")
-        # A command still Pending hasn't started, so approve stops sooner than for one that's running.
+        # An agent command still Pending hasn't started, so approve stops sooner than for one that's running.
         for statuses, said, seconds in (
                 (("Pending",), "Pending after 2 seconds, so it hasn't started.", 2),
                 (("Pending", "Running"), "Running after 5 seconds.", 5)):
@@ -565,8 +567,8 @@ class ApprovalCommandTests(AgentApiTestCase):
                               "agent command's status.", errors)
 
     def test_a_failed_check_on_the_command_keeps_azure_clis_advice_for_the_error(self):
-        # The error that says the command was approved keeps its type, so Azure CLI still explains it: here, a proxy
-        # that intercepts TLS.
+        # The error that says the agent command was approved keeps its type, so Azure CLI still explains it: here, a
+        # proxy that intercepts TLS.
         self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
         self._route("POST", _command_route("action"), (200, {"status": "Running"}))
         self._route("GET", _command_route("status"), requests.exceptions.SSLError("certificate verify failed"))

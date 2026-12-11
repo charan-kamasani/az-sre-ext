@@ -1,6 +1,6 @@
-"""Data-plane `sre thread` commands, run through the real Azure CLI with a fake network.
+"""Data-plane `sre thread` CLI commands, run through the real Azure CLI with a fake network.
 
-AgentApiTestCase, the harness, is shared with the tests of the other data-plane command groups.
+AgentApiTestCase, the harness, is shared with the tests of the other data-plane CLI command groups.
 """
 
 import base64
@@ -135,7 +135,7 @@ class _Credential:
 
 
 class AgentApiTestCase(unittest.TestCase):
-    """Runs 'az sre ...' commands through the real Azure CLI against a fake ARM and a fake agent API."""
+    """Runs 'az sre ...' CLI commands through the real Azure CLI against a fake ARM and a fake agent API."""
 
     def setUp(self):
         stack = ExitStack()
@@ -839,14 +839,15 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertEqual(json.loads(output)["state"], "PendingApproval")
         self.assertIn("before it runs: az group update -n rg. 'az sre approval list' lists the agent commands waiting "
                       "for approval", errors)
-        # A command the agent's own identity couldn't run waits for authorization, not for an approval before it runs.
+        # An agent command that the agent's own identity couldn't run waits for authorization, not for an approval
+        # before it runs.
         self.assertIn(f"The agent is waiting on thread '{THREAD}' for authorization to run: kubectl rollout restart "
                       "deployment/web. The agent's own identity couldn't run it, so 'az sre approval approve "
                       "--use-my-permissions' runs it once with your own Azure permissions;", errors)
         self.assertNotIn("before it runs: az group update -n rg; kubectl", errors)
 
     def test_wait_points_to_the_portal_for_other_approvals(self):
-        # A tool call waits for an approval that the 'approval' commands can't decide.
+        # A tool call waits for an approval that the 'approval' CLI commands can't decide.
         for messages, said in (
                 ([_message("User", "Restart it"), _tool_approval("RestartContainerApp")],
                  f"The agent is waiting for an approval on thread '{THREAD}' that isn't an agent command, before it "
