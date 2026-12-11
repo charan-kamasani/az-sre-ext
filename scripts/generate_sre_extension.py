@@ -355,11 +355,12 @@ DATA_PLANE_COMMAND_HELP = {
             "Then it waits for the agent command to run. When the agent command completes, it prints the agent "
             "command's status and output and exits with code 0, and the agent goes on with the thread. If the agent "
             "command fails, is cancelled, waits with status PendingAuthorization again, hasn't started after "
-            f"{_TEXT.NOT_STARTED_SECONDS} seconds or is still running after {_APPROVAL_WAIT_MINUTES} minutes, it exits "
-            "with an error that names the agent command's status; for PendingAuthorization, the error gives the CLI "
-            "command that approves it with --use-my-permissions. If the agent can't get your permissions for the "
-            "agent command, as for a scope its app isn't allowed to ask for, the error says so: approving it again "
-            "won't help, so reject it or give the agent's own identity the permission instead.",
+            f"{_TEXT.NOT_STARTED_SECONDS} seconds or is still running {_APPROVAL_WAIT_MINUTES} minutes after the "
+            "decision was sent, it exits with an error that names the agent command's status; for "
+            "PendingAuthorization, the error gives the CLI command that approves it with --use-my-permissions. If the "
+            "agent can't get your permissions for the agent command, as for a scope its app isn't allowed to ask for, "
+            "the error says so: approving it again won't help, so reject it or give the agent's own identity the "
+            "permission instead.",
             _ADMIN_ROLE_HELP,
         ],
     },

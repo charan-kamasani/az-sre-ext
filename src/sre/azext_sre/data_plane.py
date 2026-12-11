@@ -1169,6 +1169,8 @@ class _DecidesOnCommand(_OnAgentCommand):
     _unanswered = None
     # Whether a status read after the decision differed from the one before it.
     _moved = False
+    # When the decision was sent, by time.monotonic(). 'approval approve' counts its whole wait from then.
+    _sent_at = None
 
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
@@ -1230,15 +1232,24 @@ class _DecidesOnCommand(_OnAgentCommand):
         return (f"'az sre thread list-messages --thread-id {_arg_value(self.ctx.args.thread_id)}' with the same "
                 "agent options shows the agent command's status.")
 
+    def _with_your_permissions(self):
+        """Whether the decision asks to run the agent command with the caller's permissions, as for an agent command
+        waiting for authorization."""
+        return bool(_arg_value(self.ctx.args.x_sreagent_obo_scope))
+
     def _execute_operations(self):
         self.pre_operations()
         approval_id = _arg_value(self.ctx.args.approval_id)
         self._decision = {}
         self._unanswered = None
         self._moved = False
+        # The service answers a run with the caller's permissions only once it has run the agent command, or found that
+        # it can't get those permissions, so that request may take all of approve's wait. It answers other decisions at
+        # once, so they keep azure-core's read timeout.
+        options = {"read_timeout": APPROVAL_TIMEOUT_SECONDS} if self._with_your_permissions() else {}
+        self._sent_at = time.monotonic()
         try:
-            # An agent command approved with the caller's permissions has run by the time the service answers.
-            self.ExecutionsAct(ctx=self.ctx)(read_timeout=APPROVAL_TIMEOUT_SECONDS)
+            self.ExecutionsAct(ctx=self.ctx)(**options)
             self._decision = self.ctx.vars.instance.to_serialized_data() or {}
         except KeyboardInterrupt:
             logger.warning("The decision on agent command '%s' was sent, so it may have taken effect. %s",
@@ -1330,7 +1341,8 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
 
     ACTION = "run"
     DONE = "Approved"
-    # When the wait timed out before the agent command finished: how many seconds it waited. Otherwise None.
+    # When the wait timed out before the agent command finished: how many seconds had passed since the decision was
+    # sent. Otherwise None.
     _gave_up_after = None
 
     @classmethod
@@ -1392,11 +1404,6 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
                     f"Approving runs it once with your own Azure permissions, for {_shown(scope)}. Approve it?")
         _ask(question, f"{why} To approve it without the question, use --use-my-permissions.")
 
-    def _with_your_permissions(self):
-        """Whether the decision asks to run the agent command with the caller's permissions, as for an agent command
-        waiting for authorization."""
-        return bool(_arg_value(self.ctx.args.x_sreagent_obo_scope))
-
     def _cant_authorize(self, answer):
         """The error for an agent command that the agent couldn't get the caller's permissions for, as the service
         answered, such as for a scope its app isn't allowed to ask for: approving it again would fail the same way."""
@@ -1421,16 +1428,18 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
         """Wait until the approved agent command is no longer Pending or Running, and return its status: Completed,
         Failed or Cancelled once it has finished, or PendingAuthorization when it waits for authorization.
 
-        The wait times out when the agent command is still Pending after NOT_STARTED_SECONDS, so it hasn't started,
-        or still Running after APPROVAL_TIMEOUT_SECONDS. It then returns the last status read, and _report fails.
-        While neither a read nor the agent's answer has settled the agent command's status (see _effect_unknown), the
-        agent command counts as not started.
+        The wait times out when the agent command is still Pending NOT_STARTED_SECONDS after the decision's request
+        ended, so it hasn't started, or once APPROVAL_TIMEOUT_SECONDS have passed since the decision was sent. A run
+        with the caller's permissions can spend most of those on the decision's request, so this wait gets what's left.
+        It then returns the last status read, and _report fails. While neither a read nor the agent's answer has
+        settled the agent command's status (see _effect_unknown), the agent command counts as not started.
 
         Unlike reject, it reads the agent command's status even after an answer. In a live check, the answer to a run
         with the caller's permissions said Running, although the run had already finished. And an answer that says
         PendingAuthorization ends the wait at once, since it shows that the agent couldn't get the caller's
         permissions."""
         start = time.monotonic()
+        deadline = self._sent_at + APPROVAL_TIMEOUT_SECONDS
         started = False
         self._gave_up_after = None
         progress = self.cli_ctx.get_progress_controller()
@@ -1445,9 +1454,9 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
                         started = True
                     elif status != "Pending":
                         return execution
-                limit = APPROVAL_TIMEOUT_SECONDS if started else NOT_STARTED_SECONDS
-                if time.monotonic() - start >= limit:
-                    self._gave_up_after = limit
+                now = time.monotonic()
+                if now >= (deadline if started else min(start + NOT_STARTED_SECONDS, deadline)):
+                    self._gave_up_after = round(now - self._sent_at)
                     return execution
                 time.sleep(WAIT_INTERVAL_SECONDS)
         finally:

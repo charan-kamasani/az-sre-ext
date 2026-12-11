@@ -697,10 +697,10 @@ REST for agent commands (confirmed):
   `PendingAuthorization`. So until the status moves, the CLI counts the agent command as not
   started, unless the answer itself gives that status.
   - The CLI stops waiting with an error that names the last status it saw: after 60 seconds if
-    the agent command is still `Pending`, since it hasn't started, and after 10 minutes if it's
-    still `Running`. In the live checks and the lab runs, approved agent commands left `Pending`
-    within about 10 seconds, so an agent command that stays `Pending` after it's approved is
-    covered offline only (to confirm live).
+    the agent command is still `Pending`, since it hasn't started, and once 10 minutes have passed
+    since it sent the decision if it's still `Running`. In the live checks and the lab runs,
+    approved agent commands left `Pending` within about 10 seconds, so an agent command that stays
+    `Pending` after it's approved is covered offline only (to confirm live).
   - If the agent's own identity can't run the agent command, the status becomes
     `PendingAuthorization` and the item lists its `requiredScopes`. `approve` then exits with an
     error that names that status and gives the CLI command that approves it with
@@ -724,7 +724,9 @@ REST for agent commands (confirmed):
     permissions. `--use-my-permissions` approves it without the question, with or without `--yes`.
     Without a terminal and without that flag, the CLI fails and names it.
   - That second call returned only when the agent command had finished (40 seconds in the test), so
-    the CLI waits up to 10 minutes for it. The agent command was then `Completed`, with
+    the CLI gives it a read timeout of 10 minutes, all of approve's wait, and reads the agent
+    command's status for what's left of them after it. Other decisions are answered at once, so they
+    keep azure-core's read timeout. The agent command was then `Completed`, with
     `executedBy` naming the caller. Whether an agent command can ask for another scope after that
     is to confirm live.
   - `requiredScopes` can name several scopes, joined by commas, and the CLI sends them as they

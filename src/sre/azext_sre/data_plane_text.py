@@ -18,10 +18,12 @@ DEFAULT_THREAD_ORDER = "modifiedTimestamp desc"
 # Fields 'thread list --filter' can filter on, as its help and the error for a filter the agent couldn't run name them.
 THREAD_FILTER_FIELDS = "source, title, id, incidentId, incidentStatus, threadOrigin, agentMode, favorite and modelTier"
 
-# How long 'approval approve' waits for the approved agent command to run, in seconds; its help gives it in minutes.
-# It's also the read timeout of the request that approves an agent command with the caller's permissions, which the
-# service answers only once the agent command has run. And it's how long 'thread send' waits for an approved agent
-# command that runs before it sends the message; its help gives that in minutes too.
+# How long, in seconds, 'approval approve' waits in all, from sending the decision until the approved agent command
+# has run; its help gives it in minutes. The service answers a decision that runs the agent command with the caller's
+# permissions only once it has run the agent command, or found that it can't get those permissions, so that
+# request's read timeout is the same, and the wait for the agent command's status after it gets what's left. And
+# it's how long 'thread send' waits for an approved agent command that runs before it sends the message; its help
+# gives that in minutes too.
 APPROVAL_TIMEOUT_SECONDS = 600
 
 # How long, in seconds, the CLI commands wait for something that usually happens within seconds:

@@ -56,6 +56,11 @@ class ApprovalCommandTests(AgentApiTestCase):
     def _post(self):
         return next(request for request in self.requests if request.method == "POST")
 
+    def _read_timeouts(self):
+        """The read timeout of the decision's request, and of the request before it, which keeps azure-core's."""
+        post = self.requests.index(self._post())
+        return self.timeouts[post][1], self.timeouts[post - 1][1]
+
     def test_list_reads_each_thread_that_waits_for_an_approval(self):
         pending = _execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1")
         authorizing = _execution(SECOND_COMMAND, "PendingAuthorization", "kubectl rollout restart deployment/web",
@@ -133,6 +138,7 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertNotIn("POST", [call[0] for call in self._calls()])
 
         self.requests.clear()
+        self.timeouts.clear()
         with patch("knack.prompting.prompt_y_n", return_value=True):
             self.assertEqual(self._invoke(*APPROVE, group="approval"), done)
         self.assertEqual([call[:2] for call in self._calls()], [
@@ -140,6 +146,9 @@ class ApprovalCommandTests(AgentApiTestCase):
             ("GET", _command_route("status"))])
         self.assertEqual(json.loads(self._post().body), {"action": "run", "user": CALLER})
         self.assertNotIn("x-sreagent-obo-scope", self._post().headers)
+        # The agent answers a run with its own identity at once, so the decision keeps azure-core's read timeout.
+        post, before = self._read_timeouts()
+        self.assertEqual(post, before)
         self.sleep.assert_called_once_with(1)
         self.assertEqual(self._arm_lookups(), 1)
 
@@ -385,6 +394,9 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertEqual(json.loads(self._post().body), {"action": "cancel", "user": CALLER})
         self.assertEqual([call[:2] for call in self._calls()], [
             ("GET", MESSAGES), ("POST", _command_route("action", "kubectlExecution"))])
+        # The agent answers a rejection at once, so it keeps azure-core's read timeout.
+        post, before = self._read_timeouts()
+        self.assertEqual(post, before)
 
     def test_reject_fails_unless_the_command_is_then_cancelled(self):
         self._waiting(_execution(COMMAND, "Pending", "kubectl delete pod web-1"), kind="kubectlExecution")
@@ -552,6 +564,25 @@ class ApprovalCommandTests(AgentApiTestCase):
                               f"still {said} {see_status}", errors)
                 self.assertNotIn("checking on the agent command failed", errors)
                 self.assertEqual(self.sleep.call_count, seconds)
+
+    def test_approve_waits_10_minutes_in_all_from_the_decision(self):
+        # The service answers a run with your permissions only once it has run the agent command, or found that it
+        # can't get your permissions, so the decision's request can take nearly all of approve's 10 minutes, or time
+        # out. The wait for the agent command's status after it gets only what's left of them.
+        self._waiting(_execution(COMMAND, "PendingAuthorization", "az group wait -n rg", requiredScopes=ARM))
+        self._route("GET", OBO_SCOPE, (200, {"scope": None}))
+        clock = self._use_a_fake_clock()
+
+        def times_out(_query):
+            clock[0] += 600
+            raise requests.exceptions.ReadTimeout("Read timed out.")
+        self._route("POST", _command_route("action"), times_out)
+        self._route("GET", _command_route("status"), (200, {"id": COMMAND, "status": "Running"}))
+        code, output, errors = self._run(*APPROVE, "--use-my-permissions", group="approval")
+        self.assertEqual((code, output), (1, ""), errors)
+        self.assertIn(f"Sent the decision on agent command '{COMMAND}' in thread '{THREAD}', but the agent command was "
+                      "still Running after 600 seconds.", errors)
+        self.assertEqual(clock[0], 600)
 
     def test_interrupting_approve_says_the_decision_was_sent(self):
         self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))

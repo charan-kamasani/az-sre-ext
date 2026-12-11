@@ -186,10 +186,12 @@ class AgentApiTestCase(unittest.TestCase):
 
     def _use_a_fake_clock(self, step=None):
         """Make the commands' waits move a clock that their time.monotonic reads, instead of waiting: by the seconds
-        each wait asks for, or by step."""
+        each wait asks for, or by step. Returns the clock, a list holding the time, so that a test can move it too, as
+        a request that takes a while would."""
         clock = [0.0]
         self.sleep.side_effect = lambda seconds: clock.__setitem__(0, clock[0] + (step or seconds))
         data_plane.time.monotonic = lambda: clock[0]
+        return clock
 
     def _send(self, request, **kwargs):
         self.requests.append(request)
