@@ -191,11 +191,12 @@ class _AgentDataPlaneCommand:
     """What every data-plane CLI command adds to the generated CLI command it extends: --agent-url, the endpoint
     check, the shared rules for the agent's API in its operations, and readable errors.
 
-    Put it right before the generated CLI command in the bases. Mixins that change the CLI command, such as
-    _WaitsForReply, go before it. Python takes each method and attribute from the first class in the MRO that defines
-    it, and the MRO follows the order of the bases. So only from there can a mixin replace what this class defines,
-    such as ROLES or _not_found. A mixin's hooks, such as pre_operations, call super(), so the hooks of the classes
-    after it still run. A helper without hooks, such as _MessagePages, can go after it.
+    In the bases, mixins that change the CLI command, such as _WaitsForReply, go before this class, and the generated
+    CLI command goes last. A helper without hooks, such as _MessagePages, can go between this class and the generated
+    CLI command. Python takes each method and attribute from the first class in the MRO that defines it, and the MRO
+    follows the order of the bases. So only from before this class can a mixin replace what this class defines, such
+    as ROLES or _not_found. A mixin's hooks, such as pre_operations, call super(), so the hooks of the classes after it
+    still run.
     """
 
     # The roles a 403 names.

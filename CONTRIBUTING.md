@@ -146,21 +146,23 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    `docs/cli-reference.md`, and a second run should show no diff. Never edit
    `aaz/latest` by hand.
 4. **Customize.** In `data_plane.py`, subclass the generated CLI command
-   with `_AgentDataPlaneCommand` right before it in the bases. That adds
+   with `_AgentDataPlaneCommand` before it in the bases. That adds
    `--agent-url`, the https `*.azuresre.ai` check on the endpoint before a
    token is sent, and readable errors, and it runs the generated operations
    through `_AgentApiOperation`: the client that takes `--agent-url` and
    checks the endpoint, no redirects, and `agent_api.py`'s rules for sending
-   a request again. A test fails if a generated command that calls the
+   a request again. A test fails if a generated CLI command that calls the
    agent's API is exposed without this subclass.
-   Mixins that change the CLI command, such as `_WaitsForReply` or
-   `_PagedList`, go before `_AgentDataPlaneCommand` in the bases. Python takes
-   each method and attribute from the first class in the MRO that defines
-   it, and the MRO follows the order of the bases. So only from there can a
-   mixin replace what `_AgentDataPlaneCommand` defines, such as `ROLES` or
-   `_not_found`. A mixin's hooks, such as `pre_operations`, call `super()`,
-   so the hooks of the classes after it still run. A helper without hooks,
-   such as `_MessagePages`, can go after `_AgentDataPlaneCommand`.
+   In the bases, mixins that change the CLI command, such as
+   `_WaitsForReply` or `_PagedList`, go before `_AgentDataPlaneCommand`, and
+   the generated CLI command goes last. A helper without hooks, such as
+   `_MessagePages`, can go between `_AgentDataPlaneCommand` and the generated
+   CLI command. Python takes each method and attribute from the first class
+   in the MRO that defines it, and the MRO follows the order of the bases.
+   So only from before `_AgentDataPlaneCommand` can a mixin replace what it
+   defines, such as `ROLES` or `_not_found`. A mixin's hooks, such as
+   `pre_operations`, call `super()`, so the hooks of the classes after it
+   still run.
    To run another route, such as one that only another command calls,
    subclass its generated command the same way and run it with `_call`, as
    `thread create --subagent` runs `_ThreadShowSubagent`. If that
