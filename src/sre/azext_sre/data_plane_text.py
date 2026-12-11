@@ -2,7 +2,7 @@
 # Copyright (c) Microsoft Corporation. All rights reserved.
 # Licensed under the MIT License. See License.txt in the project root for license information.
 # --------------------------------------------------------------------------------------------
-"""Help text and values that scripts/generate_sre_extension.py puts in the generated data-plane commands, and that
+"""Help text and values that scripts/generate_sre_extension.py puts in the generated data-plane CLI commands, and that
 data_plane.py uses too. This module imports nothing, so the generator loads it by path without Azure CLI, as it loads
 roles.py."""
 
@@ -11,8 +11,26 @@ roles.py."""
 # copies keep their help after this repository changes, so it links to that permanent page, not to docs/text-values.md.
 TEXT_VALUES_NOTE = "To pass a value that starts with ' or is exactly null or ??, see https://aka.ms/cli-shorthand."
 
-# The default of 'thread list --orderby'. Without orderby, the service lists the oldest threads first.
+# The default of 'thread list --orderby', and the order 'incident list' and 'show' send. Without orderby, the service
+# lists the oldest threads first.
 DEFAULT_THREAD_ORDER = "modifiedTimestamp desc"
 
 # Fields 'thread list --filter' can filter on, as its help and the error for a filter the agent couldn't run name them.
 THREAD_FILTER_FIELDS = "source, title, id, incidentId, incidentStatus, threadOrigin, agentMode, favorite and modelTier"
+
+# How long, in seconds, 'approval approve' waits in all, from sending the decision until the approved agent command
+# has run; its help gives it in minutes. The service answers a decision that runs the agent command with the caller's
+# permissions only once it has run the agent command, or found that it can't get those permissions, so that
+# request's read timeout is the same, and the wait for the agent command's status after it gets what's left. And
+# it's how long 'thread send' waits for an approved agent command that runs before it sends the message; its help
+# gives that in minutes too.
+APPROVAL_TIMEOUT_SECONDS = 600
+
+# How long, in seconds, the CLI commands wait for something that usually happens within seconds:
+# - 'thread wait', for the agent to start on the last message;
+# - 'thread wait' and 'thread send', for a thread that reads PendingApproval with nothing waiting or running to go on;
+# - 'approval approve', for the approved agent command to start running;
+# - 'approval approve' and 'reject', for the agent command's status to move from the one before the decision, when the
+#   agent's answer doesn't settle it.
+# The help of 'thread wait', 'thread send' and 'approval approve' gives it.
+NOT_STARTED_SECONDS = 60

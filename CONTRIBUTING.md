@@ -21,6 +21,13 @@ its own API.
    `PLAN.md`.
 5. Update `docs/cli-reference.md` and the other `docs/` guides when the
    command surface or a confirmed payload shape changes.
+6. Write comments and docstrings for a reader who takes them as true, as
+   agents do. Existing ones follow these rules as they change:
+   - Say "agent command" for what the agent runs, such as an Azure CLI or
+     kubectl call that waits for approval, and "CLI command" for an `az`
+     command. Never write a bare "command".
+   - Give the why where it matters, not only what the code does.
+   - Write one idea per sentence.
 
 Install the repository-tracked commit hook once per checkout:
 
@@ -112,9 +119,9 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
 2. **Name and describe the command** in
    [`scripts/generate_sre_extension.py`](scripts/generate_sre_extension.py):
    map the route and method to its name in `DATA_PLANE_COMMANDS`, then add its
-   help to `DATA_PLANE_COMMAND_HELP`, ending with `_READ_ROLE_HELP` or
-   `_WRITE_ROLE_HELP`, which `src/sre/azext_sre/roles.py` builds from the
-   roles in `READ_ROLES` or `WRITE_ROLES`. Add its examples to `DATA_PLANE_EXAMPLES`, option
+   help to `DATA_PLANE_COMMAND_HELP`, ending with `_READ_ROLE_HELP`,
+   `_WRITE_ROLE_HELP` or `_ADMIN_ROLE_HELP`, which `src/sre/azext_sre/roles.py`
+   builds from the roles in `READ_ROLES`, `WRITE_ROLES` or `ADMIN_ROLES`. Add its examples to `DATA_PLANE_EXAMPLES`, option
    names and groups to `DATA_PLANE_ARGS`, and body objects to flatten to
    `DATA_PLANE_FLATTEN_ARGS`. An option's help comes from its description in
    `main.tsp`; help in `DATA_PLANE_ARGS` replaces it, so add it there only
@@ -138,36 +145,52 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    only the Swagger, the new command's files, its group's `__init__.py` and
    `docs/cli-reference.md`, and a second run should show no diff. Never edit
    `aaz/latest` by hand.
-4. **Customize.** In `data_plane.py`, subclass the generated command with
-   `_AgentDataPlaneCommand` before it in the bases; only mixins such as
-   `_WaitsForReply`, whose methods call `super()`, go before
-   `_AgentDataPlaneCommand`. That adds `--agent-url`, the https
-   `*.azuresre.ai` check on the endpoint before a token is sent, and readable
-   errors, and it runs the generated operations through `_AgentApiOperation`:
-   the client that takes `--agent-url` and checks the endpoint, no redirects,
-   and `agent_api.py`'s rules for sending a request again. A test fails if a
-   generated command that calls the agent's API is exposed without this
-   subclass. To run
-   another route, such as one that only another command calls, subclass its
-   generated command the same way and run it with `_call`, as
-   `thread create --subagent` runs `_ThreadShowSubagent`. If that
-   generated command is registered, set `AZ_NAME = None` on the subclass, as
-   `_ThreadState` does, so `commands.py` doesn't register it in the
-   command's place.
+4. **Customize.** In `data_plane.py`, subclass the generated CLI command
+   with `_AgentDataPlaneCommand` before it in the bases. That adds
+   `--agent-url`, the https `*.azuresre.ai` check on the endpoint before a
+   token is sent, and readable errors, and it runs the generated operations
+   through `_AgentApiOperation`: the client that takes `--agent-url` and
+   checks the endpoint, no redirects, and `agent_api.py`'s rules for sending
+   a request again. A test fails if a generated CLI command that calls the
+   agent's API is exposed without this subclass.
+   In the bases, mixins that change the CLI command, such as
+   `_WaitsForReply` or `_PagedList`, go before `_AgentDataPlaneCommand`, and
+   the generated CLI command goes last. A helper without hooks, such as
+   `_MessagePages`, can go between `_AgentDataPlaneCommand` and the generated
+   CLI command. Python takes each method and attribute from the first class
+   in the MRO that defines it, and the MRO follows the order of the bases.
+   So only from before `_AgentDataPlaneCommand` can a mixin replace what it
+   defines, such as `ROLES` or `_not_found`. A mixin's hooks, such as
+   `pre_operations`, call `super()`, so the hooks of the classes after it
+   still run.
+   To run another route, such as one that only another CLI command calls,
+   subclass its generated CLI command the same way and run it with `_call`,
+   as `thread create --subagent` runs `_ThreadShowSubagent`. If that
+   generated CLI command is registered, set `AZ_NAME = None` on the subclass,
+   as `_ThreadState` does, so `commands.py` doesn't register it in the
+   CLI command's place.
    Without `@register_command`, the subclass keeps the
    generated name, help, examples and preview flag, and `commands.py`
-   registers it. Set `ROLES` to `READ_ROLES`, `WRITE_ROLES` or a new tuple in
+   registers it. A CLI command written by hand on another generated CLI
+   command, such as `incident list` on the thread list, gets
+   `@register_command` with its own name and help instead. aaz-dev leaves out
+   a group whose generated CLI commands are all unregistered, so each group
+   needs one registered generated CLI command, as `approval` has `approve`.
+   Set `ROLES` to `READ_ROLES`, `WRITE_ROLES`, `ADMIN_ROLES` or a new tuple in
    `roles.py` of the roles that passed in a live check, and add
    only what the generator can't express: extra options in
    `_build_arguments_schema`, command-specific errors in an override of
    `_general_error` that calls `super()` for the rest, and
    follow-up calls with `_call`, which reuses the endpoint already found, and
    gives the options left out their defaults, as the command line does.
-5. **Test.** Add offline tests next to
+   A list paged with `--top` and `--skip` also takes the `_PagedList` mixin,
+   before `_AgentDataPlaneCommand` like the other mixins. It warns when there
+   are more items than `--top`, since the API returns no next-page link.
+5. **Test.** Add offline tests in a `test_generated_<group>.py` next to
    [`test_generated_thread.py`](src/sre/azext_sre/tests/latest/test_generated_thread.py),
-   which runs the real CLI against a fake agent API at
-   `requests.adapters.HTTPAdapter.send`, and run them with
-   `python -m unittest discover -s azext_sre/tests/latest -t . -p "test_generated_thread.py"`
+   in a subclass of its `AgentApiTestCase`, which runs the real CLI against a
+   fake agent API at `requests.adapters.HTTPAdapter.send`, and run them with
+   `python -m unittest discover -s azext_sre/tests/latest -t . -p "test_generated_*.py"`
    from `src/sre`. Then check every option against a disposable agent
    ([docs/testing.md](docs/testing.md#live-verification-workflow)). Create it
    with `--grant-access-to-me admin`; its API answers about 30 seconds later,

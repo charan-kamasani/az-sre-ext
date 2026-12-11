@@ -16,8 +16,9 @@ using OpenAPI;
  * The SRE Agent's own API. Lists have no nextLink or total. Invalid OData (an unknown or unsupported filter field,
  * a syntax error, or a negative or non-numeric top or skip) returns 500 with the agent web app's HTML page instead
  * of a 400. Error bodies come in five shapes: RFC 9457 problem details, {"error": "..."}, {"error": {"code",
- * "message"}}, {"message": "..."} and a bare JSON string. Threads, messages, attention items and subagents are
- * open-ended objects, so fields the service adds are kept.
+ * "message"}}, {"message": "..."} and a bare JSON string. Threads, messages, attention items, subagents, incident
+ * counts, agent commands, decision results and OBO scopes are open-ended objects, so fields the service adds to them
+ * are kept; fields it adds to the lists that hold them, or to an error body, aren't.
  */
 @service(#{ title: "SRE Agent data plane (provisional)" })
 @info(#{ version: "2026-11-20-preview" })
@@ -147,6 +148,77 @@ model Subagent {
   ...Record<unknown>;
 }
 
+/** Incident threads counted by incident status and by investigation status. */
+model IncidentCounts {
+  /** One entry per incident status. An incident without a status counts under "". */
+  incidentStatusCounts?: StatusCount[];
+
+  /** One entry per investigation status. */
+  investigationStatusCounts?: StatusCount[];
+
+  ...Record<unknown>;
+}
+
+model StatusCount {
+  status?: string;
+  count?: int32;
+  ...Record<unknown>;
+}
+
+// The message fields that hold agent commands. Each kind's routes are under /api/v1/{executionType}; the other
+// execution fields of a message, such as mcpToolExecution, have no action route (405 in the live checks).
+/** The kinds of agent command that can wait for approval in review mode. */
+union ExecutionType {
+  "azCliExecution",
+  "kubectlExecution",
+  "psqlExecution",
+}
+
+/** An agent command, as a message's azCliExecution, kubectlExecution or psqlExecution field holds it. */
+model Execution {
+  id?: string;
+
+  /** Seen: Pending, Running, PendingAuthorization, Completed, Failed and Cancelled. */
+  status?: string;
+
+  command?: string;
+  description?: string;
+  output?: string;
+  error?: string;
+
+  /** What the command needs when its status is PendingAuthorization, such as https://management.core.windows.net/.default. */
+  requiredScopes?: string;
+
+  ...Record<unknown>;
+}
+
+model ExecutionActionRequest {
+  /** run approves the command, cancel rejects it. */
+  action: "run" | "cancel";
+
+  /** The caller's object ID. */
+  @minLength(1)
+  user: string;
+}
+
+/** The command's status after the action, with who decided and when. After a run, the status can lag: with the caller's permissions it said Running although the run had finished, so read /status for the result. */
+model ExecutionActionResult {
+  status?: string;
+
+  /** Seen with status PendingAuthorization after a run with the caller's permissions: additional-scope-required, when the agent couldn't get those permissions for the scope. */
+  reason?: string;
+
+  ...Record<unknown>;
+}
+
+/** Appears to give an agent-wide scope for x-sreagent-obo-scope, for approving a command waiting for authorization; null in every live check. */
+model OboScope {
+  /** Null in every live check. */
+  scope?: string | null;
+
+  ...Record<unknown>;
+}
+
 @route("/api/v1/threads")
 interface Threads {
   /**
@@ -192,6 +264,30 @@ interface Threads {
   @route("/needsAttention")
   @get
   listNeedsAttention(): AttentionItemList | ErrorResponse;
+
+  /**
+   * Count incident threads by incident status and by investigation status. Other threads aren't counted.
+   * @returns The counts.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/threadsCountByStatus")
+  @get
+  countByStatus(
+    /** OData filter on the threads to count, as in the thread list. */
+    @query filter?: string,
+  ): IncidentCounts | ErrorResponse;
+
+  /**
+   * Get the thread for an Azure Monitor alert. An ID the agent doesn't know returns 404 with problem details.
+   * @returns The thread.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/byAlertId/{alertId}")
+  @get
+  getByAlertId(
+    /** The alert's ID, a GUID. */
+    @path @format("uuid") alertId: string,
+  ): Thread | ErrorResponse;
 
   /**
    * Get a thread. A missing thread returns 404 with problem details.
@@ -242,6 +338,66 @@ interface ThreadMessages {
     @statusCode statusCode: 201;
     @body body: Message;
   } | ErrorResponse;
+}
+
+// The bodies, the x-sreagent-obo-scope header, the status codes and the response shapes were checked against a
+// running agent on 2026-11-30. That the agent's identity runs a command first, and the caller's permissions only once
+// someone approves running it with them, matches https://learn.microsoft.com/azure/sre-agent/permissions. A command
+// that the agent's identity couldn't run waits for that approval with status PendingAuthorization, whether it was
+// approved first or, like a read-only command, ran without needing approval.
+@route("/api/v1/{executionType}/{threadId}/{executionId}")
+interface Executions {
+  /**
+   * Get an agent command's status.
+   * @returns The command.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/status")
+  @get
+  getStatus(
+    /** Which message field holds the command. */
+    @path executionType: ExecutionType,
+
+    /** The thread's ID, a GUID. */
+    @path @format("uuid") threadId: string,
+
+    /** The command's ID, a GUID. */
+    @path @format("uuid") executionId: string,
+  ): Execution | ErrorResponse;
+
+  /**
+   * Approve (run) or reject (cancel) an agent command waiting for approval. Approving a Pending command runs it with the agent's own identity, in the background. If that identity can't run it, its status becomes PendingAuthorization; approving it again with the x-sreagent-obo-scope header runs it with the caller's permissions, and returns when the command has finished. When the agent can't get the caller's permissions for that scope, the command doesn't run, and it returns 200 with {"status": "PendingAuthorization", "reason": "additional-scope-required"}, after about 43 seconds in a live run, or 401, or 400 with an Entra ID AADSTS error, although the caller's sign-in is valid. The answer's status can lag: after a run with the caller's permissions it said Running although the run had finished, so after a run, read /status for the result. A cancel's answer said Cancelled, as /status did after it. A missing command returns 404 with {"error": "..."}.
+   * @returns The command's status, which can lag behind /status after a run.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/action")
+  @post
+  act(
+    /** Which message field holds the command. */
+    @path executionType: ExecutionType,
+
+    /** The thread's ID, a GUID. */
+    @path @format("uuid") threadId: string,
+
+    /** The command's ID, a GUID. */
+    @path @format("uuid") executionId: string,
+
+    /** For a command waiting for authorization: the scope of the caller's permissions to run it with. */
+    @header("x-sreagent-obo-scope") oboScope?: string,
+
+    @body body: ExecutionActionRequest,
+  ): ExecutionActionResult | ErrorResponse;
+}
+
+@route("/api/v1/agentIdentity/oboScope")
+interface AgentIdentity {
+  /**
+   * Appears to give an agent-wide scope for x-sreagent-obo-scope, for approving a command waiting for authorization. Its scope was null in every live check.
+   * @returns The scope, null in every live check.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @get
+  getOboScope(): OboScope | ErrorResponse;
 }
 
 @route("/api/v2/extendedAgent/agents/{subagentName}")

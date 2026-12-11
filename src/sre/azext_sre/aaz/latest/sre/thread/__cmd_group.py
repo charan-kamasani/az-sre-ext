@@ -18,7 +18,7 @@ from azure.cli.core.aaz import *
 class __CMDGroup(AAZCommandGroup):
     """Chat with an SRE Agent in conversation threads.
 
-    These commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it. Reading threads takes any SRE Agent role; starting or continuing one takes Standard User or Administrator. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
+    These CLI commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it. Reading threads takes any SRE Agent role; starting or continuing one takes Standard User or Administrator. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
     """
     pass
 

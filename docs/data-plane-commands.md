@@ -6,12 +6,15 @@ memory and run history. They ship in the same `az sre` extension (see
 [shape-design.md](shape-design.md#decision-3-one-cli-az-sre-for-both-planes)), are marked
 preview, and need an SRE Agent role on the agent.
 
-28 commands are planned: 13 in phase 1, 10 in phase 2 and 5 in phase 3. The seven `thread`
-commands marked **Built** below are implemented. Six are generated from the provisional TypeSpec
-description under [`specification/app/data-plane`](../specification/README.md#agent-data-plane-provisional),
-and `thread wait` is written by hand on the generated message list;
-[CONTRIBUTING.md](../CONTRIBUTING.md#adding-an-agent-data-plane-command) explains how to add the
-rest.
+28 CLI commands are planned: 13 in phase 1, 10 in phase 2 and 5 in phase 3. The 13 phase 1 CLI
+commands, marked **Built** below, are implemented, and live-verified except the changes since a
+live run on 2026-12-11, which [Still open](#still-open) lists for the next live run. Eight are
+generated from the provisional TypeSpec description under
+[`specification/app/data-plane`](../specification/README.md#agent-data-plane-provisional): six
+`thread` CLI commands, `incident count` and `approval approve`. The other five, `thread wait`,
+`incident list` and `show`, and `approval list` and `reject`, are written by hand on generated
+operations. [CONTRIBUTING.md](../CONTRIBUTING.md#adding-an-agent-data-plane-command) explains how
+to add the rest.
 
 ## Sources
 
@@ -19,8 +22,9 @@ rest.
 |---|---|
 | The [API reference](https://sre.azure.com/docs/reference/api-reference) (an older copy is on [Learn](https://learn.microsoft.com/azure/sre-agent/api-reference)) | Documents routes, the token audience, request bodies, status codes and a streaming hub. It doesn't document paging, filters or most response shapes. |
 | The [Azure MCP Server](https://github.com/microsoft/mcp)'s SRE Agent tools (`tools/Azure.Mcp.Tools.SreAgent`) | Thread, approval and memory routes and bodies. |
+| [Agent permissions](https://learn.microsoft.com/azure/sre-agent/permissions) on Learn | The agent acts with its own identity, and asks for the user's permissions (on-behalf-of) when that identity lacks them. Only an SRE Agent Administrator can authorize that, and the agent doesn't keep the permissions. |
 | The built-in SRE Agent role definitions | Read from ARM with `az role definition list`. |
-| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` commands against seven more test agents. |
+| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` CLI commands against seven more test agents, the built `incident` and `approval` CLI commands against another on 2026-12-02, and their changes up to then against one more on 2026-12-03. Six lab runs on 2026-12-09 used them on Azure Monitor incidents, and the changes after those ran against one more test agent, with Azure Monitor, on 2026-12-11. The changes since then have run offline only ([Still open](#still-open), item 6). |
 
 The agent's API has no machine-readable description, so each route below was called on a running
 agent before it was planned. Details marked "to confirm live" haven't been seen on a running agent
@@ -102,12 +106,12 @@ in bold.
 | | `delete` | **`--thread-id`**, `--yes` | `DELETE /api/v1/threads/{id}` | Administrator only | 2 | Planned |
 | `thread hook` | `list` | **`--thread-id`** | `GET /api/v1/threads/{id}/hooks` | All four roles | 3 | Planned |
 | | `enable`, `disable` | **`--thread-id`**, **`--name`** | `POST /api/v1/threads/{id}/hooks/{name}/activate` or `/deactivate` | Standard User | 3 | Planned |
-| `incident` | `list` | `--status`, `--title-contains`, `--top` (25), `--skip` | `GET /api/v1/threads?filter=source eq 'Incident' ...` | All four roles | 1 | Planned |
-| | `show` | **`--incident-id`** | `GET /api/v1/threads?filter=incidentId eq '<id>'`, then `GET /api/v1/threads/{id}` | All four roles | 1 | Planned |
-| | `count` | `--status`, `--title-contains` | `GET /api/v1/threads/threadsCountByStatus` | All four roles | 1 | Planned |
+| `incident` | `list` | `--status`, `--title-contains`, `--top` (25), `--skip` | `GET /api/v1/threads?filter=source eq 'Incident' ...` | All four roles | 1 | **Built** |
+| | `show` | **`--incident-id`** | `GET /api/v1/threads?filter=source eq 'Incident' and incidentId eq '<id>'`; for an Azure Monitor alert that nothing matches, `GET /api/v1/threads/byAlertId/{id}` | All four roles | 1 | **Built** |
+| | `count` | `--status`, `--title-contains` | `GET /api/v1/threads/threadsCountByStatus?filter=` | All four roles | 1 | **Built** |
 | | `create` | **`--title`**, **`--description`** | `POST /api/v1/threads/incidents` | Standard User | 2 | Planned |
-| `approval` | `list` | `--thread-id` | `GET /api/v1/threads/needsAttention`, and `GET /api/v1/approvals/{threadId}` | All four roles | 1 | Planned |
-| | `approve`, `reject` | **`--thread-id`**, **`--approval-id`**, `--yes` (approve only) | `POST /api/v1/{executionType}/{threadId}/{executionId}/action` | Administrator only | 1 | Planned |
+| `approval` | `list` | `--thread-id` | `GET /api/v1/threads/needsAttention`, then each thread's messages | All four roles | 1 | **Built** |
+| | `approve`, `reject` | **`--thread-id`**, **`--approval-id`**, `--yes` and `--use-my-permissions` (approve only) | The thread's messages, then `POST /api/v1/{executionType}/{threadId}/{executionId}/action` and `GET .../status` | Administrator only | 1 | **Built** |
 | `knowledge` (existing) | `search` | **`--text`**, `--top` (10) | `GET /api/v1/agentmemory/documents?query=` | Reader, Standard User | 2 | Planned |
 | | `show-status` | None | `GET /api/v1/agentmemory/status` and `/indexer-status` | Reader, Standard User | 2 | Planned |
 | | `reindex` | None | `POST /api/v1/AgentMemory/rebuildIndex` | Standard User | 3 | Planned |
@@ -117,9 +121,10 @@ in bold.
 | | `show-status` | **`--name`** | `GET /api/v2/extendedAgent/connectors/{name}/status` | Standard User, Author | 2 | Planned |
 | `response-plan` (existing) | `preview` | One of `--name`, `--keywords`, or `create`'s match options | `POST /api/v2/incidentManagement/incidents/query` | All four roles, to confirm live | 3 | Planned |
 
-"All four roles" means Reader, Standard User, Author and Administrator. The incident commands'
-roles are inferred from the thread routes they use. `thread hook enable` and `disable`, and
-`approval approve` and `reject`, count as two commands each.
+"All four roles" means Reader, Standard User, Author and Administrator. The routes the incident
+CLI commands use, the thread list, `threadsCountByStatus` and `byAlertId`, passed with all four
+roles. `thread hook enable` and `disable`, and `approval approve` and `reject`, count as two CLI
+commands each.
 
 ## Options every command takes
 
@@ -263,7 +268,7 @@ Send a message to a thread and wait for the agent's reply.
 | `--thread-id`, `-t` | Yes | | The thread's ID | Path |
 | `--message` | Yes | | The message | `text` |
 | `--no-wait` | No | Off | Return once the message is accepted | |
-| `--yes`, `-y` | No | Off | Don't ask first when the message would cancel pending approvals | |
+| `--yes`, `-y` | No | Off | Send without checking first: don't ask when the message would cancel pending approvals, and don't wait for an approved agent command that runs | |
 | `--subagent` | No | The main agent | Phase 2. The subagent that answers this message, checked like `create --subagent` | `agent` |
 
 REST:
@@ -275,14 +280,25 @@ REST:
 - While the agent waits for an answer to its question (`Waiting`), a sent message answers it: the
   agent went on with the answer, and the question's `status` became `Cancelled`.
 - While the agent waits for an approval (`PendingApproval`), a sent message cancels the pending
-  approvals and the commands waiting on them, and the agent works on the message instead: in a live
-  check, the pending `azCliExecution`'s `status` became `Cancelled`, the item left
+  approvals and the agent commands waiting on them, and the agent works on the message instead: in
+  a live check, the pending `azCliExecution`'s `status` became `Cancelled`, the item left
   `thread list-needs-attention`, and the agent answered the new message. So unless `--yes` is
   given, the CLI first reads the state with `GET .../messages?top=0`, and in `PendingApproval` it
-  names the commands that would be cancelled and asks before sending. The question shows the
-  characters in those commands that aren't printable, such as a carriage return or an escape
-  sequence, as escapes such as `\r` or `\x1b`, so the terminal can't be made to show a different
-  command.
+  reads the messages and names what waits in them: each agent command waiting for approval or for
+  authorization, as `approval list` lists them, and each tool call waiting for approval. Then it
+  asks before sending. Without a terminal, it fails with an error that names what waits and says
+  that `--yes` sends the message anyway, which cancels it. The question shows the characters in
+  those agent commands and tool calls that aren't printable, such as a carriage return or an escape
+  sequence, as escapes such as `\r` or `\x1b`, so the terminal can't be made to show something
+  other than what would run.
+- When nothing waits in the messages, `send` reads the thread again every second, as
+  `thread wait` does, and sends without asking once the state changes:
+  - While an approved agent command runs (see `thread wait`), it waits for the agent command to
+    end. In a live check, a message sent with `--yes` during such a run was accepted, and the agent
+    command went on to `Completed`, but what the agent then did with the message wasn't checked. If
+    the agent command still runs after 10 minutes, `send` fails without sending, with the error it
+    gives for a 422.
+  - Otherwise, it asks only if the thread still reads `PendingApproval` after 60 seconds.
 - Unless `--no-wait` is given, the CLI then waits like `thread wait`. Output as for `create`,
   including when the wait fails after the message was sent.
 
@@ -324,7 +340,7 @@ Wait until the agent stops working on a thread.
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
 | `--thread-id`, `-t` | Yes | | The thread's ID | Path |
-| `--timeout` | No | 3600 | Seconds to wait before giving up, which fails the command | |
+| `--timeout` | No | 3600 | Seconds to wait before giving up, which fails the CLI command | |
 | `--interval` | No | 1 | Seconds between checks | |
 
 REST:
@@ -333,21 +349,34 @@ REST:
 - Until the agent starts on a message just sent, a thread may still read `Idle`, or the `Waiting`
   or `PendingApproval` it had before (to confirm live). On the test agents the agent always started
   within 0.1 s, but the CLI doesn't count on that: it counts the run as over only after it has seen
-  `Processing`, or once a complete message follows the last user message. It reads the thread from
-  that user message on, and fails if the agent hasn't started within 60 seconds. It also assumes
-  that a sent message is listed by the time the call that sends it returns, which the live checks
-  are consistent with (to confirm live).
-- States seen: `Processing`, `Idle`, `PendingApproval` (also while a command waits for
+  `Processing`, or an approved agent command that runs (see below), or once a complete message
+  follows the last user message. It reads the thread from that user message on, and fails if the
+  agent hasn't started within 60 seconds. It also assumes that a sent message is listed by the time
+  the call that sends it returns, which the live checks are consistent with (to confirm live).
+- States seen: `Processing`, `Idle`, `PendingApproval` (also while an agent command waits for
   authorization) and `Waiting` (the agent asked a question; `thread list-needs-attention` shows it
   pending on `Question`). The API reference also lists `Completed` and `Failed`. Neither has been
   seen: a cancelled run ended `Idle`, and no run could be made to fail. A failed run may also end
   `Idle`, with the agent's message saying so as the reply (to confirm live).
-- On `PendingApproval`, the CLI names the commands waiting for approval and points to
-  `thread list-needs-attention`. On `Waiting`, it prints the question with its options and the
-  `thread send` command that answers it. If the service reports `Failed`, the command fails, with
-  the agent's last reply as the reason. Commands, questions and that reply show the characters that
-  aren't printable as escapes, as `send`'s question does; a question and the reply keep their line
-  breaks and tabs.
+- On `PendingApproval`, the CLI reads the whole thread, as `send` and `approval list` do, since an
+  agent command waiting for a decision can be anywhere in it. It says what the thread waits for:
+  agent commands waiting for approval, with `approval list`, `approve` and `reject`; agent commands
+  waiting for authorization, with `approve --use-my-permissions`; and tool calls waiting for
+  approval, with the portal. A thread also reads `PendingApproval` for as long as an approved agent
+  command runs, with the agent command's `status` `Running` in its messages, and for about a second
+  after. In the live run on Dec 11, that lasted 5 to 6 seconds for an `az tag update`, about 40
+  seconds for a run with the caller's permissions, and 121 to 153 seconds for an `az group wait`.
+  So while an agent command runs and nothing waits, the CLI keeps waiting, up to `--timeout`, as
+  during `Processing`. The CLI doesn't look for a tool call that runs, since none was seen in that
+  state: in that run, the thread left `PendingApproval` within about a second after a tool
+  approval was decided, and read `Processing`. When nothing runs or waits, it keeps checking, and
+  points to the portal for that approval if the thread still reads that way after 60 seconds.
+  `--timeout` ends each of these waits with the same error as during `Processing`, so a script can
+  tell a wait that ran out from one that ended. On `Waiting`, it
+  prints the question with its options and the `thread send` CLI command that answers it. If the
+  service reports `Failed`, the CLI command fails, with the agent's last reply as the reason. Agent
+  commands, questions and that reply show the characters that aren't printable as escapes, as
+  `send`'s question does; a question and the reply keep their line breaks and tabs.
 - Output as for `create`.
 
 ### az sre thread cancel
@@ -435,12 +464,20 @@ REST:
 ## incident
 
 Incidents are threads with `source: "Incident"`, normally opened by the incident platform. Filters
-use `incidentId`, `incidentStatus` and nested `incidentDetails/...` fields, and responses show the
-first two as `status.incidentStatus.incidentId` and `status.incidentStatus.status`; there's no
-separate incidents collection. The test agents had no incident platform, so incident data couldn't
-be seen.
+use `incidentId`, `incidentStatus` and nested `incidentDetails/...` fields; there's no separate
+incidents collection. Responses show `incidentId` as `status.incidentStatus.incidentId`, and the
+`incidentStatus` the filter matches as `incidentDetails.incidentStatus`, which
+`status.incidentStatus.status` doesn't always equal (see `incident list`). The test agents had no
+incident platform, so the live checks of the built CLI commands used incident threads made with
+`POST /api/v1/threads/incidents` and an `incidentId` in the body, which the service kept: it was
+the thread's `status.incidentStatus.incidentId`, and the title became `#<id>: <title>`. Their
+status was empty and their `incidentDetails` null. The lab runs on Dec 9 had Azure Monitor as the
+platform, and real alerts opened their incidents, 40 to 77 seconds after the alerts fired. Such a
+thread opens with two messages written as the agent's: a fenced `incident-alert` block with the
+alert's details, then "Alert received ... Initiating investigation". With no user message in the
+thread, `thread wait` includes both in the reply.
 
-### az sre incident list
+### az sre incident list (built)
 
 **Phase 1. Who:** all four roles.
 
@@ -448,56 +485,95 @@ List incident threads, most recently active first.
 
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
-| `--status` | No | | Incident status, lowercased, such as `active`, `acknowledged`, `mitigated` or `resolved`. Which values occur depends on the platform (to confirm live). `active`, `new` and `triggered` also match an empty status, which the test incident had | `tolower(incidentStatus) eq '<status>'`, or also an empty status for those three |
-| `--title-contains` | No | | Only incidents whose title contains this text | `contains(tolower(title),'<text>')`, with the text lowercased and each `'` doubled |
-| `--top` | No | 25 | Maximum number of incidents | `top` |
+| `--status` | No | | The incident's status on its platform, `incidentDetails.incidentStatus`, ignoring case. The lab runs' Azure Monitor incidents had `acknowledged` and `resolved`; which values other platforms give is to confirm live. `active`, `new` and `triggered` also match an incident without a status, such as the test incidents, and an Azure Monitor incident whose alert the agent hasn't acknowledged yet | `tolower(incidentStatus) eq '<status>'`, lowercased with each `'` doubled; for those three, `(tolower(incidentStatus) eq '<status>' or incidentStatus eq '')` |
+| `--title-contains` | No | | Only incidents whose title contains this text, ignoring case | `contains(tolower(title),'<text>')`, with the text lowercased and each `'` doubled |
+| `--top` | No | 25 | Maximum number of incidents, 0 to 2147483647. If there are more, a warning gives the `--skip` value that lists the next ones | `top`, plus one, as for `thread list` |
 | `--skip` | No | 0 | Incidents to skip, for paging | `skip` |
 
 REST:
-- `GET /api/v1/threads?orderby=modifiedTimestamp desc&filter=source eq 'Incident' and ...` found
-  the test incident thread.
+- `GET /api/v1/threads?orderby=modifiedTimestamp desc&filter=source eq 'Incident' and ...`, the
+  `thread list` route, with the clauses joined by `and`. Output: the threads, as `thread list`
+  prints them.
+- Paged as `thread list` is: the CLI asks for one incident more than `--top`, and if it comes back,
+  leaves it out and warns that there are more incidents, naming the `--skip` value that lists the
+  next ones. `--top 0` still asks for none. The two CLI commands share this code. On 2026-12-03, with
+  three incidents, `--top 2` listed two and warned with `--skip 2`, and that page listed the third
+  without a warning.
+- In the live check, three incident threads came back newest first; `--top 1`, `--skip 1`,
+  `--title-contains "o'BRIEN"`, `--status NEW` (all three) and `--status resolved` (none) gave
+  what the table says.
+- In the lab runs, an Azure Monitor incident had no `incidentDetails.incidentStatus` until the
+  agent acknowledged its alert, within a minute or two; then `acknowledged`, `resolved` once the
+  alert resolved, and `acknowledged` again when another alert was merged in. Until then
+  `--status new`, `active` and `triggered` matched it. `status.incidentStatus.status` said `new`
+  before the agent acknowledged the alert. In one lab, 12 incidents had `closed` there and
+  `resolved` in `incidentDetails.incidentStatus`: `--status closed` found nothing, and
+  `--status resolved` listed such an incident.
 - Nested paths such as `incidentDetails/incidentTitle` work as filters too, but `title` is enough:
   an incident thread's title includes the incident's title.
 - `GET /api/v2/incidentManagement/incidents` looks up one incident by `incidentId` and can't list.
 
-### az sre incident show
+### az sre incident show (built)
 
 **Phase 1. Who:** all four roles.
 
+Show an incident's thread.
+
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
-| `--incident-id` | Yes | | The incident platform's ID, for example an IcM number | `filter` |
+| `--incident-id` | Yes | | The incident's ID on its platform, for example an IcM number: `status.incidentStatus.incidentId` in `incident list`. For Azure Monitor, that's the alert's GUID in lower case; the CLI command also takes the GUID in other cases, and the alert's resource ID | `filter` |
 
 Azure CLI's guidelines reserve `-id` options for GUIDs, and incident numbers aren't GUIDs. The
-stricter name would be `--incident`.
+stricter name would be `--incident`; the CLI command keeps `--incident-id`.
 
 REST:
-- `GET /api/v1/threads?filter=source eq 'Incident' and incidentId eq '<id>'` is accepted. It's the
-  only lookup that answers without an incident platform. Then `GET /api/v1/threads/{threadId}`.
+- `GET /api/v1/threads?orderby=modifiedTimestamp desc&filter=source eq 'Incident' and incidentId eq '<id>'`,
+  with each `'` doubled and no `top`, so every thread of the incident comes back. A list item has
+  the fields `thread show` returns (31, the same, in the live checks), so there's no second call.
+- The filter matches the ID exactly. In the lab runs, an Azure Monitor incident's `incidentId` was
+  its alert's GUID in lower case, and the GUID in upper case, or the alert's resource ID, which the
+  incident's `portalUrl` carries, found nothing. So for an alert's GUID in another case, or its
+  resource ID (`/subscriptions/<sub>/[...]/providers/Microsoft.AlertsManagement/alerts/<guid>`,
+  under the subscription or under the alert's resource), the CLI sends
+  `(incidentId eq '<id as given>' or incidentId eq '<GUID in lower case>')`. In the live run on
+  Dec 11, the API answered that filter with 200 for an alert's GUID in upper case, and for its
+  resource ID under the subscription and under the resource group the alert was about; the clause
+  with the GUID in lower case is the one that matched. A resource ID under a resource inside a
+  group, as an alert about the group's tags had, is covered offline only.
 - One incident can have several threads, for example one per response plan that handles it (to
-  confirm live). So the command handles none (it exits with code 3), one, or several (it lists
-  them).
-- `GET /api/v1/threads/byAlertId/{id}` takes an Azure Monitor alert ID, which for an Azure Monitor
-  incident is the thread's `incidentId`; other platforms get 404 (to confirm live). The CLI can try
-  it when the filter finds nothing and the ID is a GUID.
+  confirm live). The CLI command then shows the most recently active one, so the output is always one
+  thread, and a warning names the others for `thread show`. In the live check, two threads made
+  with the same `incidentId` gave the newer one and named the older. In the lab runs, Azure Monitor
+  gave each incident one thread, or with merging off each alert.
+- With no match and an alert's GUID, the CLI tries `GET /api/v1/threads/byAlertId/{id}` with the
+  GUID in lower case. In two lab runs, when a second alert was merged into an incident, the
+  thread's `incidentId` became the newer alert's GUID, and the first alert's GUID found the thread
+  only this way (200). Other platforms get 404 (to confirm live). Its 404 for an unknown ID has
+  problem details. With no thread either way, the CLI command exits with code 3, like other `show`
+  CLI commands.
+- The thread's `incidentSource.incidentId`, for Azure Monitor the alert rule's resource ID, isn't
+  looked up: whether a filter can match it is unknown.
 - `GET /api/v2/incidentManagement/incidents?incidentId=<id>` returns the platform's own record, not
-  a thread (to confirm live), and 500 without an incident platform.
-- The success paths still need a check on an agent with an incident platform. Output: the thread
-  ID, the incident status and the incident details.
+  a thread (to confirm live), and 500 without an incident platform. The CLI doesn't call it.
 
-### az sre incident count
+### az sre incident count (built)
 
 **Phase 1. Who:** all four roles.
 
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
-| `--status` | No | | Show only this status | Picked from the counts by the CLI |
-| `--title-contains` | No | | Same as `incident list` | `filter` |
+| `--status` | No | | Count only incidents with this status | `filter`, as `incident list` sends it |
+| `--title-contains` | No | | Same as `incident list` | `filter`, as `incident list` sends it |
 
 REST: `GET /api/v1/threads/threadsCountByStatus?filter=` returns
 `{"incidentStatusCounts": [{"status", "count"}], "investigationStatusCounts": [{"status", "count"}]}`.
-It counts incident threads only; with one test incident it showed `[{"status": "", "count": 1}]`.
-The CLI sends no `top` or `skip`, which would limit what's counted.
+It counts incident threads only, and the filter applies before counting: with three test
+incidents both arrays showed `[{"status": "", "count": 3}]`, `--status resolved` gave empty arrays
+and `--title-contains` counted one. So `--status` is sent as the filter, rather than picked from
+the counts, and both arrays count the same incidents. The CLI sends no `top` or `skip`, which
+would limit what's counted. Output: the counts. `incidentStatusCounts` counts by
+`incidentDetails.incidentStatus`: in the lab runs, a new Azure Monitor incident counted under `""`
+until the agent acknowledged its alert, while its `status.incidentStatus.status` said `new`.
 
 ### az sre incident create
 
@@ -517,67 +593,211 @@ user message in the thread, `thread wait` returns that message as part of the re
 ## approval
 
 There are two kinds of pending item:
-- **Agent commands.** In review mode, each command the agent wants to run waits in the thread's
-  messages as an `azCliExecution`, `kubectlExecution` or `psqlExecution` object with
-  `status: Pending`. These are what users approve.
-- **Tool approvals.** A message can carry an `approval` object for a tool call, which can be
-  approved once or for later calls too. None could be triggered in the live checks, so what creates
-  them and how they're decided is still to confirm live.
+- **Agent commands.** In review mode, an agent command, such as an Azure CLI or kubectl call that
+  the agent wants to run, can wait in the thread's messages as an `azCliExecution`,
+  `kubectlExecution` or `psqlExecution` object with `status: Pending`. These are what users
+  approve, and what the `approval` CLI commands handle. In the live checks and the lab runs, every
+  agent command that changed resources waited, kubectl ones included. Read-only ones, such as
+  `az vm show` or `az monitor metrics list`, ran without asking. `az group wait` ran without asking
+  once, but in the live run on Dec 11 the agent's read tool refused it, so the agent ran it with
+  its write tool, and it waited for approval. `az vm run-command invoke` waited even with a
+  read-only script. In that run, the agent also refused to run an Azure CLI write that didn't name
+  `--subscription`.
+- **Tool approvals.** A tool call can wait for approval too, as a message's `approval` object with
+  `status: Pending`, the tool in `display.toolName` and the text the tool runs, if any, in
+  `command`. It can be approved once or for later calls too. The lab runs on Dec 9 saw
+  one for a container app restart, and others for Azure CLI writes under a tool policy that asks
+  first. The CLI doesn't decide them yet: `approval list` and `thread create`, `send` and `wait`
+  name the tool in a warning and point to the portal.
 
-Approving runs the command with the agent's own identity. Only if that identity is denied does the
-command wait for authorization (`PendingAuthorization`), as it did in the live check; approving it
-again then runs it with your delegated permissions. Only Administrator can approve or reject.
+Approving runs the agent command with the agent's own identity. If that identity is denied, the
+agent command waits for authorization (`PendingAuthorization`); approving it then runs it once with
+the caller's permissions, on behalf of the caller. An agent command can get there without an
+approval too: in the lab runs, read-only agent commands that the agent ran without asking waited
+for authorization, such as a container registry read, and a read of a network security rule that
+no longer existed, which failed with NotFound when run with the caller's permissions. [Agent permissions](https://learn.microsoft.com/azure/sre-agent/permissions)
+says only an SRE Agent Administrator can authorize that, and the agent doesn't keep the
+permissions. Only Administrator has `threads/approve/action`, so only Administrator can approve or
+reject.
 
-### az sre approval list
+### az sre approval list (built)
 
 **Phase 1. Who:** all four roles.
 
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
-| `--thread-id`, `-t` | No | All threads | Only this thread's items | Filters the results, and adds `approvals/{threadId}` |
+| `--thread-id`, `-t` | No | All threads | Only this thread's agent commands | Skips `needsAttention` and reads only this thread |
 
 REST:
 - `GET /api/v1/threads/needsAttention` lists the threads that wait on a person, with `threadId`,
-  `pendingOn` and `reason`, and for agent commands `executionId` and `executionType`. It also lists
-  questions from the agent (`pendingOn: "Question"`), so `approval list` keeps only approval items.
-- `GET /api/v1/approvals/{threadId}` returns a bare array of the thread's tool approvals. It stayed
-  `[]` while an agent command was pending. The CLI lists only the ones still pending.
-- `needsAttention` may not show every pending item in a thread, so `approval list` also reads each
-  thread's messages for pending commands (to confirm live).
-- To show an item, `GET /api/v1/{executionType}/{threadId}/{executionId}/status` returns
-  `{id, command, description, status, requiredScopes, ...}`. Its status moves from `Pending` to
-  `Running`, sometimes `PendingAuthorization`, then `Completed` or `Cancelled`.
+  `pendingOn` and `reason`. For an agent command, the live item had `pendingOn: "Approval,
+  CliExecution"`, `executionId` and `executionType`, and in review-mode incidents in the lab runs,
+  `"Approval, IncidentInput, CliExecution"`. It also lists questions from the agent
+  (`pendingOn: "Question"`), and in the lab runs, `"IncidentInput"` alone, with no `executionId`,
+  while an incident's investigation waited, so `approval list` keeps only the threads whose item
+  has an `executionId` or an `Approval` flag.
+- For each of those threads, the thread's messages (`GET /api/v1/threads/{threadId}/messages`,
+  every page), keeping the agent commands with status `Pending` or `PendingAuthorization`. Reading
+  the messages doesn't rely on one item per thread: in a lab run, a thread waited on two agent
+  commands for authorization at once, its item named one `executionId`, and `approval list` listed
+  both.
+- Output: one item per agent command, with `threadId`, `id`, `status`, `command`, `description`,
+  `requiredScopes`, `createdTimestamp` and `executionType`. It leaves out the rest of the
+  message's object, which names the caller's account and IP address.
+- A thread in `PendingApproval` whose messages hold a tool approval waiting gets a warning that
+  leads with what to do: approve or reject it in the portal, since the CLI can't decide tool
+  approvals yet. The warning names the thread and the tool. It needs the tool approval in a
+  message's `approval` field, not only the thread's state: a thread reads `PendingApproval` with
+  nothing waiting for as long as an approved agent command runs, and for about a second after (see
+  `thread wait`). In a lab run, right after an approved agent command completed, a thread still
+  read `PendingApproval`, with its attention item still listed.
+- `GET /api/v1/approvals/{threadId}` returns a bare array of the thread's tool approvals, the same
+  objects as the messages' `approval`. It stayed `[]` while an agent command was pending, and in a
+  lab run it also held a decided record, with status `Authorized`, for each attempt to run an
+  agent command with the caller's permissions. The CLI doesn't call it yet.
+- `GET /api/v1/{executionType}/{threadId}/{executionId}/status` returns `{id, command,
+  description, status, requiredScopes, ...}`. Its status moves from `Pending` to `Running`,
+  sometimes `PendingAuthorization`, then `Completed`, `Failed` or `Cancelled`. `approve` and
+  `reject` print it.
 
-### az sre approval approve and reject
+### az sre approval approve and reject (built)
 
 **Phase 1. Who:** Administrator only.
 
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
 | `--thread-id`, `-t` | Yes | | The thread's ID | Path |
-| `--approval-id` | Yes | | The item's ID from `approval list`: an agent command's `executionId`, or a tool approval's `id`. Both are GUIDs | Path |
-| `--yes`, `-y` | No | Off | `approve` only; rejecting runs nothing. Without it, the CLI shows the command and asks first | |
+| `--approval-id` | Yes | | The agent command's `id` from `approval list`, a GUID | Path (`executionId`) |
+| `--yes`, `-y` | No | Off | `approve` only; rejecting runs nothing. Without it, the CLI shows the agent command and asks first, and without a terminal it fails with an error that shows the agent command and names `--yes`. For an agent command waiting for authorization, `--yes` alone fails and names `--use-my-permissions` | |
+| `--use-my-permissions` | No | Off | `approve` only. Approves an agent command waiting for authorization without the question, with or without `--yes`; the agent command runs with the caller's own permissions. An agent command waiting with status `Pending` runs with the agent's identity, so it doesn't apply, and the CLI warns | |
 
 REST for agent commands (confirmed):
+- The CLI reads the thread's messages for the agent command, to get its `executionType`, its text
+  and its status, and refuses an agent command that isn't `Pending` or `PendingAuthorization`. It
+  finds the agent command whatever the case of `--approval-id`, and sends its `id` as the message
+  has it, since the routes may not match it otherwise.
+- `approve`'s question shows the agent command as the agent wrote it, except for characters that
+  aren't printable, such as a line break, a carriage return or an escape sequence. Those could make
+  the terminal show something other than the agent command that runs, so the question shows them
+  as escapes, such as `\r` or `\x1b`, and says so. The scope that an agent command waiting for
+  authorization runs with is shown the same way, in the question and in the errors that name it.
+  So are the agent command's `requiredScopes` in the error after approving, when the agent command
+  then waits for authorization; the service's answer when the agent can't get the caller's
+  permissions; and the error output of an agent command that didn't complete, which keeps its line
+  breaks and tabs.
 - `POST /api/v1/{executionType}/{threadId}/{executionId}/action` with
-  `{"action": "run" or "cancel", "user": "<caller's object ID>"}`. The CLI gets `executionType`
-  from `approval list`. `user` is required, but the service records the caller from the token.
-- **Reject** (`cancel`) returns 200 `{"status": "Cancelled", ...}`, and the agent replies that the
-  request was denied.
-- **Approve** (`run`) returns 200 `{"status": "Running", ...}`.
-  - If the agent's own identity can't run the command, the status becomes `PendingAuthorization`
-    and the item lists its `requiredScopes`.
-  - The CLI then sends `run` again with the header `x-sreagent-obo-scope: <scope>`, and the command
-    runs with the caller's permissions. The scope comes from `GET /api/v1/agentIdentity/oboScope`,
-    or from `requiredScopes` when that returns null, as it did in the test.
-  - That second call returned only when the command had finished (40 seconds in the test), so it
-    needs a long timeout, and the CLI reads `/status` for the outcome. It may also ask for another
-    scope (to confirm live).
+  `{"action": "run" or "cancel", "user": "<caller's object ID>"}`. `user` is required, but the
+  service records the caller from the token. The CLI reads the object ID from the token it sends
+  to the agent.
+- **Reject** (`cancel`) returns 200 `{"status": "Cancelled", "cancelledBy", "cancelledById",
+  "cancelledTimestamp"}`, and the agent replies that the request was denied. The agent command's tag
+  write never happened in the live check. `reject` takes the status from that answer and prints the
+  answer, so a later read of the status that lags behind can't fail a rejection that took effect.
+  It exits with code 0 only when the status is `Cancelled`; with any other status, it exits with an
+  error that names it. When the answer has no status, or there's no answer, it reads the agent
+  command's status instead, as `approve` does, and reads it again while it's still the status
+  from before the rejection, for up to 60 seconds.
+- **Approve** (`run`) returns 200 `{"status": "Running", ...}`. The CLI then reads `/status` every
+  second until it's no longer `Pending` or `Running`, and prints it. In the live check, an approved
+  `az tag update` was `Completed` after about 14 seconds, with `executedBy` naming the agent's
+  identity, and the agent went on with the thread. `approve` doesn't take the status from the
+  answer: in a live check, the answer to a run with the caller's permissions came back after the
+  agent command had finished, with `completedTimestamp` set, and still said `Running`. A read right
+  after the answer can also still give the status from before the decision, such as
+  `PendingAuthorization`. So until the status moves, the CLI counts the agent command as not
+  started, unless the answer itself gives that status.
+  - The CLI stops waiting with an error that names the last status it saw: after 60 seconds if
+    the agent command is still `Pending`, since it hasn't started, and once 10 minutes have passed
+    since it sent the decision if it's still `Running`. In the live checks and the lab runs,
+    approved agent commands left `Pending` within about 10 seconds, so an agent command that stays
+    `Pending` after it's approved is covered offline only (to confirm live).
+  - If the agent's own identity can't run the agent command, the status becomes
+    `PendingAuthorization` and the item lists its `requiredScopes`. `approve` then exits with an
+    error that names that status and gives the CLI command that approves it with
+    `--use-my-permissions`.
+  - An agent command that fails for another reason went `PendingAuthorization` too when the agent's
+    identity ran it: a tag update on a storage account that doesn't exist, in a group where that
+    identity has Tag Contributor. Run with the caller's permissions, it then ended `Failed` with
+    ResourceNotFound, and the service added "Access was still denied after running with your
+    delegated (on-behalf-of) credentials, so re-granting will not help" to its `error`, which
+    `approve` prints as the service wrote it.
+  - Approving a `PendingAuthorization` agent command asks first with the scope it runs under, and
+    sends `run` again with the header `x-sreagent-obo-scope: <scope>`, so the agent command runs
+    with the caller's permissions. The scope is that of the token the agent gets on the caller's
+    behalf to run the agent command, a downstream one such as Azure Resource Manager's, not the
+    agent API's own. It comes from `GET /api/v1/agentIdentity/oboScope`, which appears to give an
+    agent-wide scope, or from the agent command's `requiredScopes` when that returns
+    `{"scope": null}`, as it did in every live check and lab run
+    (`https://management.core.windows.net/.default` in the test). With neither, the CLI points to
+    the portal.
+  - Because that runs with the caller's own permissions, `--yes` alone doesn't approve it: the
+    CLI fails, names `--use-my-permissions`, and says the agent command would run with the caller's
+    permissions. `--use-my-permissions` approves it without the question, with or without `--yes`.
+    Without a terminal and without that flag, the CLI fails and names it.
+  - That second call returned only when the agent command had finished (40 seconds in the test), so
+    the CLI gives it a read timeout of 10 minutes, all of approve's wait, and reads the agent
+    command's status for what's left of them after it. Other decisions are answered at once, so they
+    keep azure-core's read timeout. The agent command was then `Completed`, with
+    `executedBy` naming the caller. Whether an agent command can ask for another scope after that
+    is to confirm live.
+  - `requiredScopes` can name several scopes, joined by commas, and the CLI sends them as they
+    are. In the lab runs, Azure Resource Manager's two scopes together, and a kubectl agent
+    command's three, ran with the caller's permissions. Two lists couldn't run with the caller's
+    permissions:
+    - With a container registry's scope, `https://containerregistry.azure.net/.default`, the
+      service answered 200 `{"status": "PendingAuthorization", "reason":
+      "additional-scope-required"}`, after about 43 seconds in the live run on Dec 11, and the
+      agent command stayed `PendingAuthorization`. That scope alone got 400 with Entra ID's
+      AADSTS65002: the agent's app isn't allowed to ask for it.
+    - With the agent API's own scope, `https://azuresre.dev/.default`, the service answered 401.
+      That scope alone got 400 with AADSTS90009.
 
-REST for tool approvals (to confirm live): `POST /api/v1/approvals/{threadId}/{id}/decision` with
-`{"Status", "User", "Scope", "ApproveScope"}`. Which `Status` values apply depends on the approval's
-state, and `Scope` must match the approval's. `POST /api/v1/approvals/{id}/approve` doesn't exist
-(405).
+    The caller's sign-in was fine: the requests before the decision, with the same token,
+    succeeded. So after a decision with the scope header, an answer of `PendingAuthorization`, a
+    401, or a 400 with an AADSTS error mean the agent couldn't get the caller's permissions for that
+    scope. `approve` then exits with an error that names the scopes and the service's answer, says
+    that approving it again won't help, and says to reject it or to give the agent's own identity
+    the permission instead. A read of `/status` that still says `PendingAuthorization` after an
+    answer of `Running` doesn't count: the CLI reads it again, and if it doesn't move within 60
+    seconds, exits with the status it last saw.
+  - If the agent command ends with a status other than `Completed`, such as `Failed` or
+    `Cancelled`, it didn't complete, so `approve` exits with an error that gives the status and the
+    agent command's `error`. `Failed` was seen live, both for an agent command run with the agent's
+    identity and for one run with the caller's permissions. `Cancelled` after approving is covered
+    by offline tests only: cancelling the thread's run (`POST /api/v1/threads/{threadId}/cancel`)
+    or sending the thread a message didn't stop an agent command that was already running, which
+    went on to `Completed`.
+  - So `approve` exits with code 0 only when the agent command completed. The other outcomes after
+    the decision, such as `Failed`, `PendingAuthorization` or a wait that ended first, exit with
+    code 1, and the error names the agent command's status: Azure CLI documents only exit codes 0
+    to 3 (success, an error, a parser error and a missing resource), so the outcomes don't get codes
+    of their own.
+- A gateway in front of the agent can give up on the decision's call before the agent answers. In a
+  lab run, it answered 504 after about 108 seconds to the call that ran `az cosmosdb update` with
+  the caller's permissions. The agent command ran on, and ended `Failed` about 50 seconds later,
+  when the agent's runner timed it out (exit code 124). In the live run on Dec 11, the gateway
+  answered 504 after about 101 seconds, and the runner ended agent commands at about 120 seconds
+  of run time, with the same exit code. So when the decision gets no answer or a
+  gateway error (502, 503 or 504), the CLI says so in a warning, reads the agent command's status,
+  as `approve` does after an answer, and reports how the agent command ended. Its messages then
+  start with "Sent the decision on agent command ..." instead of "Approved" or "Rejected", since
+  the agent may not have received it. It fails, saying the agent may not have received the
+  decision, only if the status stays what it was before the decision for 60 seconds. When the
+  decision is interrupted, the CLI says it may have taken effect, and names the CLI command that
+  shows the agent command's status.
+- In the live check, Reader got 403 from both `approve` and `reject`, the agent command stayed
+  `Pending`, and `approval list` worked.
+
+REST for tool approvals, seen in the lab runs: `POST /api/v1/approvals/{threadId}/{id}/decision`
+with `{"status": "Approved" or "Cancelled", "user": "<caller's object ID>", "scope": "<the
+approval's oboTokenScope>", "approveScope": "none"}` returned 200, and the agent went on: it ran
+the tool, or said the request was rejected. Other `status` values, such as `Rejected` or `Denied`,
+got 400 "Invalid status value", and `{}` got 400 naming `status`, `user` and `scope`. An approved
+Azure CLI write ran with the agent's identity, not the approver's, despite `oboTokenScope`. In the
+live run on Dec 11, the agent command record that such a write left had `executedBy` with role
+`User`, but the activity log gave the agent's identity as the caller.
+`approveScope` values other than `none` weren't tried. `POST /api/v1/approvals/{id}/approve`
+doesn't exist (405).
 
 ## knowledge (existing group)
 
@@ -741,22 +961,65 @@ the earlier commands at tag `data-plane-thread-incident`.
 
 ## Still open
 
-1. **Incident routes need an agent with an incident platform**, for their success paths:
-   `incident show`'s lookups, the values `incident list --status` takes, and `response-plan
-   preview`'s body and roles.
-2. **Tool approvals:** none could be triggered, so what creates them and the decision route still
-   need a live check.
+1. **Incident platforms other than Azure Monitor, and the rest of the incident routes:** the lab
+   runs on Dec 9, with Azure Monitor, answered what this item asked of that platform: when an
+   incident's thread appears, its `incidentId` (the alert's GUID in lower case), `byAlertId` for
+   an alert merged into an incident, the statuses `incident list --status` and `incident count`
+   see, one thread per incident, or per alert with merging off, and the messages a platform's
+   thread opens with. Still to check: another platform's IDs and statuses, whether one incident
+   can get several threads, such as one per response plan, whether a filter can match
+   `incidentSource.incidentId`, and `response-plan preview`'s body and roles.
+2. **Tool approvals** were seen in the lab runs, for a container app restart and for Azure CLI
+   writes under a tool policy that asks first, and the decision route decided them (see
+   `approval`). Phase 3 adds them to the `approval` CLI commands. Until then, `approval list` and
+   `thread create`, `send` and `wait` name the tool in a warning and point to the portal, and
+   `approve` and `reject` handle agent commands only.
 3. **Thread details marked "to confirm live" above:** when the agent starts on a sent message and
    when that message is listed, whether the reply being written counts toward `top`, how a failed
    run ends, whether nested filters match, whether deleting a thread deletes its scheduled tasks,
    and what hook `disable` turns off. The next disposable agent can check them.
+4. **Approval details marked "to confirm live" above:** `psqlExecution` agent commands, an agent
+   whose `oboScope` isn't null, whether an agent command can ask for another scope after it ran
+   with the caller's permissions, and whether an approved agent command can stay `Pending`. The lab
+   runs saw a thread wait on two agent commands at once, and kubectl agent commands, which
+   `approval list` and `approve` handled like Azure CLI ones; `oboScope` was always null, and every
+   approved agent command left `Pending` within about 10 seconds. An agent command that ends
+   `Cancelled` after it was approved is covered offline only.
+5. **Which agent commands the agent runs without approval in review mode:** in the live checks and
+   the lab runs, every agent command that changed resources waited, and read-only ones ran without
+   asking, although in the live run on Dec 11 the agent's read tool refused `az group wait` (see
+   `approval`). `az vm run-command invoke` waited even with a read-only script. Whether that's the
+   rule isn't known, so the `approval` help says only that the agent can ask before it runs an
+   agent command, such as an Azure CLI, kubectl or psql call that changes resources.
+6. **What changed after the live run on Dec 11 has run offline only:** that run used a build of
+   the changes up to then. Each check it made matched this plan: the warnings from
+   `thread create`, `send` and `wait` for a tool approval and for an agent command's
+   authorization; `approve --use-my-permissions` when the agent can't get the scopes, which sent
+   the decision once and failed on the agent's answer, saying that approving it again won't help;
+   `approve` when the decision got a gateway's 504, which then read the status and exited 1 for
+   `Failed` and 0 for `Completed`; `reject` taking its status from the agent's answer; and
+   `incident show` with an alert's GUID in upper case and with its resource ID. It also found that
+   a thread reads `PendingApproval` for as long as an approved agent command runs, so
+   `thread wait` stopped, and `send` asked, after 60 seconds of a long run (see `thread wait`). The
+   next live run should check:
+   - `thread wait` and `send` while an approved agent command runs for longer than 60 seconds, and
+     `thread wait --timeout` on a thread that reads `PendingApproval` with nothing waiting;
+   - `approve --use-my-permissions` for an agent command that runs for longer than the gateway
+     waits, which should stop 10 minutes after the decision was sent, and `approve` and `reject`
+     with `--approval-id` in upper case;
+   - what the run couldn't produce: a `/status` that still reads `PendingAuthorization` right after
+     an answer of `Running`, and a rejection without an answer, since the service answered each
+     cancel within about 2 seconds;
+   - `incident show` with an alert's resource ID under a resource inside a group.
 
 ## How the commands are built
 
 The [provisional API description](../specification/README.md#agent-data-plane-provisional), in
 TypeSpec, declares each route. `scripts/generate_sre_extension.py` compiles it to Swagger and
-generates the commands from it with aaz-dev, like the ARM commands; `thread wait` is the one written
-by hand, on the generated message list. The next-generation Azure CLI preview's generator reads the
+generates the CLI commands from it with aaz-dev, like the ARM ones. Five are written by hand on
+generated operations: `thread wait` on the message list, `incident list` and `show` on the thread
+list, `approval list` on the attention list and the message list, and `approval reject` on the
+operation `approve` sends. The next-generation Azure CLI preview's generator reads the
 TypeSpec itself, so one description can serve both. The description is replaced by the service's
 own once one is published.
 What the generator expresses and what `azext_sre/data_plane.py` adds:
@@ -768,6 +1031,7 @@ What the generator expresses and what `azext_sre/data_plane.py` adds:
 | Requests: paths, escaped IDs, query parameters including `--orderby` and its default, and JSON bodies with `--message` and `--subagent` | Readable errors for the five error shapes and the HTML pages, roles on a 403, and the stopped-agent 404, also from `agent_api.py` |
 | Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, and no empty message or subagent name | `--title-contains`, and the warning when there are more threads than `--top`, on `thread list` |
 | Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, the question `send` asks before it cancels pending approvals, and `thread wait` with its approval and question hints and a reply without the agent's reasoning summaries, which `create` and `send` run, saying how to keep waiting if it fails. Text the agent wrote shows its characters that aren't printable as escapes |
+| Operations only the CLI commands written by hand call: the lookup by alert ID, an agent command's status, and the scope for a run with the caller's permissions | The incident filter from `--status` and `--title-contains`, and the newest-first order, which `incident list` and `show` send without taking `--orderby`; the warning when there are more incidents than `--top`, as on `thread list`; `incident show`'s pick among several threads and its lookup by alert ID; `approval list` from the attention list and each thread's messages; and for `approve` and `reject`, the agent command found in its thread, the caller's object ID, the question with the agent command's text, its characters that aren't printable shown as escapes, the authorization scope, the long wait and the status they print |
 
 The generator only accepts error responses shaped like `{"error": {"code", "message"}}`, so the
 other shapes can't be declared. It also has no hook for options that change which route is called.

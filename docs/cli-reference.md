@@ -10,7 +10,7 @@ Regenerate with: python3 scripts/generate_cli_reference.py
 > argument metadata. Do not edit it manually. Regenerate it with
 > `python3 scripts/generate_cli_reference.py`.
 
-Public surface: **25 groups** and **91 commands**.
+Public surface: **27 groups** and **97 commands**.
 
 ## Important caveats
 
@@ -46,11 +46,13 @@ In PowerShell, pass JSON with --value @file.json instead of inline.
 | --- | --- |
 | `access` | Control who can manage or use an SRE Agent. |
 | `agent` | Manage the core lifecycle of an SRE Agent resource. |
+| `approval` | Approve or reject the agent commands an SRE Agent waits to run. |
 | `automation` | Manage agent automations. |
 | `connector` | Connect an SRE Agent to an external data source it can query or act on. |
 | `endpoint` | Resolve the URL used to actually talk to an SRE Agent's data plane. |
 | `hook` | Manage lifecycle hooks that run a prompt or script at a specific agent event. |
 | `identity` | Manage the agent's own managed identity. |
+| `incident` | Read the incidents an SRE Agent handles. |
 | `instructions` | Manage named, reusable prompt snippets ('commonPrompts'). |
 | `knowledge` | Add files or web pages the agent can read and reason over. |
 | `managed-resource` | Let the agent monitor resources outside its resource group. |
@@ -478,6 +480,108 @@ Wait for an SRE Agent to reach a desired state.
 
   ```bash
   az sre agent wait -g myrg --agent-name myagent --created
+  ```
+
+## `az sre approval`
+
+Approve or reject the agent commands an SRE Agent waits to run.
+
+In review mode, the agent can ask before it runs an agent command, such as an Azure CLI, kubectl or psql call that changes resources. These CLI commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it. Listing takes any SRE Agent role; approving or rejecting takes Administrator. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
+
+| Verb | Exact syntax |
+| --- | --- |
+| `approve` | `az sre approval approve [--agent-name <value>] [--resource-group <value>] --approval-id <value> --thread-id <value> [--agent-url <value>] [--yes] [--use-my-permissions {false,true}]` |
+| `list` | `az sre approval list [--agent-name <value>] [--resource-group <value>] [--agent-url <value>] [--thread-id <value>]` |
+| `reject` | `az sre approval reject [--agent-name <value>] [--resource-group <value>] --approval-id <value> --thread-id <value> [--agent-url <value>]` |
+
+### `az sre approval approve`
+
+Approve an agent command and wait until it has run.
+
+In review mode, the agent can wait for approval before it runs an agent command, such as one that changes resources. An agent command waiting with status Pending runs with the agent's own identity once approved. An agent command that failed with that identity, such as for lack of a permission, waits with status PendingAuthorization, whether it was approved first or, like a read-only agent command, ran without needing approval; approving it runs it once with your own Azure permissions, which the agent doesn't keep. It shows the agent command and asks before approving it, and --yes skips the question. For an agent command waiting with status PendingAuthorization, --use-my-permissions skips the question instead, with or without --yes, and --yes alone fails. An agent command waiting with status Pending runs with the agent's identity, so --use-my-permissions doesn't apply to it, and a warning says so. Then it waits for the agent command to run. When the agent command completes, it prints the agent command's status and output and exits with code 0, and the agent goes on with the thread. If the agent command fails, is cancelled, waits with status PendingAuthorization again, hasn't started after 60 seconds or is still running 10 minutes after the decision was sent, it exits with an error that names the agent command's status; for PendingAuthorization, the error gives the CLI command that approves it with --use-my-permissions. If the agent can't get your permissions for the agent command, as for a scope its app isn't allowed to ask for, the error says so: approving it again won't help, so reject it or give the agent's own identity the permission instead. Needs a running agent and the SRE Agent Administrator role on it.
+
+**Syntax**
+
+`az sre approval approve [--agent-name <value>] [--resource-group <value>] --approval-id <value> --thread-id <value> [--agent-url <value>] [--yes] [--use-my-permissions {false,true}]`
+
+| Option / aliases | Type | Required | Default | Allowed values | Description |
+| --- | --- | --- | --- | --- | --- |
+| `--agent-name` | String | No |  |  | Name of the SRE Agent. |
+| `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
+| `--approval-id` | String | Yes |  |  | The agent command's ID: its id in 'az sre approval list'. |
+| `-t`, `--thread-id` | String | Yes |  |  | The thread's ID, a GUID. |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+| `--yes`, `-y` | Flag | No |  |  | Approve without asking first. An agent command waiting for authorization takes --use-my-permissions instead; --yes alone doesn't approve it. |
+| `--use-my-permissions` | Boolean | No |  | `false`, `true` | Approve an agent command waiting for authorization without asking first, with or without --yes; it runs with your own permissions. It doesn't apply to an agent command that runs with the agent's identity. |
+
+**Examples**
+
+- List the agent commands waiting for approval, then approve one
+
+  ```bash
+  az sre approval list -g myrg --agent-name myagent
+  az sre approval approve -g myrg --agent-name myagent --thread-id <thread-id> --approval-id <approval-id>
+  ```
+- Approve an agent command waiting for authorization without the question; it runs with your permissions
+
+  ```bash
+  az sre approval approve -g myrg --agent-name myagent --thread-id <thread-id> --approval-id <approval-id> --use-my-permissions
+  ```
+
+### `az sre approval list`
+
+List the agent commands waiting for approval.
+
+In review mode, the agent can wait for approval before it runs an agent command, such as an Azure CLI, kubectl or psql call that changes resources. This lists the agent commands waiting across the agent, or in one thread with --thread-id. 'az sre approval approve' and 'reject' take an agent command's threadId and id. An agent command with status PendingAuthorization failed with the agent's own identity, such as for lack of a permission, whether it was approved first or, like a read-only agent command, ran without needing approval; approving it runs it once with your permissions. A thread waiting for a tool approval, which isn't an agent command, is named in a warning with the tool; approve or reject that one in the SRE Agent portal. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+
+**Syntax**
+
+`az sre approval list [--agent-name <value>] [--resource-group <value>] [--agent-url <value>] [--thread-id <value>]`
+
+| Option / aliases | Type | Required | Default | Allowed values | Description |
+| --- | --- | --- | --- | --- | --- |
+| `--agent-name` | String | No |  |  | Name of the SRE Agent. |
+| `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+| `-t`, `--thread-id` | String | No |  |  | Only this thread's agent commands. The thread's ID, a GUID. |
+
+**Examples**
+
+- List the agent commands waiting for approval
+
+  ```bash
+  az sre approval list -g myrg --agent-name myagent
+  ```
+- List the agent commands waiting in one thread
+
+  ```bash
+  az sre approval list -g myrg --agent-name myagent --thread-id <thread-id>
+  ```
+
+### `az sre approval reject`
+
+Reject an agent command.
+
+The agent doesn't run the agent command, and goes on with the thread without it. Rejecting doesn't ask first. It exits with code 0 only when the rejection takes effect: the agent command's status is then Cancelled, so the agent won't run it. It takes that status from the agent's answer to the rejection, and prints the answer. Only when the answer has no status, or no answer comes, does it read the agent command's status, and print that instead. With any other status, it exits with an error that names the status. Needs a running agent and the SRE Agent Administrator role on it.
+
+**Syntax**
+
+`az sre approval reject [--agent-name <value>] [--resource-group <value>] --approval-id <value> --thread-id <value> [--agent-url <value>]`
+
+| Option / aliases | Type | Required | Default | Allowed values | Description |
+| --- | --- | --- | --- | --- | --- |
+| `--agent-name` | String | No |  |  | Name of the SRE Agent. |
+| `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
+| `--approval-id` | String | Yes |  |  | The agent command's ID: its id in 'az sre approval list'. |
+| `-t`, `--thread-id` | String | Yes |  |  | The thread's ID, a GUID. |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+
+**Examples**
+
+- Reject an agent command waiting for approval
+
+  ```bash
+  az sre approval reject -g myrg --agent-name myagent --thread-id <thread-id> --approval-id <approval-id>
   ```
 
 ## `az sre automation`
@@ -1027,6 +1131,107 @@ Wait for an agent's identity update to finish.
 
   ```bash
   az sre identity wait -g myrg --agent-name myagent --updated
+  ```
+
+## `az sre incident`
+
+Read the incidents an SRE Agent handles.
+
+An incident is a thread the agent opened for an incident, with source Incident; 'az sre thread' CLI commands read and continue it like any thread. These CLI commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it; any role can read incidents. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
+
+| Verb | Exact syntax |
+| --- | --- |
+| `count` | `az sre incident count [--agent-name <value>] [--resource-group <value>] [--agent-url <value>] [--status <value>] [--title-contains <value>]` |
+| `list` | `az sre incident list [--agent-name <value>] [--resource-group <value>] [--skip <integer>] [--top <integer>] [--agent-url <value>] [--status <value>] [--title-contains <value>]` |
+| `show` | `az sre incident show [--agent-name <value>] [--resource-group <value>] [--agent-url <value>] --incident-id <value>` |
+
+### `az sre incident count`
+
+Count incidents by incident status and by investigation status.
+
+--status and --title-contains limit which incidents are counted, as in 'az sre incident list'. incidentStatusCounts counts by the incident's incidentDetails.incidentStatus, which --status matches. An incident without one, such as an Azure Monitor incident whose alert the agent hasn't acknowledged yet, counts under "". Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+
+**Syntax**
+
+`az sre incident count [--agent-name <value>] [--resource-group <value>] [--agent-url <value>] [--status <value>] [--title-contains <value>]`
+
+| Option / aliases | Type | Required | Default | Allowed values | Description |
+| --- | --- | --- | --- | --- | --- |
+| `--agent-name` | String | No |  |  | Name of the SRE Agent. |
+| `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+| `--status` | String | No |  |  | Only incidents with this status on their platform, ignoring case, such as acknowledged or resolved for Azure Monitor: the incident's incidentDetails.incidentStatus. active, new and triggered also match an incident without one. |
+| `--title-contains` | String | No |  |  | Only incidents whose title contains this text, ignoring case. To pass a value that starts with ' or is exactly null or ??, see https://aka.ms/cli-shorthand. |
+
+**Examples**
+
+- Count an agent's incidents by status
+
+  ```bash
+  az sre incident count -g myrg --agent-name myagent
+  ```
+- Count the acknowledged incidents whose title mentions checkout
+
+  ```bash
+  az sre incident count -g myrg --agent-name myagent --status acknowledged --title-contains checkout
+  ```
+
+### `az sre incident list`
+
+List incidents, most recently active first.
+
+An incident is a thread whose source is Incident, such as one the agent opened for an alert from its incident platform. --status matches the incident's status on that platform, incidentDetails.incidentStatus in the output, ignoring case. An Azure Monitor incident has none until the agent acknowledges its alert, then acknowledged, and resolved once the alert is resolved. active, new and triggered also match an incident without a status. status.incidentStatus.status can differ, such as new before the agent acknowledges an Azure Monitor alert, or closed for an incident whose status is resolved. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+
+**Syntax**
+
+`az sre incident list [--agent-name <value>] [--resource-group <value>] [--skip <integer>] [--top <integer>] [--agent-url <value>] [--status <value>] [--title-contains <value>]`
+
+| Option / aliases | Type | Required | Default | Allowed values | Description |
+| --- | --- | --- | --- | --- | --- |
+| `--agent-name` | String | No |  |  | Name of the SRE Agent. |
+| `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
+| `--skip` | Integer | No |  |  | Number of incidents to skip, for paging. |
+| `--top` | Integer | No | 25 |  | Maximum number of incidents to list. If there are more, a warning gives the --skip value that lists the next ones. |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+| `--status` | String | No |  |  | Only incidents with this status on their platform, ignoring case, such as acknowledged or resolved for Azure Monitor: the incident's incidentDetails.incidentStatus. active, new and triggered also match an incident without one. |
+| `--title-contains` | String | No |  |  | Only incidents whose title contains this text, ignoring case. To pass a value that starts with ' or is exactly null or ??, see https://aka.ms/cli-shorthand. |
+
+**Examples**
+
+- List the 10 most recently active incidents
+
+  ```bash
+  az sre incident list -g myrg --agent-name myagent --top 10
+  ```
+- List the acknowledged incidents whose title mentions checkout
+
+  ```bash
+  az sre incident list -g myrg --agent-name myagent --status acknowledged --title-contains checkout
+  ```
+
+### `az sre incident show`
+
+Show an incident's thread.
+
+Finds the incident's thread by the incident's ID on its incident platform, which 'az sre incident list' shows as status.incidentStatus.incidentId. When the agent has several threads for the incident, the CLI command shows the most recently active one and names the others. For Azure Monitor, the incident's ID is the alert's GUID in lower case; the CLI command also takes the GUID in other cases, and the alert's resource ID. When no thread has the alert's ID, as for an alert once another one was merged into its incident, the CLI command looks for the thread of the alert. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+
+**Syntax**
+
+`az sre incident show [--agent-name <value>] [--resource-group <value>] [--agent-url <value>] --incident-id <value>`
+
+| Option / aliases | Type | Required | Default | Allowed values | Description |
+| --- | --- | --- | --- | --- | --- |
+| `--agent-name` | String | No |  |  | Name of the SRE Agent. |
+| `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
+| `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+| `--incident-id` | String | Yes |  |  | The incident's ID on its incident platform. For Azure Monitor, the alert's GUID or resource ID. |
+
+**Examples**
+
+- Show the thread for an incident
+
+  ```bash
+  az sre incident show -g myrg --agent-name myagent --incident-id <incident-id>
   ```
 
 ## `az sre instructions`
@@ -2036,7 +2241,7 @@ Show a sub-agent.
 
 Chat with an SRE Agent in conversation threads.
 
-These commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it. Reading threads takes any SRE Agent role; starting or continuing one takes Standard User or Administrator. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
+These CLI commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it. Reading threads takes any SRE Agent role; starting or continuing one takes Standard User or Administrator. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
 
 | Verb | Exact syntax |
 | --- | --- |
@@ -2052,7 +2257,7 @@ These commands call the agent's own API, so the agent must be running and you ne
 
 Start a thread and wait for the agent's reply.
 
-Prints the thread's ID, the agent's state and its reply. With --no-wait it prints the new thread as soon as it exists; run 'az sre thread wait' to wait for the reply later. --subagent sends only the first message to that subagent; later messages go to the main agent. If the agent has no subagent by that name, the command fails before it sends the message. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
+Prints the thread's ID, the agent's state and its reply. With --no-wait it prints the new thread as soon as it exists; run 'az sre thread wait' to wait for the reply later. --subagent sends only the first message to that subagent; later messages go to the main agent. If the agent has no subagent by that name, the CLI command fails before it sends the message. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
 **Syntax**
 
@@ -2179,7 +2384,7 @@ Lists items such as agent commands that need approval and questions the agent as
 
 Send a message to a thread and wait for the agent's reply.
 
-The agent takes one message at a time. While it's still working on the thread, run 'az sre thread wait' first. When the agent is waiting for your answer to its question, the message answers it. When the agent is waiting for an approval, the message cancels the pending approvals and the commands waiting on them, so the command asks first. --yes skips the question. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
+The agent takes one message at a time. While it's still working on the thread, run 'az sre thread wait' first. When the agent is waiting for your answer to its question, the message answers it. When the agent is waiting for an approval, the message cancels the pending approvals and the agent commands waiting on them, so the CLI command asks first. While an approved agent command runs, the thread reads PendingApproval although nothing waits for a decision. The CLI command then waits up to 10 minutes for the agent command to end, and fails without sending the message if it still runs then. When the thread reads PendingApproval with nothing running or waiting, the CLI command checks it again every second, and asks only if it still reads that way after 60 seconds. --yes skips the question and both waits. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
 **Syntax**
 
@@ -2193,7 +2398,7 @@ The agent takes one message at a time. While it's still working on the thread, r
 | `--message` | String | Yes |  |  | The message to send. To pass a value that starts with ' or is exactly null or ??, see https://aka.ms/cli-shorthand. |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
 | `--no-wait` | Flag | No |  |  | Return as soon as the service accepts the message, without waiting for the agent's reply. |
-| `--yes`, `-y` | Flag | No |  |  | Send without asking first when the agent is waiting for an approval, which the message cancels. |
+| `--yes`, `-y` | Flag | No |  |  | Send without checking first: don't ask when the agent is waiting for an approval, which the message cancels, and don't wait for an approved agent command that runs. |
 
 **Examples**
 
@@ -2237,7 +2442,7 @@ Needs a running agent and any SRE Agent role on it: Reader, Standard User, Autho
 
 Wait until the agent stops working on a thread.
 
-Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the command says so. The command fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message after 60 seconds. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the CLI command says so. While an approved agent command runs, the thread reads PendingApproval, and the CLI command keeps waiting. It fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message after 60 seconds. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
 **Syntax**
 

@@ -725,8 +725,9 @@ _SIGNED_IN_PRINCIPAL_TYPES = {"user": "User", "serviceprincipal": "ServicePrinci
 
 def _decode_jwt_claims(token):
     """Read a JWT's payload claims without verifying its signature. Only
-    used on our own Azure Resource Manager token, so no trust decision rests
-    on it. Never includes the token in errors."""
+    used on access tokens that Azure CLI got for the signed-in account, to
+    read that account's own claims, so no trust decision rests on it. Never
+    includes the token in errors."""
     parts = token.split(".") if isinstance(token, str) else []
     if len(parts) != 3:
         raise ValueError("not a JWT")
@@ -736,6 +737,17 @@ def _decode_jwt_claims(token):
     if not isinstance(claims, dict):
         raise ValueError("JWT payload is not an object")
     return claims
+
+
+def _token_object_id(token):
+    """Return (claims, object_id) for the signed-in account's access token:
+    its claims, and its `oid` claim, the account's object ID, or None if
+    that's missing or blank. Raises ValueError if the token can't be
+    decoded. Shared by _resolve_signed_in_principal and the agent command
+    decisions in data_plane.py, which each word their own errors."""
+    claims = _decode_jwt_claims(token)
+    object_id = claims.get("oid")
+    return claims, object_id if isinstance(object_id, str) and object_id.strip() else None
 
 
 def _resolve_signed_in_principal(cli_ctx):
@@ -752,13 +764,12 @@ def _resolve_signed_in_principal(cli_ctx):
     token_result = invoke("account", "get-access-token")
     token = token_result.get("accessToken") if isinstance(token_result, dict) else None
     try:
-        claims = _decode_jwt_claims(token)
+        claims, object_id = _token_object_id(token)
     except Exception:  # pylint: disable=broad-except
         raise CLIError(  # pylint: disable=raise-missing-from
             "Could not read your object ID: the Azure Resource Manager access token from "
             "'az account get-access-token' could not be decoded.")
-    object_id = claims.get("oid")
-    if not isinstance(object_id, str) or not object_id.strip():
+    if object_id is None:
         raise CLIError(
             "Could not read your object ID: the Azure Resource Manager access token from "
             "'az account get-access-token' has no 'oid' claim.")

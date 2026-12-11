@@ -1,5 +1,9 @@
-"""Data-plane `sre thread` commands, run through the real Azure CLI with a fake network."""
+"""Data-plane `sre thread` CLI commands, run through the real Azure CLI with a fake network.
 
+AgentApiTestCase, the harness, is shared with the tests of the other data-plane CLI command groups.
+"""
+
+import base64
 import io
 import json
 import logging
@@ -28,6 +32,10 @@ from azext_sre import COMMAND_LOADER_CLS, agent_api, data_plane
 SUBSCRIPTION = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 ARM_SCOPE = "https://management.core.windows.net//.default"
 DATA_PLANE_SCOPE = "https://azuresre.dev/.default"
+# The signed-in account's object ID, the oid claim of its data-plane token.
+CALLER = "99999999-8888-7777-6666-555555555555"
+DATA_PLANE_TOKEN = "e30.{}.sig".format(
+    base64.urlsafe_b64encode(json.dumps({"oid": CALLER}).encode()).decode().rstrip("="))
 ENDPOINT = "https://myagent.hash.eastus2.azuresre.ai"
 THREAD = "11111111-2222-3333-4444-555555555555"
 # The message ID the service returns for a sent message.
@@ -40,6 +48,16 @@ NOT_FOUND = {"type": "https://tools.ietf.org/html/rfc9110#section-15.5.5", "titl
 
 def _message(role, text, **fields):
     return {"id": "m", "author": {"role": role}, "text": text, **fields}
+
+
+def _tool_approval(tool, status="Pending", command=None):
+    """A message holding an approval for a tool call, as a live run's did."""
+    return _message("SREAgent", "", approval={
+        "id": "44444444-5555-4666-8777-888888888888", "status": status, "command": command,
+        "description": f"Tool '{tool}' requires approval before execution.",
+        "display": {"toolName": tool, "parameters": [{"name": "revisionName", "value": "ca-api--0000001",
+                                                       "redacted": False, "truncated": False, "unavailable": False}]},
+        "approveScope": "none", "oboTokenScope": "https://management.core.windows.net/.default"})
 
 
 def _numbered_id(number):
@@ -63,6 +81,22 @@ def _pages(items, writing=None, writing_counts=True, state=None):
         if writing is not None:
             page = [writing, *items[skip:skip + max(top - 1, 0)]] if writing_counts else [writing, *page]
         return 200, {"value": page, **({"state": state} if state else {})}
+    return answer
+
+
+def _thread_states(*states):
+    """An answer to a thread's message requests that moves to the next of states at each check of the state (top=0),
+    each a state and the thread's messages from then on, and keeps the last one. A list request pages through the
+    messages of the current state."""
+    states = list(states)
+    current = []
+
+    def answer(query):
+        top, skip = int(query["top"][0]), int(query.get("skip", ["0"])[0])
+        if not top:
+            current[:] = [states.pop(0) if len(states) > 1 else states[0]]
+        state, messages = current[0]
+        return 200, {"value": messages[skip:skip + top], "state": state}
     return answer
 
 
@@ -96,11 +130,12 @@ def _sends_to_agent_api(command_cls):
 class _Credential:
     def get_token(self, *scopes, **kwargs):
         del kwargs
-        token = {ARM_SCOPE: "arm-token", DATA_PLANE_SCOPE: "data-plane-token"}[scopes[0]]
+        token = {ARM_SCOPE: "arm-token", DATA_PLANE_SCOPE: DATA_PLANE_TOKEN}[scopes[0]]
         return AccessToken(token, int(time.time()) + 3600)
 
 
-class ThreadCommandTests(unittest.TestCase):
+class AgentApiTestCase(unittest.TestCase):
+    """Runs 'az sre ...' CLI commands through the real Azure CLI against a fake ARM and a fake agent API."""
 
     def setUp(self):
         stack = ExitStack()
@@ -137,6 +172,8 @@ class ThreadCommandTests(unittest.TestCase):
         stack.enter_context(patch.object(agent_api, "time", types.SimpleNamespace(sleep=self.retry_waits)))
         stack.enter_context(patch("azure.core.pipeline.transport.HttpTransport.sleep"))
         self.requests = []
+        # The (connect, read) timeout of each request, in the same order.
+        self.timeouts = []
         self.endpoint = ENDPOINT
         # What the ARM lookup of the agent answers: (status, body).
         self.arm = None
@@ -149,14 +186,16 @@ class ThreadCommandTests(unittest.TestCase):
 
     def _use_a_fake_clock(self, step=None):
         """Make the commands' waits move a clock that their time.monotonic reads, instead of waiting: by the seconds
-        each wait asks for, or by step."""
+        each wait asks for, or by step. Returns the clock, a list holding the time, so that a test can move it too, as
+        a request that takes a while would."""
         clock = [0.0]
         self.sleep.side_effect = lambda seconds: clock.__setitem__(0, clock[0] + (step or seconds))
         data_plane.time.monotonic = lambda: clock[0]
+        return clock
 
     def _send(self, request, **kwargs):
-        del kwargs
         self.requests.append(request)
+        self.timeouts.append(kwargs.get("timeout"))
         url = urlparse(request.url)
         content_type, headers = "application/json", {}
         if url.hostname == "management.azure.com":
@@ -167,7 +206,7 @@ class ThreadCommandTests(unittest.TestCase):
             status, body = self.arm or (200, {"location": "eastus2", "properties": {"agentEndpoint": self.endpoint}})
         else:
             self.assertEqual(f"https://{url.hostname}", ENDPOINT)
-            self.assertEqual(request.headers["Authorization"], "Bearer data-plane-token")
+            self.assertEqual(request.headers["Authorization"], f"Bearer {DATA_PLANE_TOKEN}")
             self.assertNotIn("api-version", url.query)
             responses = self.routes[(request.method, url.path)]
             response = responses.pop(0) if len(responses) > 1 else responses[0]
@@ -192,13 +231,17 @@ class ThreadCommandTests(unittest.TestCase):
         response.url = request.url
         return response
 
-    def _run(self, *arguments, target=TARGET):
+    def _run(self, *arguments, target=TARGET, group="thread"):
         output, errors, printed = io.StringIO(), io.StringIO(), io.StringIO()
         capture = logging.StreamHandler(errors)
         capture.setLevel(logging.WARNING)
         with redirect_stdout(output), redirect_stderr(printed), \
                 patch.object(logging.getLogger("cli"), "handlers", [capture]):
-            code = get_default_cli().invoke(["sre", "thread", *arguments, *target], out_file=output)
+            try:
+                code = get_default_cli().invoke(["sre", *group.split(), *arguments, *target], out_file=output)
+            except SystemExit as ex:
+                # Azure CLI exits this way when it rejects the arguments.
+                code = ex.code
         # What the command printed to stderr apart from its log, such as the advice Azure CLI gives with an error.
         self.stderr = printed.getvalue()
         return code, output.getvalue(), errors.getvalue()
@@ -225,6 +268,9 @@ class ThreadCommandTests(unittest.TestCase):
             self.fail(f"{len(actual)} items, expected {len(expected)}; they first differ at index {first}: "
                       f"{actual[first:first + 1]} instead of {expected[first:first + 1]}")
 
+
+class ThreadCommandTests(AgentApiTestCase):
+
     def test_list_sends_the_newest_first_order_unless_told_otherwise(self):
         # Without orderby the service lists the oldest threads first.
         self._route("GET", THREADS, (200, {"value": [{"id": THREAD, "futureField": {"kept": True}}]}))
@@ -247,8 +293,8 @@ class ThreadCommandTests(unittest.TestCase):
         self._route("GET", THREADS, _pages(threads))
         code, output, errors = self._run("list", "--top", "2")
         self.assertEqual((code, json.loads(output)), (0, threads[:2]), errors)
-        self.assertIn("There are more threads than the 2 listed. Run the same command with --skip 2 to list the next "
-                      "ones, or with a larger --top.", errors)
+        self.assertIn("There are more threads than the 2 listed. Run the same CLI command with --skip 2 to list the "
+                      "next ones, or with a larger --top.", errors)
         # No warning when the threads end at exactly --top, when the request is capped at the largest top, or for
         # --top 0, which still asks for none.
         for top, listed in (("3", threads), ("2147483647", threads), ("0", [])):
@@ -652,13 +698,17 @@ class ThreadCommandTests(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertIn("Operation cancelled", errors)
         self.assertIn(f"approval on thread '{THREAD}' before it runs: az group update -n rg. Sending a message cancels "
-                      "the pending approvals and the commands waiting on them", prompt.call_args.args[0])
+                      "the pending approvals and the agent commands waiting on them", prompt.call_args.args[0])
         self.assertNotIn("POST", [call[0] for call in self._calls()])
 
         with patch("knack.prompting.prompt_y_n", side_effect=NoTTYException):
             code, _, errors = self._run(*send)
         self.assertNotEqual(code, 0)
-        self.assertIn("Use --yes", errors)
+        # Without a terminal, the error names what the message would cancel, and that --yes cancels it.
+        self.assertIn(f"Unable to prompt for confirmation as no tty available. The agent is waiting for an approval on "
+                      f"thread '{THREAD}' before it runs: az group update -n rg. Sending a message cancels the pending "
+                      "approvals and the agent commands waiting on them, and the agent works on your message instead. To "
+                      "send it anyway, which cancels them, use --yes.", errors)
         self.assertNotIn("POST", [call[0] for call in self._calls()])
 
         with patch("knack.prompting.prompt_y_n", return_value=True):
@@ -670,6 +720,26 @@ class ThreadCommandTests(unittest.TestCase):
             self._invoke(*send, "--yes")
         prompt.assert_not_called()
         self.assertEqual([call[:2] for call in self._calls()], [("POST", MESSAGES)])
+
+    def test_send_and_wait_name_every_command_waiting_in_the_thread(self):
+        # Like 'approval list', they name an agent command waiting before the last user message too, and what each
+        # waits for: authorization, or an approval of a tool call.
+        authorizing = _message("SREAgent", "", azCliExecution={"status": "PendingAuthorization",
+                                                                "command": "az group update -n rg"})
+        self._route("GET", MESSAGES, _pages([
+            _message("User", "Tag it"), authorizing, _message("User", "Any news?"),
+            _tool_approval("RestartContainerApp")], state="PendingApproval"))
+        authorization = f"The agent is waiting on thread '{THREAD}' for authorization to run: az group update -n rg."
+        tool = (f"The agent is waiting for an approval on thread '{THREAD}' that isn't an agent command, before it "
+                "uses: RestartContainerApp.")
+        with patch("knack.prompting.prompt_y_n", return_value=False) as prompt:
+            self._run("send", "-t", THREAD, "--message", "Stop", "--no-wait")
+        self.assertIn(f"{authorization} {tool} Sending a message cancels", prompt.call_args.args[0])
+
+        code, _, errors = self._run("wait", "-t", THREAD)
+        self.assertEqual(code, 0, errors)
+        self.assertIn(authorization, errors)
+        self.assertIn(tool, errors)
 
     def test_send_returns_the_reply_to_the_message(self):
         self._route("POST", MESSAGES, (201, {"id": "00000000-0000-0000-0000-000000000000", "text": "And?"}))
@@ -769,8 +839,166 @@ class ThreadCommandTests(unittest.TestCase):
         code, output, errors = self._run("wait", "-t", THREAD)
         self.assertEqual(code, 0, errors)
         self.assertEqual(json.loads(output)["state"], "PendingApproval")
-        self.assertIn("before it runs: az group update -n rg; kubectl rollout restart deployment/web", errors)
-        self.assertIn("az sre thread list-needs-attention", errors)
+        self.assertIn("before it runs: az group update -n rg. 'az sre approval list' lists the agent commands waiting "
+                      "for approval", errors)
+        # An agent command that the agent's own identity couldn't run waits for authorization, not for an approval
+        # before it runs.
+        self.assertIn(f"The agent is waiting on thread '{THREAD}' for authorization to run: kubectl rollout restart "
+                      "deployment/web. The agent's own identity couldn't run it, so 'az sre approval approve "
+                      "--use-my-permissions' runs it once with your own Azure permissions;", errors)
+        self.assertNotIn("before it runs: az group update -n rg; kubectl", errors)
+
+    def test_wait_points_to_the_portal_for_other_approvals(self):
+        # A tool call waits for an approval that the 'approval' CLI commands can't decide.
+        for messages, said in (
+                ([_message("User", "Restart it"), _tool_approval("RestartContainerApp")],
+                 f"The agent is waiting for an approval on thread '{THREAD}' that isn't an agent command, before it "
+                 "uses: RestartContainerApp. Approve or reject it in the SRE Agent portal."),
+                ([_message("User", "Tag it"), _tool_approval("RunAzCliWriteCommands", command="az tag update")],
+                 "before it uses: RunAzCliWriteCommands (az tag update). Approve or reject it in the SRE Agent portal.")):
+            with self.subTest(said=said):
+                self._route("GET", MESSAGES, (200, {"value": messages, "state": "PendingApproval"}))
+                code, _, errors = self._run("wait", "-t", THREAD)
+                self.assertEqual(code, 0, errors)
+                self.assertIn(said, errors)
+                self.assertNotIn("az sre approval", errors)
+
+    def test_wait_keeps_checking_a_pending_approval_with_nothing_waiting(self):
+        # After an approved agent command has run, the thread can still read PendingApproval with nothing waiting for
+        # about a second, until the agent goes on. So wait keeps checking, and gives the reply that follows.
+        ran = _message("SREAgent", "", azCliExecution={"status": "Completed", "command": "az group update -n rg"})
+        asked = [_message("User", "Tag it"), ran]
+        self._use_a_fake_clock()
+        self._route("GET", MESSAGES, _thread_states(
+            ("PendingApproval", asked), ("Idle", [*asked, _message("SREAgent", "Tagged.")])))
+        code, output, errors = self._run("wait", "-t", THREAD)
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(json.loads(output), {"threadId": THREAD, "state": "Idle", "reply": "Tagged."})
+        self.assertNotIn("approval", errors)
+
+        # A thread that still reads that way after 60 seconds gets the warning that points to the portal.
+        self._route("GET", MESSAGES, _thread_states(("PendingApproval", asked)))
+        self.sleep.reset_mock()
+        code, output, errors = self._run("wait", "-t", THREAD, "--interval", "25")
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(json.loads(output)["state"], "PendingApproval")
+        self.assertIn(f"The agent is waiting for an approval on thread '{THREAD}', but no agent command or tool call "
+                      "in its messages waits for one. Approve or reject that approval in the SRE Agent portal.", errors)
+        self.assertEqual([call.args for call in self.sleep.call_args_list], [(25,), (25,), (10,)])
+
+        # When --timeout comes first, the wait fails, as every wait that --timeout ends does.
+        self.sleep.reset_mock()
+        code, _, errors = self._run("wait", "-t", THREAD, "--timeout", "10", "--interval", "4")
+        self.assertNotEqual(code, 0)
+        self.assertIn(f"The agent was still working on thread '{THREAD}' after 10 seconds.", errors)
+        self.assertEqual([call.args for call in self.sleep.call_args_list], [(4,), (4,), (2,)])
+
+        # The 60 seconds start again when the thread reads that way again after the agent went on.
+        self._route("GET", MESSAGES, _thread_states(
+            ("PendingApproval", asked), *[("Processing", asked)] * 59, *[("PendingApproval", asked)] * 10,
+            ("Idle", [*asked, _message("SREAgent", "Tagged.")])))
+        self.assertEqual(self._invoke("wait", "-t", THREAD)["reply"], "Tagged.")
+
+    def test_send_asks_about_a_pending_approval_with_nothing_waiting_only_after_a_minute(self):
+        # As for wait, a thread that reads PendingApproval with nothing waiting may only not have gone on yet.
+        ran = _message("SREAgent", "", azCliExecution={"status": "Completed", "command": "az group update -n rg"})
+        asked = [_message("User", "Tag it"), ran]
+        send = ("send", "-t", THREAD, "--message", "And?", "--no-wait")
+        self._use_a_fake_clock()
+        self._route("POST", MESSAGES, (201, {"id": EMPTY_ID, "text": "And?"}))
+        self._route("GET", MESSAGES, _thread_states(("PendingApproval", asked), ("Processing", asked)))
+        with patch("knack.prompting.prompt_y_n") as prompt:
+            self._invoke(*send)
+        prompt.assert_not_called()
+        self.assertEqual(self._calls()[-1][:2], ("POST", MESSAGES))
+
+        # After 60 seconds of it, send asks before it cancels whatever the agent waits for.
+        self.requests.clear()
+        self.sleep.reset_mock()
+        self._route("GET", MESSAGES, _thread_states(("PendingApproval", asked)))
+        with patch("knack.prompting.prompt_y_n", return_value=False) as prompt:
+            code, _, errors = self._run(*send)
+        self.assertNotEqual(code, 0)
+        self.assertIn("Operation cancelled", errors)
+        self.assertEqual(prompt.call_args.args[0], f"The agent is waiting for an approval on thread '{THREAD}'. "
+                         "Sending a message cancels the pending approvals and the agent commands waiting on them, and "
+                         "the agent works on your message instead. Send it anyway?")
+        self.assertNotIn("POST", [call[0] for call in self._calls()])
+        self.assertEqual(sum(call.args[0] for call in self.sleep.call_args_list), 60)
+
+    def test_wait_keeps_waiting_while_an_approved_agent_command_runs(self):
+        # The thread reads PendingApproval for as long as an approved agent command runs, which can take minutes, and
+        # the agent command's status is then Running. That's the agent working, as during Processing.
+        running = _message("SREAgent", "", azCliExecution={"status": "Running", "command": "az group wait -n rg"})
+        ran = _message("SREAgent", "", azCliExecution={"status": "Completed", "command": "az group wait -n rg"})
+        user = _message("User", "Wait for the tag")
+        self._use_a_fake_clock()
+        self._route("GET", MESSAGES, _thread_states(
+            *[("PendingApproval", [user, running])] * 90, ("Processing", [user, ran]),
+            ("Idle", [user, ran, _message("SREAgent", "The tag is there.")])))
+        code, output, errors = self._run("wait", "-t", THREAD)
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(json.loads(output), {"threadId": THREAD, "state": "Idle", "reply": "The tag is there."})
+        self.assertNotIn("approval", errors)
+
+        # A message sent during the run, which the agent hasn't answered yet, doesn't change that.
+        later = _message("User", "And then?")
+        self._route("GET", MESSAGES, _thread_states(
+            *[("PendingApproval", [user, running, later])] * 90, ("Processing", [user, ran, later]),
+            ("Idle", [user, ran, later, _message("SREAgent", "Nothing else.")])))
+        self.assertEqual(self._invoke("wait", "-t", THREAD)["reply"], "Nothing else.")
+
+        # As during Processing, it fails when --timeout comes first.
+        self._route("GET", MESSAGES, _thread_states(("PendingApproval", [user, running])))
+        code, _, errors = self._run("wait", "-t", THREAD, "--timeout", "100")
+        self.assertNotEqual(code, 0)
+        self.assertIn(f"The agent was still working on thread '{THREAD}' after 100 seconds.", errors)
+
+        # An agent command that waits for a decision still ends the wait at once, although another one runs.
+        pending = _message("SREAgent", "", azCliExecution={"status": "Pending", "command": "az group update -n rg"})
+        self._route("GET", MESSAGES, (200, {"value": [user, running, pending], "state": "PendingApproval"}))
+        code, _, errors = self._run("wait", "-t", THREAD)
+        self.assertEqual(code, 0, errors)
+        self.assertIn(f"The agent is waiting for an approval on thread '{THREAD}' before it runs: az group update -n "
+                      "rg.", errors)
+
+    def test_send_waits_for_an_approved_agent_command_that_runs(self):
+        # Nothing waits for a decision while an approved agent command runs, so send doesn't ask. It sends once the
+        # agent command has ended, since what the agent does with a message sent during the run is unknown.
+        earlier = _message("SREAgent", "", azCliExecution={"status": "Completed", "command": "az group show -n rg"})
+        running = _message("SREAgent", "", azCliExecution={"status": "Running", "command": "az group wait -n rg"})
+        ran = _message("SREAgent", "", azCliExecution={"status": "Completed", "command": "az group wait -n rg"})
+        user = _message("User", "Wait for the tag")
+        send = ("send", "-t", THREAD, "--message", "And?", "--no-wait")
+        self._use_a_fake_clock()
+        self._route("POST", MESSAGES, (201, {"id": EMPTY_ID, "text": "And?"}))
+        # The agent command runs for 90 seconds. Before it, the thread reads PendingApproval with nothing waiting for
+        # 10 seconds, and after it for 55. Neither stretch lasts the 60 seconds before the question.
+        self._route("GET", MESSAGES, _thread_states(
+            *[("PendingApproval", [user, earlier])] * 10, *[("PendingApproval", [user, earlier, running])] * 90,
+            *[("PendingApproval", [user, earlier, ran])] * 55, ("Processing", [user, earlier, ran])))
+        with patch("knack.prompting.prompt_y_n") as prompt:
+            self._invoke(*send)
+        prompt.assert_not_called()
+        self.assertEqual([call[0] for call in self._calls()].count("POST"), 1)
+        self.assertEqual(self._calls()[-1][:2], ("POST", MESSAGES))
+        self.assertEqual(sum(call.args[0] for call in self.sleep.call_args_list), 155)
+
+        # If the agent command still runs after 10 minutes, send fails as for a busy thread, without sending. Here the
+        # clock moves a minute at each check.
+        self.requests.clear()
+        self.sleep.reset_mock()
+        self._use_a_fake_clock(step=60)
+        self._route("GET", MESSAGES, _thread_states(("PendingApproval", [user, running])))
+        with patch("knack.prompting.prompt_y_n") as prompt:
+            code, _, errors = self._run(*send)
+        prompt.assert_not_called()
+        self.assertNotEqual(code, 0)
+        self.assertIn(f"The agent is still working on thread '{THREAD}', so it can't take another message yet. Run "
+                      f"'az sre thread wait --thread-id {THREAD}' with the same agent options, then send the message "
+                      "again.", errors)
+        self.assertNotIn("POST", [call[0] for call in self._calls()])
+        self.assertEqual(self.sleep.call_count, 10)
 
     def test_wait_says_how_to_answer_a_question(self):
         question = _message("SREAgent", "Question: Red or blue?", userQuestion={
@@ -841,7 +1069,7 @@ class ThreadCommandTests(unittest.TestCase):
             self._run("send", "-t", THREAD, "--message", "Stop", "--no-wait")
         self.assertIn(f"before it runs: {shown}. Sending a message", prompt.call_args.args[0])
         _, _, errors = self._run("wait", "-t", THREAD)
-        self.assertIn(f"before it runs: {shown}. 'az sre thread list-needs-attention'", errors)
+        self.assertIn(f"before it runs: {shown}. 'az sre approval list", errors)
 
         question = _message("SREAgent", "", userQuestion={
             "question": "Which one?\n\tred\x1b[8m or blue", "status": "Pending", "options": [{"label": "Red\r"}]})
