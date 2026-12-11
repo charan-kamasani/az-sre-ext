@@ -1553,8 +1553,8 @@ def _flags(text):
 
 
 def _tool_call_fields(record):
-    """What 'approval list' and 'show' add to a tool approval: kind toolCall, the call as command, and its tool as
-    toolName. The record's own toolName is null: the tool is under display."""
+    """What 'approval list' and 'show' add to a tool approval: the fields kind (toolCall), command (the call) and
+    toolName (its tool). The record's own toolName is null: the tool is under display."""
     display = record.get("display") if isinstance(record.get("display"), dict) else {}
     return {"kind": "toolCall", "command": _tool_call_text(record), "toolName": display.get("toolName")}
 
@@ -1675,7 +1675,7 @@ class _ApprovalShowCommand(_OnApproval, _AgentDataPlaneCommand, _GeneratedApprov
 class ApprovalShow(_OnApproval, _AgentDataPlaneCommand, _GeneratedApprovalShowCommand):
     __doc__ = f"""Show an agent command or a tool approval.
 
-    Finds --approval-id in the thread's messages, whether or not it still waits for approval. For an agent command, it shows its status from the agent and, once it has run, its output: for example, to check on an agent command after 'az sre approval approve' stopped waiting for it. For a tool call, it shows the approval as the agent recorded it, with its status and, once it's decided, who decided it and when, and adds kind toolCall, the tool as toolName and the call as command, as 'az sre approval list' gives them.
+    Finds --approval-id in the thread's messages, whether or not it still waits for approval. For an agent command, it shows its status from the agent and, once it has run, its output: for example, to check on an agent command after 'az sre approval approve' stopped waiting for it. For a tool call, it shows the approval as the agent recorded it, with its status and, once it's decided, who decided it and when, and adds the fields kind (toolCall), toolName (the tool) and command (the call), as 'az sre approval list' gives them.
     {READ_ROLE_HELP}
 
     :example: Check on an agent command after its approval stopped waiting
@@ -2047,7 +2047,7 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
                 else " The agent command contains invisible or control characters, shown as escapes.")
         if _arg_value(self.ctx.args.allow_in_thread):
             logger.warning("--allow-in-thread applies only to a tool call. Approving agent command '%s' approves only "
-                           "that command.", execution.get("id"))
+                           "that agent command.", execution.get("id"))
         if execution.get("status") != "PendingAuthorization":
             if _arg_value(self.ctx.args.use_my_permissions):
                 logger.warning(
@@ -2162,9 +2162,9 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
         """For an agent command, its status once the wait for it ends (see _command_outcome).
 
         For a tool approval, the record once it shows the decision, as _DecidesOnCommand._outcome reads it. Approving a
-        tool call with a command field, such as an Azure CLI write, doesn't run that command: the agent then runs it
-        as an agent command. So that agent command is waited for the same way, and approve exits with code 0 only when
-        it completed."""
+        tool call with a command field, such as an Azure CLI write, doesn't run what the field holds: the agent then
+        runs it as an agent command. So that agent command is waited for the same way, and approve exits with code 0
+        only when it completed."""
         if self._tool_approval is None:
             return self._command_outcome()
         approval = super()._outcome()
@@ -2835,7 +2835,7 @@ class ResponsePlanPreview(_AgentDataPlaneCommand, _GeneratedResponsePlanPreview)
                     len(incidents), _arg_value(args.days))
             incidents = [item for item in incidents if _contains_keyword(item, keywords)]
         if len(incidents) > top:
-            logger.warning("More incidents match than the %s listed. Run the command with a larger --top to list "
+            logger.warning("More incidents match than the %s listed. Run the CLI command with a larger --top to list "
                            "more.", top)
         incidents.sort(key=lambda item: str(item.get("createdAt") or ""), reverse=True)
         self._incidents = incidents[:top]

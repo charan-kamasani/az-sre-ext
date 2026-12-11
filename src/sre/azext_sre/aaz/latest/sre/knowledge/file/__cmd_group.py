@@ -18,7 +18,7 @@ from azure.cli.core.aaz import *
 class __CMDGroup(AAZCommandGroup):
     """List and delete the files in an SRE Agent's memory.
 
-    The agent's memory holds the files of knowledge sources and files uploaded directly to the agent's API. These commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it: listing takes Reader, Standard User or Administrator, and deleting takes Administrator. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
+    The agent's memory holds the files of knowledge sources and files uploaded directly to the agent's API. These CLI commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it: listing takes Reader, Standard User or Administrator, and deleting takes Administrator. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
     """
     pass
 

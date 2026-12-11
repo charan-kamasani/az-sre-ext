@@ -73,7 +73,7 @@ def _tool_call_messages(*approvals, state="PendingApproval", then=()):
 
 def _started(status="Running", command=TAG_WRITE, **fields):
     """The agent command that the agent started for an approved tool call, as in a live check: with the call's command
-    and agentContextId, and a toolCallId of its own."""
+    field and agentContextId, and a toolCallId of its own."""
     return _execution(STARTED, status, command, **{"agentContextId": CONTEXT, "toolCallId": "call_1", **fields})
 
 
@@ -119,7 +119,7 @@ class ApprovalCommandTests(AgentApiTestCase):
                            "state": "PendingApproval"}))
         code, output, errors = self._run("list", group="approval")
         self.assertEqual(code, 0, errors)
-        # A tool call is listed with its tool and parameters, as there's no command.
+        # A tool call is listed with its tool and parameters, as there's no command field.
         tool_call = {"threadId": QUIET_THREAD, "id": "44444444-5555-4666-8777-888888888888", "kind": "toolCall",
                      "status": "Pending", "command": "RestartContainerApp(revisionName=ca-api--0000001)",
                      "description": "Tool 'RestartContainerApp' requires approval before execution.",
@@ -704,7 +704,7 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertEqual(self._invoke("list", "-t", THREAD, group="approval"), [
             {**listed, "id": TOOL_APPROVAL, "status": "Pending", "command": TAG_WRITE, "requiredScopes": None,
              "toolName": "RunAzCliWriteCommands"},
-            # Without a command, its tool and parameters; waiting for authorization, the scope it would run with.
+            # Without a command field, its tool and parameters; waiting for authorization, the scope it would run with.
             {**listed, "id": SECOND_COMMAND, "status": "PendingAuthorization", "command": "RestartContainerApp(name=web)",
              "requiredScopes": ARM, "toolName": "RestartContainerApp"}])
 
@@ -721,7 +721,7 @@ class ApprovalCommandTests(AgentApiTestCase):
         # An agent command's status comes from its own route, which has its output.
         self.assertEqual(self._invoke("show", "-t", THREAD, "--approval-id", COMMAND, group="approval"),
                          {"id": COMMAND, "status": "Completed", "output": "web-1 Running"})
-        # A tool approval is the record, with kind, toolName and command as 'approval list' gives them.
+        # A tool approval is the record, with the fields kind, toolName and command as 'approval list' gives them.
         self.assertEqual(self._invoke("show", "-t", THREAD, "--approval-id", TOOL_APPROVAL, group="approval"),
                          {**approval, "kind": "toolCall", "toolName": "RunAzCliWriteCommands", "command": TAG_WRITE})
         self.assertEqual(self._invoke("show", "-t", THREAD, "--approval-id", SECOND_COMMAND, group="approval"),
@@ -798,8 +798,8 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertEqual(post.headers["x-sreagent-obo-scope"], ARM)
 
     def test_approve_of_a_tool_call_exits_0_only_when_its_command_completes(self):
-        # Approving the call doesn't run its command: the agent then runs it as an agent command, which can fail, or
-        # wait for authorization when the agent's identity lacks the permission, as in a live check.
+        # Approving the call doesn't run its command field: the agent then runs it as an agent command, which can
+        # fail, or wait for authorization when the agent's identity lacks the permission, as in a live check.
         approve = ("approve", "-t", THREAD, "--approval-id", TOOL_APPROVAL, "--yes")
         self._route("POST", DECISION, (200, {"status": "Approved"}))
         self._use_a_fake_clock()
@@ -824,8 +824,8 @@ class ApprovalCommandTests(AgentApiTestCase):
                 self.assertEqual(output, "")
                 self.assertIn(said, errors)
 
-        # An agent command before the approval, or with another command or agent context, isn't the call's, so after
-        # NOT_STARTED_SECONDS approve can't tell whether the agent ran it.
+        # An agent command before the approval, or with another command field or agent context, isn't the call's, so
+        # after NOT_STARTED_SECONDS approve can't tell whether the agent ran it.
         earlier = _started("Completed")
         others = [_started("Completed", command="az group show -n rg"),
                   _started("Completed", agentContextId="00000000-1111-4222-8333-444444444444")]
@@ -961,7 +961,7 @@ class ApprovalCommandTests(AgentApiTestCase):
                 else:
                     self.assertEqual(json.loads(output), {"id": STARTED, **command})
                 if command is None:
-                    # It waited for the tool approval to show the decision, and not also for a command.
+                    # It waited for the tool approval to show the decision, and not also for an agent command.
                     self.assertEqual(self.sleep.call_count, data_plane.DECISION_SECONDS)
                 # The decision isn't sent again.
                 self.assertEqual([call[0] for call in self._calls()].count("POST"), 1)

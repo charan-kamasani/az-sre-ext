@@ -421,25 +421,26 @@ DATA_PLANE_GROUP_HELP = {
         "lines": [
             "Hooks are created for the whole agent with 'az sre hook create'. An on-demand hook runs only in the "
             "threads where it's turned on, and an always-on hook in every thread where it isn't turned off. These "
-            "commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it. "
-            f"Listing takes any SRE Agent role; turning a hook on or off takes {_WRITE_ROLES}. " + _AGENT_URL_HELP,
+            "CLI commands call the agent's own API, so the agent must be running and you need an SRE Agent role on "
+            f"it. Listing takes any SRE Agent role; turning a hook on or off takes {_WRITE_ROLES}. " + _AGENT_URL_HELP,
         ],
     },
     ("sre", "knowledge", "file"): {
         "short": "List and delete the files in an SRE Agent's memory.",
         "lines": [
             "The agent's memory holds the files of knowledge sources and files uploaded directly to the agent's API. "
-            "These commands call the agent's own API, so the agent must be running and you need an SRE Agent role on "
-            f"it: listing takes {_MEMORY_READ_ROLES}, and deleting takes {_ADMIN_ROLES}. " + _AGENT_URL_HELP,
+            "These CLI commands call the agent's own API, so the agent must be running and you need an SRE Agent role "
+            f"on it: listing takes {_MEMORY_READ_ROLES}, and deleting takes {_ADMIN_ROLES}. " + _AGENT_URL_HELP,
         ],
     },
     ("sre", "live-report"): {
         "short": "View the live reports an SRE Agent wrote.",
         "lines": [
             "A live report is a web page the agent writes and saves when you ask it to in a thread, such as with 'az "
-            "sre thread create'; it can query the agent's connectors each time it's opened. These commands list the "
-            "reports and their versions, give each report's link in the SRE Agent portal, and download a version's "
-            "HTML. They call the agent's own API, so the agent must be running and you need any SRE Agent role on "
+            "sre thread create'; it can query the agent's connectors each time it's opened. These CLI commands list "
+            "the reports and their versions, give each report's link in the SRE Agent portal, and download a "
+            "version's HTML. They call the agent's own API, so the agent must be running and you need any SRE Agent "
+            "role on "
             "it. " + _AGENT_URL_HELP,
         ],
     },
@@ -663,18 +664,17 @@ DATA_PLANE_COMMAND_HELP = {
             "agent can't get your permissions for the agent command, as for a scope its app isn't allowed to ask for, "
             "the error says so: approving it again won't help, so reject it or give the agent's own identity the "
             "permission instead.",
-            "For a tool call that runs a command, such as an Azure CLI write, the agent runs the command as an agent "
-            "command once the call is approved. approve then waits for that agent command the same way, prints its "
-            "status, and exits with code 0 only when it completes; it fails as above otherwise, and for "
-            "PendingAuthorization the error gives the command that approves that agent command with "
-            "--use-my-permissions. For a tool call without a command, it prints the approval as the agent recorded "
-            "the decision, and exit code 0 means only that the approval was recorded; 'az sre thread wait' waits for "
-            "the agent's reply. --allow-in-thread also lets the agent make later calls like it in the same thread "
-            "without asking: the calls that match the approval's promotionPattern, such as "
-            "RunAzCliWriteCommands(*az tag *). The question names the pattern; check how much it allows first. In a "
-            "lab, RunAzCliWriteCommands(*az containerapp *) let the agent redo, without asking, a change the user had "
-            "undone. A tool call without a promotionPattern can't be allowed that way, so approve refuses "
-            "--allow-in-thread for it.",
+            "For a tool call with a command field, such as an Azure CLI write, the agent runs it as an agent command "
+            "once the call is approved. approve then waits for that agent command the same way, prints its status, "
+            "and exits with code 0 only when it completes; it fails as above otherwise, and for PendingAuthorization "
+            "the error gives the CLI command that approves that agent command with --use-my-permissions. For a tool "
+            "call without a command field, it prints the approval as the agent recorded the decision, and exit code "
+            "0 means only that the approval was recorded; 'az sre thread wait' waits for the agent's reply. "
+            "--allow-in-thread also lets the agent make later calls like it in the same thread without asking: the "
+            "calls that match the approval's promotionPattern, such as RunAzCliWriteCommands(*az tag *). The "
+            "question names the pattern; check how much it allows first. In a lab, RunAzCliWriteCommands(*az "
+            "containerapp *) let the agent redo, without asking, a change the user had undone. A tool call without a "
+            "promotionPattern can't be allowed that way, so approve refuses --allow-in-thread for it.",
             _TEXT.TOOL_DECISION_USER_HELP,
             _ADMIN_ROLE_HELP,
         ],
@@ -729,9 +729,9 @@ DATA_PLANE_COMMAND_HELP = {
         "short": "Download a file the agent made in a thread.",
         "lines": [
             "The agent links the files it makes in a thread, such as charts and drafts, in its replies, with links "
-            "that start with /api/files/. --name takes that link, the path in it, or the file's name, and the command "
-            "saves the file to --file. Links to the agent's memories, which start with /api/files/memories/, can't be "
-            "downloaded.",
+            "that start with /api/files/. --name takes that link, the path in it, or the file's name, and the CLI "
+            "command saves the file to --file. Links to the agent's memories, which start with /api/files/memories/, "
+            "can't be downloaded.",
             _READ_ROLE_HELP,
         ],
     },
@@ -780,7 +780,7 @@ DATA_PLANE_COMMAND_HELP = {
             "--days limits how far back it looks, and --status the incidents' statuses. The incident platform "
             "decides what a status matches: with Azure Monitor, the alert's own state, which can differ from the "
             "status the list shows. In a live check, --status closed listed acknowledged incidents. "
-            "Without an incident platform, the command fails.",
+            "Without an incident platform, the CLI command fails.",
             "An incident's threadId in the list is null, even when the agent has a thread for it. To find that "
             "thread, pass the incident's id to 'az sre incident show --incident-id'.",
             _READ_ROLE_HELP,
@@ -792,9 +792,9 @@ DATA_PLANE_COMMAND_HELP = {
     ("sre", "live-report", "list"): {
         "short": "List the agent's live reports.",
         "lines": [
-            "Lists each report with its id, which the other 'az sre live-report' commands take, its current version "
-            "(currentVersionNumber) and the thread where the agent wrote it (authoringThreadId), which 'az sre "
-            "thread send' can ask for changes in.",
+            "Lists each report with its id, which the other 'az sre live-report' CLI commands take, its current "
+            "version (currentVersionNumber) and the thread where the agent wrote it (authoringThreadId), which 'az "
+            "sre thread send' can ask for changes in.",
             _READ_ROLE_HELP,
         ],
     },

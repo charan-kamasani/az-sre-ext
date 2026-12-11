@@ -18,7 +18,7 @@ from azure.cli.core.aaz import *
 class __CMDGroup(AAZCommandGroup):
     """View the live reports an SRE Agent wrote.
 
-    A live report is a web page the agent writes and saves when you ask it to in a thread, such as with 'az sre thread create'; it can query the agent's connectors each time it's opened. These commands list the reports and their versions, give each report's link in the SRE Agent portal, and download a version's HTML. They call the agent's own API, so the agent must be running and you need any SRE Agent role on it. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
+    A live report is a web page the agent writes and saves when you ask it to in a thread, such as with 'az sre thread create'; it can query the agent's connectors each time it's opened. These CLI commands list the reports and their versions, give each report's link in the SRE Agent portal, and download a version's HTML. They call the agent's own API, so the agent must be running and you need any SRE Agent role on it. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
     """
     pass
 
