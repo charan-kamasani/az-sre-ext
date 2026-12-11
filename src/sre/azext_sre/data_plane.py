@@ -565,11 +565,13 @@ def _is_prompt(message):
 
 
 def _answer_text(message):
-    """The text of the agent's answer in the message: "" for its reasoning, its notes on the way and its steps with
-    tools, and the rest without the data for the portal, such as a chart's."""
+    """The text of the agent's answer in the message: "" for its reasoning, its notes on the way, its steps with
+    tools, and the card of a tool approval, and the rest without the data for the portal, such as a chart's. A tool
+    approval's card says only "Approval Request for Processing Azure SRE Agent Request"; the warnings and 'approval
+    list' say what it waits for."""
     if str(message.get("messageType") or "").lower() in _NOT_ANSWER_TYPES:
         return ""
-    if any(message.get(field) for field in _TOOL_STEP_FIELDS):
+    if any(message.get(field) for field in (*_TOOL_STEP_FIELDS, _TOOL_APPROVAL_FIELD)):
         return ""
     text = message.get("text")
     return _PORTAL_DATA.sub("", text).strip() if isinstance(text, str) else ""
