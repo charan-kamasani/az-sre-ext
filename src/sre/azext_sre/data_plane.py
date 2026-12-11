@@ -63,8 +63,8 @@ import time
 from urllib.parse import quote, unquote, urlparse
 
 from azure.cli.core.aaz import (
-    AAZBoolArg, AAZCommand, AAZHttpOperation, AAZIntArg, AAZIntArgFormat, AAZListArg, AAZStrArg, AAZStrArgFormat,
-    AAZUuidArg, has_value, register_client, register_command)
+    AAZBoolArg, AAZHttpOperation, AAZIntArg, AAZIntArgFormat, AAZListArg, AAZStrArg, AAZStrArgFormat, AAZUuidArg,
+    has_value, register_client, register_command)
 from azure.cli.core.aaz.exceptions import AAZUnknownFieldError
 from azure.cli.core.azclierror import (
     AzureInternalError, CLIError, FileOperationError, InvalidArgumentValueError, MutuallyExclusiveArgumentError,
@@ -120,8 +120,8 @@ from .custom import (
     _arg_value, _check_agent_target, _check_connector_name, _is_azuresre_https_url, _is_knowledge_type,
     _token_object_id, _validate_agent_url)
 from .data_plane_text import (
-    APPROVAL_TIMEOUT_SECONDS, CANCEL_SECONDS, DEFAULT_THREAD_ORDER, NOT_STARTED_SECONDS, TEXT_VALUES_NOTE,
-    THREAD_FILTER_FIELDS, TOOL_DECISION_USER_HELP)
+    APPROVAL_TIMEOUT_SECONDS, CANCEL_SECONDS, DEFAULT_THREAD_ORDER, KNOWLEDGE_FILE_DELETE_STATEMENT,
+    NOT_STARTED_SECONDS, TEXT_VALUES_NOTE, THREAD_DELETE_STATEMENT, THREAD_FILTER_FIELDS, TOOL_DECISION_USER_HELP)
 from .roles import (
     ADMIN_ROLE_HELP, ADMIN_ROLES, CONNECTOR_READ_ROLES, CONNECTOR_WRITE_ROLES, MEMORY_READ_ROLES, READ_ROLE_HELP,
     READ_ROLES, SCHEDULED_TASK_ROLES, WRITE_ROLES)
@@ -1185,25 +1185,27 @@ class ThreadRename(_AgentDataPlaneCommand, _GeneratedThreadRename):
 
 class _AsksFirst:
     """For a CLI command with a question that --yes skips, such as a delete: knack's question before the CLI command
-    runs. Stdin at its end is handled as knack handles no terminal: the mixin warns that it can't ask, and Azure CLI
-    cancels the CLI command. Windows reports stdin from NUL as a terminal, so knack asks, and reading the answer gives
-    the end of input.
+    runs, with what it's about in the error without a terminal. Azure CLI's own error says only 'Use --yes'. Stdin at
+    its end counts as no terminal too: Windows reports stdin from NUL as a terminal, so knack asks, and reading the
+    answer gives the end of input.
 
-    QUESTION_ARGS names the arguments whose values fill the question's {placeholders}, such as the name of the file a
-    delete removes. knack asks before the CLI command runs, so the values come from what Azure CLI parsed.
+    QUESTION_ARGS names the arguments whose values fill the {placeholders} of the question and of REFUSAL, such as the
+    name of the file a delete removes. knack asks before the CLI command runs, so the values come from what Azure CLI
+    parsed. REFUSAL is the error's text after Azure CLI's "Unable to prompt for confirmation as no tty available."
 
     Put it before _AgentDataPlaneCommand in the bases, as every mixin goes, so that its _user_confirmed replaces
-    AAZCommand's. It calls AAZCommand's own to ask, so only the end of input is handled differently."""
+    knack's. An answer of no still returns False, so Azure CLI cancels the CLI command as it does for its own
+    question."""
 
     QUESTION_ARGS = ()
+    REFUSAL = None
 
     def _user_confirmed(self, confirmation, command_args):
-        question = confirmation.format(**{dest: _parsed_value(command_args, dest) for dest in self.QUESTION_ARGS})
+        values = {dest: _parsed_value(command_args, dest) for dest in self.QUESTION_ARGS}
         try:
-            return AAZCommand._user_confirmed(question, command_args)
-        except EOFError:
-            logger.warning("%s Use --yes.", _NO_TTY)
-            return False
+            return prompting.prompt_y_n(confirmation.format(**values))
+        except (prompting.NoTTYException, EOFError) as ex:
+            raise NoTTYError(f"{_NO_TTY} {self.REFUSAL.format(**values)}") from ex
 
 
 def _parsed_value(command_args, dest):
@@ -1218,6 +1220,8 @@ def _parsed_value(command_args, dest):
 class ThreadDelete(_AsksFirst, _AgentDataPlaneCommand, _GeneratedThreadDelete):
 
     ROLES = ADMIN_ROLES
+    QUESTION_ARGS = ("thread_id",)
+    REFUSAL = f"{THREAD_DELETE_STATEMENT} To delete it without the question, use --yes."
 
 
 class ThreadUpdate(_AgentDataPlaneCommand, _GeneratedThreadUpdate):
@@ -2528,6 +2532,7 @@ class KnowledgeFileDelete(_AsksFirst, _AgentDataPlaneCommand, _GeneratedKnowledg
 
     ROLES = ADMIN_ROLES
     QUESTION_ARGS = ("name",)
+    REFUSAL = f"{KNOWLEDGE_FILE_DELETE_STATEMENT} To delete it without the question, use --yes."
 
     def pre_operations(self):
         _check_path_name(_arg_value(self.ctx.args.name), "file name")

@@ -177,9 +177,10 @@ every field, such as each hook's long description and each Azure Monitor inciden
 
 A CLI command that asks first, such as `thread send` while the agent waits for an approval,
 `thread delete`, `knowledge file delete` or `approval approve`, fails without a terminal and
-changes nothing. It names the option that skips the question: `--yes`, or, for an agent command or
-tool call waiting for authorization, `--use-my-permissions`. Stdin at its end counts as no
-terminal: Windows reports stdin from NUL as a terminal, and reading it gives the end of input.
+changes nothing. Its error says what the question was about, and names the option that skips it:
+`--yes`, or, for an agent command or tool call waiting for authorization, `--use-my-permissions`.
+Stdin at its end counts as no terminal: Windows reports stdin from NUL as a terminal, and reading it
+gives the end of input.
 
 A 403 names the roles that can run the command. A 404 with an empty body says the agent may be
 stopped or still starting. Hints that would need the agent's ARM resource, such as
@@ -520,8 +521,10 @@ nothing, so the CLI treats a 204 as a missing thread and exits with code 3. Rena
 
 REST: `DELETE /api/v1/threads/{threadId}` returns 204. A missing thread returns 404. Deleting a
 thread also deletes the scheduled tasks bound to it, whose `threadId` is that thread: in a live
-check, such a task was gone from the agent's list and from Azure Resource Manager afterwards. So
-the confirmation prompt, Azure CLI's usual one, says so.
+check, such a task was gone from the agent's list and from Azure Resource Manager afterwards. A
+live report the agent wrote in the thread isn't deleted, and in a lab run it kept pointing to the
+deleted thread. So the question names the thread and says both, and so does the error without a
+terminal.
 
 ### az sre thread update (built)
 
@@ -1189,7 +1192,8 @@ REST: `DELETE /api/v1/agentmemory/document/{name}` returns 200
 `{"message": "Document '<name>' deleted successfully"}`, and the file is no longer listed. Again,
 or for a name that isn't there, 404 `{"error": "Document '<name>' not found or could not be
 deleted"}`. `GET` on that path returns 404. The command asks first, naming the file, since the
-agent no longer finds its content; a knowledge source itself is deleted with `knowledge delete`.
+agent no longer finds its content, and so does its error without a terminal; a knowledge source
+itself is deleted with `knowledge delete`.
 
 ## automation scheduled-task (existing group)
 

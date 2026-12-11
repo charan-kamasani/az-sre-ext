@@ -14,7 +14,7 @@ from azure.cli.core.aaz import *
 @register_command(
     "sre thread delete",
     is_preview=True,
-    confirmation="Deleting a thread also deletes the scheduled tasks that run in it. Are you sure you want to perform this operation?",
+    confirmation="Deleting thread '{thread_id}' also deletes the scheduled tasks that run in it, and the live reports the agent wrote in it keep pointing to the deleted thread. Are you sure you want to delete it?",
 )
 class Delete(AAZCommand):
     """Delete a thread.

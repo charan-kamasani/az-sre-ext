@@ -39,6 +39,14 @@ NOT_STARTED_SECONDS = 60
 # Processing, or PendingApproval while an approved agent command runs or with nothing waiting. Its help gives it.
 CANCEL_SECONDS = 60
 
+# What 'thread delete' and 'knowledge file delete' say before they delete: in the question that --yes skips, and in
+# the error without a terminal. A {name} in braces is the value of that argument, which the CLI command's class in
+# data_plane.py fills in (QUESTION_ARGS). A live report the agent wrote in a thread keeps its link to the thread.
+THREAD_DELETE_STATEMENT = (
+    "Deleting thread '{thread_id}' also deletes the scheduled tasks that run in it, and the live reports the agent "
+    "wrote in it keep pointing to the deleted thread.")
+KNOWLEDGE_FILE_DELETE_STATEMENT = "The agent will no longer find the content of '{name}'."
+
 # Who the agent's record of a decision on a tool call names, as the help of 'approval approve' and 'reject' says.
 TOOL_DECISION_USER_HELP = (
     "For a tool call, the agent's record of the decision names you by your object ID: the CLI sends it, and the agent "

@@ -199,8 +199,9 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    before `_AgentDataPlaneCommand` like the other mixins. It warns when there
    are more items than `--top`, since the API returns no next-page link. A
    CLI command with a question in `DATA_PLANE_CONFIRMATIONS` takes the
-   `_AsksFirst` mixin. When there's no one to answer, it cancels the CLI
-   command with a hint to use `--yes`, as `thread delete` does. A CLI
+   `_AsksFirst` mixin. When there's no one to answer, it fails with what the
+   question was about and a hint to use `--yes`, as `thread delete` does: set
+   `REFUSAL`, and `QUESTION_ARGS` for the arguments the question names. A CLI
    command that saves a file takes the `_SavesFile` mixin, which adds
    `--file` and `--overwrite`, as `thread download-file` does.
 5. **Test.** Add offline tests in a `test_generated_<group>.py` next to

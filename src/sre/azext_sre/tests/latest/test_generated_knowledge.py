@@ -212,19 +212,20 @@ class KnowledgeCommandTests(AgentApiTestCase):
         document = "/api/v1/agentmemory/document/runbook.md"
         self._route("DELETE", document, (200, {"message": "Document 'runbook.md' deleted successfully"}),
                     (404, {"error": "Document 'runbook.md' not found or could not be deleted"}))
-        # The question names the file. knack asks it itself, so it imports its own prompt_y_n.
-        with patch("knack.commands.prompt_y_n", return_value=False) as prompt:
+        # The question names the file.
+        with patch("knack.prompting.prompt_y_n", return_value=False) as prompt:
             code, _, errors = self._run("file", "delete", "-n", "runbook.md")
         self.assertNotEqual(code, 0)
         self.assertIn("Operation cancelled", errors)
         self.assertIn("The agent will no longer find the content of 'runbook.md'.", prompt.call_args.args[0])
-        # Without an answer, nothing is deleted.
+        # Without an answer, nothing is deleted, and the error says what the question was about.
         for unanswered in no_answer():
             with self.subTest(unanswered=unanswered.attribute):
                 with unanswered:
                     code, _, errors = self._run("file", "delete", "-n", "runbook.md")
                 self.assertNotEqual(code, 0)
-                self.assertIn("Unable to prompt for confirmation as no tty available. Use --yes.", errors)
+                self.assertIn("Unable to prompt for confirmation as no tty available. The agent will no longer find "
+                              "the content of 'runbook.md'. To delete it without the question, use --yes.", errors)
         self.assertEqual(self._calls(), [])
         self.assertEqual(self._invoke("file", "delete", "-n", "runbook.md", "--yes"),
                          {"message": "Document 'runbook.md' deleted successfully"})
