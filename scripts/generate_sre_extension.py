@@ -669,8 +669,10 @@ DATA_PLANE_COMMAND_HELP = {
             "the decision, and exit code 0 means only that the approval was recorded; 'az sre thread wait' waits for "
             "the agent's reply. --allow-in-thread also lets the agent make later calls like it in the same thread "
             "without asking: the calls that match the approval's promotionPattern, such as "
-            "RunAzCliWriteCommands(*az tag *). A tool call without a promotionPattern can't be allowed that way, so "
-            "approve refuses --allow-in-thread for it.",
+            "RunAzCliWriteCommands(*az tag *). The question names the pattern; check how much it allows first. In a "
+            "lab, RunAzCliWriteCommands(*az containerapp *) let the agent redo, without asking, a change the user had "
+            "undone. A tool call without a promotionPattern can't be allowed that way, so approve refuses "
+            "--allow-in-thread for it.",
             _ADMIN_ROLE_HELP,
         ],
     },
@@ -772,8 +774,12 @@ DATA_PLANE_COMMAND_HELP = {
             "--incident-type and --owning-team didn't. Like the portal's preview, it leaves out a plan's Azure "
             "Monitor criteria, such as its alert rule and target resource, which the agent's incident query doesn't "
             "apply, and says so. So the list can include incidents the plan wouldn't take.",
-            "--days limits how far back it looks, and --status the incidents' statuses, such as new or acknowledged. "
+            "--days limits how far back it looks, and --status the incidents' statuses. The incident platform "
+            "decides what a status matches: with Azure Monitor, the alert's own state, which can differ from the "
+            "status the list shows. In a live check, --status closed listed acknowledged incidents. "
             "Without an incident platform, the command fails.",
+            "An incident's threadId in the list is null, even when the agent has a thread for it. To find that "
+            "thread, pass the incident's id to 'az sre incident show --incident-id'.",
             _READ_ROLE_HELP,
         ],
     },

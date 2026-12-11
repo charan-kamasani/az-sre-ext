@@ -4895,6 +4895,7 @@ class ListUsage(AAZCommand):
     """List monthly or daily agent-unit usage for an SRE Agent, or each thread's.
 
     --by-thread lists each thread's agent units (value), most first, with the days it used them and where it came from (source, such as Thread or Incident). --start-time and --end-time limit the days, up to 60 days apart; without them, the service picks the days. --daily with --by-thread lists each thread's usage for each day instead.
+    The monthly and daily totals can lag what --by-thread lists: in a lab run, the month's total was 192.76 agent units while --by-thread added up to about 296. --by-thread also lists threads that have since been deleted.
 
     :example: List this month's usage for an agent
         az sre usage list --agent-name myagent --resource-group myrg

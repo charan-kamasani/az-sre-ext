@@ -895,7 +895,7 @@ how a decision ended, in `approve` and `reject`, name this CLI command.
 | `--approval-id` | Yes | | The `id` of the agent command or tool approval from `approval list`, a GUID | Path |
 | `--yes`, `-y` | No | Off | `approve` only; rejecting runs nothing. Without it, the CLI shows the agent command or tool call and asks first, and without a terminal it fails with an error that shows it and names `--yes`. For one waiting for authorization, `--yes` alone fails and names `--use-my-permissions` | |
 | `--use-my-permissions` | No | Off | `approve` only. Approves an agent command or tool call waiting for authorization without the question, with or without `--yes`; it runs with the caller's own permissions. One waiting with status `Pending` runs with the agent's identity, so it doesn't apply, and the CLI warns | |
-| `--allow-in-thread` | No | Off | `approve` only, for a tool call. Also lets the agent make the calls that match the approval's `promotionPattern` in the same thread without asking. The CLI refuses it for a tool call that needs an approval each time (`perInvocationApproval`), has no `promotionPattern` or waits for authorization, and warns that it doesn't apply to an agent command | `approveScope: "thread"` |
+| `--allow-in-thread` | No | Off | `approve` only, for a tool call. Also lets the agent make the calls that match the approval's `promotionPattern` in the same thread without asking. The CLI refuses it for a tool call that needs an approval each time (`perInvocationApproval`), has no `promotionPattern` or waits for authorization, and warns that it doesn't apply to an agent command. A broad pattern allows a lot: in a lab, `RunAzCliWriteCommands(*az containerapp *)` let the agent redo, without asking, a change the user had undone | `approveScope: "thread"` |
 
 REST for agent commands (confirmed):
 - The CLI reads the thread's messages for the agent command, to get its `executionType`, its text
@@ -1289,7 +1289,7 @@ options give, as the portal's plan editor previews them.
 | `--name`, `-n` | No | | A saved plan; the CLI reads its criteria. Not with the match options | `Filter` |
 | `--priority`, `--title-contains`, `--title-not-contains`, `--incident-type`, `--impacted-service`, `--owning-team` | No | | `response-plan create`'s match options, other than Azure Monitor's own | `Filter`, as the plan saves them |
 | `--keywords` | No | | Words, any of which must be in the title or description, ignoring case. Goes with either. The CLI applies them to the incidents the query returns | Not sent; with keywords, `PageSize` is 5,000 |
-| `--status` | No | All | Incident statuses, such as `new` or `acknowledged`, ignoring case | `Statuses` |
+| `--status` | No | All | Incident statuses, ignoring case. The platform decides what each matches: with Azure Monitor, the alert's own state, which can differ from the incident's `status` in the list | `Statuses` |
 | `--days` | No | 7 | How far back to look, as the portal's preview does by default | `DurationInDays` |
 | `--top` | No | 50 | Maximum number of incidents, up to 4,999. If more match, a warning says so | `PageSize`, plus one, and `PageNumber` 1 |
 
@@ -1331,7 +1331,9 @@ REST:
   `totalCount` counted the incidents up to the end of the page asked for, not all that match, so
   the CLI asks for one incident more than `--top` to tell whether there are more. `DurationInDays`
   0 returned none. `Statuses` as a string returned 500. A status filter of `closed` returned the
-  `acknowledged` incidents, so the platform decides what a status matches.
+  `acknowledged` incidents, so the platform decides what a status matches, and the help says so.
+  An incident's `threadId` was null in the lab runs and the live checks, even for an incident the
+  agent had a thread for, so the help points to `incident show --incident-id <id>`, which finds it.
 - Without an incident platform, as phase 2's check found, a query with a `Filter` or `Keywords`
   returns 500 "Failed to query incidents", and the CLI says the agent may have no incident
   platform and how to check.
@@ -1459,6 +1461,9 @@ agent wrote it; opened outside the portal, it doesn't query the agent's connecto
     sent as `startTime` and `endTime`, and apply only with `--by-thread`.
   - The portal's usage page leaves out rows whose `source` is `Eval`; the CLI lists them, with that
     source. None was seen on the test agent.
+  - In a lab run, `usage list` gave 192.76 agent units for the month while `--by-thread` added up
+    to about 296: the monthly and daily totals can lag the per-thread rows. `--by-thread` also
+    listed threads that had been deleted. The help says both.
 
 ## Dropped
 

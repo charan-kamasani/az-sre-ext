@@ -2018,7 +2018,9 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
             options=["--allow-in-thread"],
             help="For a tool call: also let the agent make calls like it in the same thread without asking, the "
                  "calls that match the approval's promotionPattern. It doesn't apply to an agent command, or to a "
-                 "tool call that needs an approval each time, has no promotionPattern or waits for authorization.",
+                 "tool call that needs an approval each time, has no promotionPattern or waits for authorization. A "
+                 "broad pattern allows a lot: in a lab, RunAzCliWriteCommands(*az containerapp *) let the agent redo, "
+                 "without asking, a change the user had undone.",
         )
         return schema
 
@@ -2720,7 +2722,9 @@ class ResponsePlanPreview(_AgentDataPlaneCommand, _GeneratedResponsePlanPreview)
         _add_response_plan_match_args(schema)
         schema.status = AAZListArg(
             options=["--status"],
-            help="Space-separated incident statuses, such as new or acknowledged, ignoring case. Default: all.",
+            help="Space-separated incident statuses, ignoring case. Default: all. The incident platform decides "
+                 "what each matches: with Azure Monitor, the alert's own state, which can differ from the status "
+                 "the list shows.",
         )
         schema.status.Element = AAZStrArg()
         schema.days = AAZIntArg(
