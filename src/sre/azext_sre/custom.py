@@ -79,7 +79,7 @@ from azure.cli.core.aaz import (
 from azure.cli.core.aaz._operation import AAZHttpOperation
 from azure.cli.core.aaz.exceptions import AAZInvalidArgValueError, AAZUnknownFieldError
 from azure.cli.core.azclierror import (
-    CLIError, InvalidArgumentValueError, MutuallyExclusiveArgumentError, RequiredArgumentMissingError,
+    CLIError, HTTPError, InvalidArgumentValueError, MutuallyExclusiveArgumentError, RequiredArgumentMissingError,
     ResourceNotFoundError)
 from azure.core.exceptions import ResourceExistsError
 from azure.core.polling.base_polling import OperationFailed
@@ -3749,16 +3749,26 @@ def _retry_after_seconds(response):
         return 5
 
 
+class _AgentChangeForbiddenError(CLIError):
+    """Azure refused a change to the agent with 403, because the signed-in account can't write to it."""
+
+
 def _save_knowledge_graph_configuration(cli_ctx, agent_id, identity, scopes):
-    """Send the agent's whole knowledgeGraphConfiguration and wait until the service has applied it."""
+    """Send the agent's whole knowledgeGraphConfiguration and wait until the service has applied it.
+    Raises _AgentChangeForbiddenError when Azure refuses the change for lack of write access."""
     import time
 
     resource_manager = cli_ctx.cloud.endpoints.resource_manager.rstrip("/")
-    response = send_raw_request(
-        cli_ctx, "PATCH", f"{resource_manager}{agent_id}?api-version={API_VERSION}",
-        headers=["Content-Type=application/json"],
-        body=json.dumps({"properties": {"knowledgeGraphConfiguration": {
-            "identity": identity, "managedResources": scopes}}}))
+    try:
+        response = send_raw_request(
+            cli_ctx, "PATCH", f"{resource_manager}{agent_id}?api-version={API_VERSION}",
+            headers=["Content-Type=application/json"],
+            body=json.dumps({"properties": {"knowledgeGraphConfiguration": {
+                "identity": identity, "managedResources": scopes}}}))
+    except HTTPError as ex:
+        if getattr(ex.response, "status_code", None) == 403:
+            raise _AgentChangeForbiddenError(str(ex)) from ex
+        raise
     status_url = response.headers.get("Azure-AsyncOperation")
     if response.status_code != 202 or not status_url:
         return
@@ -3941,7 +3951,11 @@ class ManagedResourceGrant(_ManagedResourceScopeCommand):
     identity this CLI command grants the roles to becomes it. Waits until the
     agent has saved the change, which takes about a minute. A grant as another
     identity than the knowledge-graph identity leaves the list alone, because
-    it doesn't change the knowledge graph's access.
+    it doesn't change the knowledge graph's access. Changing the list edits
+    the agent, so it needs write access to the agent
+    (Microsoft.App/agents/write), as well as permission to assign roles on the
+    scope. Without that access, the roles are still granted, and a warning
+    says the scope wasn't added.
 
     Targets the system-assigned identity by default, or, on an agent without
     one, its only user-assigned identity. Use --identity to
@@ -3986,6 +4000,13 @@ class ManagedResourceGrant(_ManagedResourceScopeCommand):
         try:
             _add_managed_resource(
                 self.cli_ctx, agent_name, _arg_value(self.ctx.args.resource_group), scope, identity)
+        except _AgentChangeForbiddenError as ex:
+            logger.debug("Azure refused the change to agent '%s': %s", agent_name, ex)
+            logger.warning(
+                "The roles on '%s' were granted, but the scope isn't on the managed resources of agent '%s', "
+                "because the signed-in account can't change the agent. Someone with write access to the agent "
+                "can add the scope on the portal's Managed resources page, or run "
+                "'az sre managed-resource grant' again.", scope, agent_name)
         except Exception as ex:
             raise CLIError(
                 f"The roles on '{scope}' were granted, but adding the scope to the managed resources of agent "
@@ -4005,8 +4026,11 @@ class ManagedResourceRevoke(_ManagedResourceScopeCommand):
     Waits until the agent has saved that, which takes about a minute. If the
     identity still has roles there, the scope stays listed. A revoke as
     another identity leaves the list alone, because the knowledge graph reads
-    the managed resources as its own identity. Defaults to the system-assigned
-    identity, or, on an agent without one, to its only user-assigned identity.
+    the managed resources as its own identity. Changing the list edits the
+    agent, so it needs write access to the agent (Microsoft.App/agents/write).
+    Without that access, the roles are still removed, and a warning says the
+    scope stays listed. Defaults to the system-assigned identity, or, on an
+    agent without one, to its only user-assigned identity.
 
     :example: Revoke access to a resource group
         az sre managed-resource revoke --agent-name myagent --resource-group myrg \\
@@ -4066,6 +4090,12 @@ class ManagedResourceRevoke(_ManagedResourceScopeCommand):
             return
         try:
             _save_knowledge_graph_configuration(self.cli_ctx, agent["id"], knowledge_identity, kept)
+        except _AgentChangeForbiddenError as ex:
+            logger.debug("Azure refused the change to agent '%s': %s", agent_name, ex)
+            logger.warning(
+                "The roles on '%s' were removed, but the scope stays on the managed resources of agent '%s', "
+                "because the signed-in account can't change the agent. Someone with write access to the agent "
+                "can remove the scope on the portal's Managed resources page.", scope, agent_name)
         except Exception as ex:
             raise CLIError(
                 f"The roles on '{scope}' were removed, but taking the scope off the managed resources of agent "
@@ -7298,7 +7328,6 @@ def _post_to_agent_endpoint(cli_ctx, agent_endpoint, url, body):
     body to the new location.
     """
     from azure.cli.core._profile import Profile
-    from azure.cli.core.azclierror import HTTPError
     from azure.cli.core.util import get_az_rest_user_agent, should_disable_connection_verify
 
     with requests.Session() as session:

@@ -84,6 +84,7 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         self.failing_role_deletes = set()
         self.next_assignment_id = 0
         self.agent_updates = []
+        self.forbid_agent_updates = False
         self.operation_outcome = "Succeeded"
         self.operation = None
         self.unexpected_requests = []
@@ -99,7 +100,7 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
     def _reply(request, status, payload=None, headers=None):
         response = requests.Response()
         response.status_code = status
-        response.reason = {200: "OK", 202: "Accepted", 400: "Bad Request", 409: "Conflict"}[status]
+        response.reason = {200: "OK", 202: "Accepted", 400: "Bad Request", 403: "Forbidden", 409: "Conflict"}[status]
         response._content = json.dumps(payload).encode() if payload is not None else b""
         response.headers["Content-Type"] = "application/json"
         response.headers.update(headers or {})
@@ -128,6 +129,11 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         raise AssertionError(f"Unexpected request: {request.method} {request.url}")
 
     def _update_agent(self, request):
+        if self.forbid_agent_updates:
+            return self._reply(request, 403, {"error": {
+                "code": "AuthorizationFailed",
+                "message": "The client 'someone@contoso.com' does not have authorization to perform action "
+                           f"'Microsoft.App/agents/write' over scope '{self.AGENT_ID}'."}})
         if self.operation is not None:
             return self._reply(request, 409, {"error": {
                 "code": "OperationConflict", "message": "Agent 'testagent' is currently being provisioned."}})
@@ -579,6 +585,31 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         self._invoke("grant", "--identity", self.UAMI_ID, "--scope", self.SCOPE)
         self.assertEqual(self._managed_resources(), [self.SCOPE])
         self.assertEqual(len(self.assignments), 2)
+
+    def test_a_grant_that_cant_change_the_agent_grants_the_roles_and_warns(self):
+        self.forbid_agent_updates = True
+        _, errors = self._invoke("grant", "--identity", self.UAMI_ID, "--scope", self.SCOPE)
+        self.assertEqual({item["roleDefinitionName"] for item in self.assignments},
+                         {"Reader", "Monitoring Contributor"})
+        self.assertIsNone(self._managed_resources())
+        self.assertIn(f"The roles on '{self.SCOPE}' were granted, but the scope isn't on the managed resources of "
+                      "agent 'testagent', because the signed-in account can't change the agent. Someone with write "
+                      "access to the agent can add the scope on the portal's Managed resources page, or run "
+                      "'az sre managed-resource grant' again.", errors)
+
+    def test_a_revoke_that_cant_change_the_agent_removes_the_roles_and_warns(self):
+        self.agent["properties"]["knowledgeGraphConfiguration"]["managedResources"] = [self.SCOPE]
+        for role in ("Reader", "Monitoring Contributor"):
+            self._add_assignment(self.UAMI_PRINCIPAL, role, self.SCOPE)
+        self.forbid_agent_updates = True
+        _, errors = self._invoke("revoke", "--identity", self.UAMI_ID, "--scope", self.SCOPE)
+        self.assertEqual(self.assignments, [])
+        self.assertEqual(self._managed_resources(), [self.SCOPE])
+        self.assertIn(f"The roles on '{self.SCOPE}' were removed, but the scope stays on the managed resources of "
+                      "agent 'testagent', because the signed-in account can't change the agent. Someone with write "
+                      "access to the agent can remove the scope on the portal's Managed resources page.", errors)
+        # Running revoke again would fail with "No matched assignments", so the warning doesn't suggest it.
+        self.assertNotIn("again", errors)
 
 
 if __name__ == "__main__":
