@@ -482,7 +482,8 @@ DATA_PLANE_COMMAND_HELP = {
         "short": "Start a thread and wait for the agent's reply.",
         "lines": [
             "Prints the thread's ID, the agent's state and its reply. With --no-wait it prints the new thread "
-            "as soon as it exists; run 'az sre thread wait' to wait for the reply later.",
+            "as soon as it exists, with its ID as both id and threadId; run 'az sre thread wait' to wait for the "
+            "reply later.",
             "--subagent sends only the first message to that subagent; later messages go to the main agent unless "
             "'az sre thread send --subagent' names it again. If the agent has no subagent by that name, the CLI "
             "command fails before it sends the message.",

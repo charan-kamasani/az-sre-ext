@@ -173,8 +173,9 @@ def thread_list_table_format(result):
 def thread_create_table_format(result):
     """Curated columns for 'sre thread create' -o table. With --no-wait, the CLI command prints the new thread,
     shown in the columns of 'sre thread list' for its ID. Otherwise it prints the agent's reply with the thread's ID,
-    shown as Azure CLI's default table shows it for 'sre thread wait' and 'send': its fields in alphabetical order."""
-    if "threadId" in result:
+    shown as Azure CLI's default table shows it for 'sre thread wait' and 'send': its fields in alphabetical order.
+    Both have a threadId, so the reply tells them apart."""
+    if "reply" in result:
         return OrderedDict(sorted(result.items()))
     return _thread_row(result)
 

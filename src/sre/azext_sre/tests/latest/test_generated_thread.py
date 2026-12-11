@@ -604,7 +604,7 @@ class ThreadCommandTests(AgentApiTestCase):
     def test_a_post_is_retried_when_the_service_asks(self):
         self._route("POST", THREADS, (503, {"error": "Busy"}, None, {"Retry-After": "1"}),
                     (429, {"error": "Busy"}, None, {"Retry-After": "3600"}), (201, {"id": THREAD}))
-        self.assertEqual(self._invoke("create", "--message", "Why?", "--no-wait"), {"id": THREAD})
+        self.assertEqual(self._invoke("create", "--message", "Why?", "--no-wait"), {"threadId": THREAD, "id": THREAD})
         self.assertEqual([call[:2] for call in self._calls()], [("POST", THREADS)] * 3)
         # It waits as long as the service asks, up to a minute.
         self.assertEqual([call.args for call in self.retry_waits.call_args_list], [(1,), (60,)])
@@ -803,8 +803,10 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertEqual([call.args for call in self.sleep.call_args_list], [(1,)] * 3)
 
     def test_create_no_wait_returns_the_new_thread(self):
+        # With threadId, the name 'thread send --no-wait' gives the thread's ID, as well as the thread's own id.
         self._route("POST", THREADS, (201, {"id": THREAD, "title": "Why"}))
-        self.assertEqual(self._invoke("create", "--message", "Why?", "--no-wait"), {"id": THREAD, "title": "Why"})
+        self.assertEqual(self._invoke("create", "--message", "Why?", "--no-wait"),
+                         {"threadId": THREAD, "id": THREAD, "title": "Why"})
         self.assertEqual([call[:2] for call in self._calls()], [("POST", THREADS)])
 
     def test_create_table_shows_the_new_threads_id(self):

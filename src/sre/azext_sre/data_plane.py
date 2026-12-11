@@ -1016,6 +1016,14 @@ class ThreadCreate(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadCreat
             raise CLIError("The agent didn't return the new thread's ID.")
         self._wait_for_reply(thread_id, f"Started thread '{thread_id}'")
 
+    def _output(self, *args, **kwargs):
+        result = super()._output(*args, **kwargs)
+        if self._reply is None and isinstance(result, dict):
+            # With --no-wait: the new thread as the service returned it, with its ID also as threadId, the name that
+            # 'thread send --no-wait' and the reply give it.
+            result = {"threadId": result.get("id"), **result}
+        return result
+
 
 def _still_working(thread_id):
     """The error for a message that the agent can't take yet. 'thread send' gives it for the service's 422, and when an

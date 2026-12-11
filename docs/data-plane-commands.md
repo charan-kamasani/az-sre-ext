@@ -300,7 +300,8 @@ REST:
 - Output: `{"threadId", "state", "reply"}`, where `reply` is the text of the agent's answer since
   the last user message, without the agent's reasoning summaries, its notes on the way, its steps
   with tools or data for the portal (see `thread wait`), which `list-messages` returns. With
-  `--no-wait`, the thread the service returned. If the wait fails or is interrupted after the
+  `--no-wait`, the thread the service returned, with its `id` also as `threadId`, the name `send
+  --no-wait` and the reply give it. If the wait fails or is interrupted after the
   thread was created, the CLI says so and prints the `thread wait` CLI command that keeps waiting,
   since running `create` again would start a second thread.
 
