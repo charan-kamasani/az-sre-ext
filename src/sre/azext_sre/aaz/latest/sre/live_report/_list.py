@@ -18,7 +18,7 @@ from azure.cli.core.aaz import *
 class List(AAZCommand):
     """List the agent's live reports.
 
-    Lists each report with its id, which the other 'az sre live-report' commands take, its current version (currentVersionNumber) and the thread where the agent wrote it (authoringThreadId), which 'az sre thread send' can ask for changes in.
+    Lists each report with its id, which the other 'az sre live-report' CLI commands take, its current version (currentVersionNumber) and the thread where the agent wrote it (authoringThreadId), which 'az sre thread send' can ask for changes in.
     Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
     :example: List the agent's live reports

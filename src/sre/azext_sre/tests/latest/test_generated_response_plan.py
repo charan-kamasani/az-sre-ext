@@ -36,7 +36,7 @@ class ResponsePlanPreviewTests(AgentApiTestCase):
             "Filter": {"priorities": ["Sev1", "Sev2"], "titleNotContains": ["test"], "titleContains": "api"},
             "DurationInDays": 3, "PageSize": 3, "PageNumber": 1, "Statuses": ["new"]}])
         self.assertEqual([incident["id"] for incident in json.loads(output)], ["incident-3", "incident-2"])
-        self.assertIn("More incidents match than the 2 listed. Run the command with a larger --top", errors)
+        self.assertIn("More incidents match than the 2 listed. Run the CLI command with a larger --top", errors)
         # The query needs a filter or keywords; an empty filter matches every incident, as a plan without criteria
         # does.
         self._invoke("preview")

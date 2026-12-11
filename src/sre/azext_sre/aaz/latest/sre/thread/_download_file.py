@@ -18,7 +18,7 @@ from azure.cli.core.aaz import *
 class DownloadFile(AAZCommand):
     """Download a file the agent made in a thread.
 
-    The agent links the files it makes in a thread, such as charts and drafts, in its replies, with links that start with /api/files/. --name takes that link, the path in it, or the file's name, and the command saves the file to --file. Links to the agent's memories, which start with /api/files/memories/, can't be downloaded.
+    The agent links the files it makes in a thread, such as charts and drafts, in its replies, with links that start with /api/files/. --name takes that link, the path in it, or the file's name, and the CLI command saves the file to --file. Links to the agent's memories, which start with /api/files/memories/, can't be downloaded.
     Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
     :example: Download a file the agent linked in its reply
