@@ -519,7 +519,8 @@ REST:
   incident's `portalUrl` carries, found nothing. So for an alert's GUID in another case, or its
   resource ID (`/subscriptions/<sub>/[...]/providers/Microsoft.AlertsManagement/alerts/<guid>`,
   under the subscription or under the alert's resource), the CLI sends
-  `(incidentId eq '<id as given>' or incidentId eq '<GUID in lower case>')`.
+  `(incidentId eq '<id as given>' or incidentId eq '<GUID in lower case>')`. That filter hasn't
+  run live yet (Still open, item 6).
 - One incident can have several threads, for example one per response plan that handles it (to
   confirm live). The command then shows the most recently active one, so the output is always one
   thread, and a warning names the others for `thread show`. In the live check, two threads made
@@ -949,6 +950,23 @@ the earlier commands at tag `data-plane-thread-incident`.
    `az vm run-command invoke` waited even with a read-only script. Whether that's the rule isn't
    known, so the `approval` help says only that the agent can ask before it runs a command, such
    as one that changes resources.
+6. **What changed after the lab runs has run offline only:** the lab runs on Dec 9 used a build
+   from before the fixes that came from them and from review. Offline tests cover each change, but
+   none has run against an agent yet. The next live run should check:
+   - the warnings from `thread create`, `send` and `wait` for a thread that waits for a tool
+     approval or for an agent command's authorization, and that they keep checking a thread that
+     reads `PendingApproval` with nothing waiting, right after an approved agent command has run;
+   - `approve --use-my-permissions` for an agent command whose scopes the agent can't get, which
+     should fail and say that approving it again won't help, and for one whose `/status` still
+     reads `PendingAuthorization` right after the answer;
+   - `approve` and `reject` when the decision gets no answer, such as a gateway's 504 for a long
+     agent command, and `reject` taking the status from the agent's answer;
+   - `incident show` with an alert's GUID in upper case, and with the alert's resource ID. Its
+     filter then joins two `incidentId` clauses with `or`, which hasn't run live, and the agent's
+     API answers OData it can't run with 500. `incident list` and `count` send the same shape,
+     `source eq 'Incident' and (... or ...)`, for `--status active`, `new` or `triggered`, and in a
+     lab run `--status new` and `active` matched a fresh Azure Monitor incident. So the API takes
+     `or` in parentheses; the `incidentId` clauses are what's left to check.
 
 ## How the commands are built
 
