@@ -180,13 +180,24 @@ def thread_create_table_format(result):
     return _thread_row(result)
 
 
+# What the needs-attention table shows as the ApprovalId of an item that waits for an approval but names no agent
+# command, such as a tool approval. In a live check, a tool approval's item had pendingOn Approval and executionId
+# null, and nothing else that identifies the approval. 'approval list' lists it with its ID, which the table would need
+# a read of each such thread's messages to find.
+_SEE_APPROVAL_LIST = "(see az sre approval list)"
+
+
 def needs_attention_table_format(result):
     """Curated columns for 'sre thread list-needs-attention' -o table: the item's thread, the ID of an agent command
-    waiting for approval, which 'sre approval approve' and 'reject' take, what the item waits for, and the thread's
-    title."""
+    waiting for approval, which 'sre approval approve' and 'reject' take, or for another approval, such as a tool
+    approval's, where to find it, what the item waits for, and the thread's title."""
+    def approval_id(item):
+        if item.get("executionId") or "approval" not in str(item.get("pendingOn") or "").lower():
+            return item.get("executionId")
+        return _SEE_APPROVAL_LIST
     return [
         _row(("ThreadId", item.get("threadId")),
-             ("ApprovalId", item.get("executionId")),
+             ("ApprovalId", approval_id(item)),
              ("PendingOn", item.get("pendingOn")),
              ("Title", item.get("title")))
         for item in result

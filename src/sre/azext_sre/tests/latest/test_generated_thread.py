@@ -376,17 +376,24 @@ class ThreadCommandTests(AgentApiTestCase):
 
         approval = "00000000-0000-4000-8000-0000000000e1"
         # A question has no agent command, so no approval ID. Azure CLI's table leaves out an empty cell, and would
-        # take the column from the next row, at the end.
+        # take the column from the next row, at the end. A tool approval's item, as a live check returned it, doesn't
+        # name the approval either, so its row points to 'approval list', which does.
         self._route("GET", f"{THREADS}/needsAttention", (200, {"value": [
             {"threadId": _numbered_id(2), "title": "Pick a color", "source": "Conversation", "pendingOn": "Question",
              "pendingSince": "2026-12-07T22:49:02.1849154Z"},
             {"threadId": THREAD, "title": "Tag update", "source": "Conversation", "pendingOn": "Approval, CliExecution",
              "pendingSince": "2026-12-07T22:48:30.2817066Z", "executionId": approval,
-             "executionType": "azCliExecution"}]}))
+             "executionType": "azCliExecution"},
+            {"threadId": _numbered_id(3), "title": "Azure CLI Tag Update Request", "source": "Conversation",
+             "pendingOn": "Approval", "pendingSince": "2026-12-09T23:06:09.5649013Z",
+             "reason": "Permission rule requires approval for this tool.", "executionId": None,
+             "executionType": None}]}))
         self.assertEqual(self._table("list-needs-attention"), (["ThreadId", "ApprovalId", "PendingOn", "Title"], [
             {"ThreadId": _numbered_id(2), "ApprovalId": "", "PendingOn": "Question", "Title": "Pick a color"},
             {"ThreadId": THREAD, "ApprovalId": approval, "PendingOn": "Approval, CliExecution",
-             "Title": "Tag update"}]))
+             "Title": "Tag update"},
+            {"ThreadId": _numbered_id(3), "ApprovalId": "(see az sre approval list)", "PendingOn": "Approval",
+             "Title": "Azure CLI Tag Update Request"}]))
 
     def test_bad_paging_values_are_rejected_before_sending(self):
         # The service answers these with 500 and a web page.

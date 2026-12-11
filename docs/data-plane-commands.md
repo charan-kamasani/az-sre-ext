@@ -156,6 +156,11 @@ the IDs the other CLI commands take, in columns named after their options, such 
 default table leaves out every field named `id`, and the threads' `evaluatedTimestamp` and
 `trajectoryGeneratedTimestamp` read `0001-01-01T00:00:00` on every thread seen, so these tables
 have their own columns (`azext_sre/_transformers.py`).
+In `thread list-needs-attention`'s table, an item that waits for an approval without an agent
+command's ID, such as a tool approval's, shows `(see az sre approval list)` as its `ApprovalId`:
+in a live check, a tool approval's item had `pendingOn` `Approval` and a null `executionId`, and
+named the approval nowhere else. `approval list` lists it with its ID; finding it here would take
+a read of each such thread's messages.
 `approval list`'s table also has a `Kind` column, `agentCommand` or `toolCall`, and a `Command`
 column: each agent command's or tool call's first line, cut to 60 characters with `...` when
 there's more, since the agent's description of an agent command is often as general as "Updating
