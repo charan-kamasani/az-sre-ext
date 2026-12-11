@@ -880,8 +880,8 @@ class HelpExampleValueTests(unittest.TestCase):
 
     @staticmethod
     def _examples(groups=True):
-        """(command or group, example) for every help example, the generated
-        commands' too, and with groups, the command groups'."""
+        """(CLI command or group, example) for every help example, the
+        generated CLI commands' too, and with groups, the command groups'."""
         from azure.cli.core.mock import DummyCli
         from azext_sre import SreCommandsLoader
         from azext_sre._help import GROUP_EXAMPLES
@@ -898,11 +898,11 @@ class HelpExampleValueTests(unittest.TestCase):
         return examples
 
     def test_each_command_example_runs_one_az_command(self):
-        # After a parser error, Azure CLI prints a command's examples with
-        # their lines joined, so an example of several commands reads as one.
+        # After a parser error, Azure CLI prints a CLI command's examples with
+        # their lines joined, so an example of several CLI commands reads as one.
         checked = 0
         for name, example in self._examples(groups=False):
-            # A PowerShell example can run the command inside cmd /c "...".
+            # A PowerShell example can run the CLI command inside cmd /c "...".
             commands = [line for line in _bash_command_lines(example.get("text") or "")
                         if re.search(r"(^|[\s\"'])az sre ", line)]
             with self.subTest(command=name, example=example.get("name")):

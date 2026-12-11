@@ -1,4 +1,4 @@
-"""Data-plane `sre live-report` commands, run through the real Azure CLI with a fake network."""
+"""Data-plane `sre live-report` CLI commands, run through the real Azure CLI with a fake network."""
 
 import os
 import tempfile
