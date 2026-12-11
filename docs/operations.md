@@ -180,8 +180,8 @@ az sre managed-resource revoke -g myrg --agent-name myagent \
   --target-subscription <sub-id> --target-rg monitored-rg
 ```
 
-The managed resources live in the agent's `knowledgeGraphConfiguration`, which
-was checked live on 2026-12-11:
+The managed resources live in the agent's `knowledgeGraphConfiguration`. What
+the service does with it was checked live on 2026-12-11:
 
 - The service replaces the whole object, and refuses it (`InvalidIdentity`)
   without an `identity` that's `system` or a user-assigned identity assigned to
@@ -190,9 +190,7 @@ was checked live on 2026-12-11:
   `az sre agent create` leaves one, gets the identity grant gave the roles to.
 - The knowledge graph reads the managed resources as that identity, and the
   portal gives it the roles. When grant, revoke or list target another
-  identity, they warn and name the identity to pass as `--identity`. Grant and
-  revoke as another identity leave the list alone, since they don't change the
-  knowledge-graph identity's access, and their warning says so.
+  identity, they warn and name the identity to pass as `--identity`.
 - The service doesn't check the scopes, and drops ones that differ only in
   case. Grant adds a scope only if it isn't there in any case, and the portal
   lists only management groups, subscriptions and resource groups, so a
@@ -200,16 +198,29 @@ was checked live on 2026-12-11:
 - A change is a 202 operation that took 30 to 95 seconds, and the agent
   refuses other changes (`OperationConflict`) until it ends, so grant and
   revoke wait for it.
-- Grant adds the scope after the roles; when that fails, running grant again
-  adds it, since the roles it finds are kept. Revoke as the knowledge-graph
-  identity also removes the roles first, then takes the scope off only if
-  that identity has no roles left on that exact scope, which it works out
-  from one read of the identity's role assignments there before it starts. A
-  `--roles` revoke that leaves other roles keeps the scope listed and says so.
-  The portal takes the scope off first; removing the roles first means a
-  failure part-way leaves the scope listed while the identity still has roles
-  there, never unlisted with roles in place. If taking the scope off fails
-  after the roles are gone, remove it on the portal's Managed resources page.
+
+How grant and revoke decide when to change the list has run offline only:
+
+- Grant and revoke as another identity leave the list alone, since they don't
+  change the knowledge-graph identity's access, and their warning says so.
+- Changing the list edits the agent, so it needs write access to the agent
+  (`Microsoft.App/agents/write`), on top of permission to assign roles on the
+  scope and read access to the agent. Without write access, Azure refuses the
+  change with 403. Grant and revoke then still change the roles and succeed,
+  but warn that the list wasn't changed, and that someone with write access
+  can change it on the portal's Managed resources page. Running them again
+  with the same account doesn't help.
+- Grant adds the scope after the roles. When saving the list fails for
+  another reason, such as a failed update, running grant again adds it, since
+  the roles it finds are kept.
+- Revoke also removes the roles first, then takes the scope off only if the
+  identity has no roles left on that exact scope, which it works out from one
+  read of the identity's role assignments there before it starts. A `--roles`
+  revoke that leaves other roles keeps the scope listed and says so. The
+  portal takes the scope off first; removing the roles first means a failure
+  part-way leaves the scope listed while the identity still has roles there,
+  never unlisted with roles in place. If taking the scope off fails after the
+  roles are gone, remove it on the portal's Managed resources page.
 
 All three commands default to the agent's **system-assigned managed identity
 (SAMI)**, even when its knowledge graph, action configuration, or a connector

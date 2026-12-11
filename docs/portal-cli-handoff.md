@@ -132,7 +132,8 @@ the labels below.
   agent's managed resources (`properties.knowledgeGraphConfiguration.managedResources`).
   `az sre managed-resource grant` does both as the knowledge-graph identity. It gives the roles to
   the system-assigned identity unless you pass `--identity`, and when the knowledge graph reads as
-  another identity, it warns and leaves the managed resources alone.
+  another identity, it warns and leaves the managed resources alone. Adding the scope edits the
+  agent, so it needs write access to the agent; without it, grant assigns the roles and warns.
 - **Response plans.** A plan's match rules are saved through Azure Resource Manager and its
   instructions through the agent's own API, so you need access to the agent resource and an SRE
   Agent role.
