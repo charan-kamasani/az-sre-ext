@@ -340,7 +340,7 @@ Wait until the agent stops working on a thread.
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
 | `--thread-id`, `-t` | Yes | | The thread's ID | Path |
-| `--timeout` | No | 3600 | Seconds to wait before giving up, which fails the command | |
+| `--timeout` | No | 3600 | Seconds to wait before giving up, which fails the CLI command | |
 | `--interval` | No | 1 | Seconds between checks | |
 
 REST:
@@ -368,8 +368,9 @@ REST:
   seconds for a run with the caller's permissions, and 121 to 153 seconds for an `az group wait`.
   So while an agent command runs and nothing waits, the CLI keeps waiting, up to `--timeout`, as
   during `Processing`. When nothing runs or waits, it keeps checking, and points to the portal for
-  that approval only if the thread still reads that way after 60 seconds, or when `--timeout` comes
-  first. On `Waiting`, it
+  that approval if the thread still reads that way after 60 seconds. `--timeout` ends each of these
+  waits with the same error as during `Processing`, so a script can tell a wait that ran out from
+  one that ended. On `Waiting`, it
   prints the question with its options and the `thread send` CLI command that answers it. If the
   service reports `Failed`, the CLI command fails, with the agent's last reply as the reason. Agent
   commands, questions and that reply show the characters that aren't printable as escapes, as

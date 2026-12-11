@@ -24,6 +24,11 @@ THREAD_FILTER_FIELDS = "source, title, id, incidentId, incidentStatus, threadOri
 # command that runs before it sends the message; its help gives that in minutes too.
 APPROVAL_TIMEOUT_SECONDS = 600
 
-# How long 'thread wait' waits for the agent to start on the last message, and 'approval approve' for the approved
-# agent command to start running, before they give up, in seconds. Both CLI commands' help gives it.
+# How long, in seconds, the CLI commands wait for something that usually happens within seconds:
+# - 'thread wait', for the agent to start on the last message;
+# - 'thread wait' and 'thread send', for a thread that reads PendingApproval with nothing waiting or running to go on;
+# - 'approval approve', for the approved agent command to start running;
+# - 'approval approve' and 'reject', for the agent command's status to move from the one before the decision, when the
+#   agent's answer doesn't settle it.
+# The help of 'thread wait', 'thread send' and 'approval approve' gives it.
 NOT_STARTED_SECONDS = 60

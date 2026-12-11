@@ -308,7 +308,9 @@ DATA_PLANE_COMMAND_HELP = {
             "commands waiting on them, so the CLI command asks first. While an approved agent command runs, the "
             "thread reads PendingApproval although nothing waits for a decision. The CLI command then waits up to "
             f"{_APPROVAL_WAIT_MINUTES} minutes for the agent command to end, and fails without sending the message if "
-            "it still runs then. --yes skips the question and that wait.",
+            "it still runs then. When the thread reads PendingApproval with nothing running or waiting, the CLI "
+            f"command checks it again every second, and asks only if it still reads that way after "
+            f"{_TEXT.NOT_STARTED_SECONDS} seconds. --yes skips the question and both waits.",
             _WRITE_ROLE_HELP,
         ],
     },

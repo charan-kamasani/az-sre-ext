@@ -584,6 +584,14 @@ def _works_on_agent_command(thread_id, state, messages):
         for message in messages for field in _EXECUTION_FIELDS)
 
 
+def _timed_out(thread_id, seconds):
+    """The error when --timeout ends 'thread wait' before the agent has stopped working on the thread, whether the
+    thread reads Processing, or PendingApproval while an approved agent command runs or with nothing waiting."""
+    return CLIError(
+        f"The agent was still working on thread '{thread_id}' after {seconds} seconds. Run 'az sre thread wait "
+        f"--thread-id {thread_id}' with the same agent options to keep waiting.")
+
+
 @register_command("sre thread wait", is_preview=True)
 class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMessages):
     __doc__ = f"""Wait until the agent stops working on a thread.
@@ -673,6 +681,8 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
                     now = time.monotonic()
                     nothing_waits_since = now if nothing_waits_since is None else nothing_waits_since
                     deadline = min(nothing_waits_since + NOT_STARTED_SECONDS, start + timeout)
+                    if now >= start + timeout:
+                        raise _timed_out(thread_id, timeout)
                     if now >= deadline:
                         break
                     time.sleep(min(interval, deadline - now))
@@ -682,10 +692,7 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
                 limit = timeout if started else min(timeout, NOT_STARTED_SECONDS)
                 if elapsed >= limit:
                     if started:
-                        raise CLIError(
-                            f"The agent was still working on thread '{thread_id}' after {limit} seconds. Run "
-                            f"'az sre thread wait --thread-id {thread_id}' with the same agent options to keep "
-                            "waiting.")
+                        raise _timed_out(thread_id, limit)
                     raise CLIError(
                         f"The agent didn't start on the last message in thread '{thread_id}' within {limit} "
                         f"seconds. Run 'az sre thread wait --thread-id {thread_id}' with the same agent options to "

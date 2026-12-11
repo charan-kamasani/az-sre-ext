@@ -874,20 +874,22 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertEqual(json.loads(output), {"threadId": THREAD, "state": "Idle", "reply": "Tagged."})
         self.assertNotIn("approval", errors)
 
-        # A thread that still reads that way after 60 seconds, or when --timeout comes first, gets the warning that
-        # points to the portal.
-        for options, sleeps in ((("--interval", "25"), [(25,), (25,), (10,)]),
-                                (("--timeout", "10", "--interval", "4"), [(4,), (4,), (2,)])):
-            with self.subTest(options=options):
-                self.sleep.reset_mock()
-                self._route("GET", MESSAGES, _thread_states(("PendingApproval", asked)))
-                code, output, errors = self._run("wait", "-t", THREAD, *options)
-                self.assertEqual(code, 0, errors)
-                self.assertEqual(json.loads(output)["state"], "PendingApproval")
-                self.assertIn(f"The agent is waiting for an approval on thread '{THREAD}', but no agent command or tool "
-                              "call in its messages waits for one. Approve or reject that approval in the SRE Agent "
-                              "portal.", errors)
-                self.assertEqual([call.args for call in self.sleep.call_args_list], sleeps)
+        # A thread that still reads that way after 60 seconds gets the warning that points to the portal.
+        self._route("GET", MESSAGES, _thread_states(("PendingApproval", asked)))
+        self.sleep.reset_mock()
+        code, output, errors = self._run("wait", "-t", THREAD, "--interval", "25")
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(json.loads(output)["state"], "PendingApproval")
+        self.assertIn(f"The agent is waiting for an approval on thread '{THREAD}', but no agent command or tool call "
+                      "in its messages waits for one. Approve or reject that approval in the SRE Agent portal.", errors)
+        self.assertEqual([call.args for call in self.sleep.call_args_list], [(25,), (25,), (10,)])
+
+        # When --timeout comes first, the wait fails, as every wait that --timeout ends does.
+        self.sleep.reset_mock()
+        code, _, errors = self._run("wait", "-t", THREAD, "--timeout", "10", "--interval", "4")
+        self.assertNotEqual(code, 0)
+        self.assertIn(f"The agent was still working on thread '{THREAD}' after 10 seconds.", errors)
+        self.assertEqual([call.args for call in self.sleep.call_args_list], [(4,), (4,), (2,)])
 
         # The 60 seconds start again when the thread reads that way again after the agent went on.
         self._route("GET", MESSAGES, _thread_states(
