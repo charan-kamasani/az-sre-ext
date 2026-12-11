@@ -1179,6 +1179,9 @@ the earlier commands at tag `data-plane-thread-incident`.
    the user must act. In the labs, `requiredAction` was null for every connector, and a web page
    knowledge source's file was never indexed: it stayed `isIndexed` false for 47 to more than 70
    minutes, with an `errorReason` that names an unsupported format among the possible reasons.
+   Phase 2's changes in behavior from the lab runs ran on a disposable agent on Dec 9 and 10, apart
+   from the incident tables' Status and `approval list`'s Command column, which have run offline
+   only.
 8. **Kusto connectors and `connector test`:** in the phase 2 live check, a Kusto connector made
    with `az sre connector create --data-source` couldn't be tested, because the test route wants
    `extendedProperties.kustoConnectors`. The labs tested no Kusto connector; their service also
