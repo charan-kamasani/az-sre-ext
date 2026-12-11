@@ -13,7 +13,7 @@ Release History
 * `az sre usage list --by-thread` lists each thread's agent units, most first, with the days it used them; `--start-time` and `--end-time` choose the days, and `--daily` lists each day.
 * With `-o table`, `thread hook list`, `response-plan preview` and `live-report list` show a few columns, and `approval list` shows each item's kind.
 * `az sre thread hook list`'s example puts its `--query` in single quotes, since bash and zsh take a `!` in double quotes for history expansion. Each example of the data-plane commands shows one command, since Azure CLI prints an example's lines as one after a parser error.
-* The reply of `thread create`, `send` and `wait` leaves out a tool approval's card, "Approval Request for Processing Azure SRE Agent Request".
+* The reply of `thread create`, `send` and `wait` leaves out a tool approval's card, "Approval Request for Processing Azure SRE Agent Request". When the agent asks a question, their warning puts the answer in quotes in the `thread send` command it gives, and no longer adds a period after the question's question mark.
 
 1.0.1b1
 ++++++
