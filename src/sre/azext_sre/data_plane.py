@@ -1242,7 +1242,8 @@ def _thread_file_path(thread_id, name):
     The reply links a file as /api/files/<path>, such as /api/files/tmp/ThreadFiles/<thread-id>/<file>, which the
     service answers with 400; the path works after the thread's ID, with its slashes unescaped. A link, which can be a
     whole URL, is unquoted first, and its query left out. A link that already starts with the thread's ID is taken
-    as it is."""
+    as it is. A path that names another thread, first or after tmp/ThreadFiles/, is refused, with the --thread-id
+    that reads it."""
     text = name.strip()
     link = text.lower().startswith(("https://", "http://", _FILES_ROUTE))
     if text.lower().startswith(("https://", "http://")):
@@ -1262,14 +1263,22 @@ def _thread_file_path(thread_id, name):
             f"'{_shown(name)}' is one of the agent's memories, which the agent's API doesn't let you download. The "
             "message where the agent wrote it holds its content: see fileWriteResult in 'az sre thread "
             "list-messages'.")
-    if _GUID.fullmatch(segments[0]):
-        if segments[0].lower() != thread_id.lower():
+
+    def check_thread(other):
+        if other.lower() != thread_id.lower():
             raise InvalidArgumentValueError(
-                f"'{_shown(name)}' is a file in thread '{segments[0]}', not in thread '{thread_id}'. Use "
-                f"--thread-id {segments[0]}.")
+                f"'{_shown(name)}' is a file in thread '{other}', not in thread '{thread_id}'. Use --thread-id {other}.")
+
+    if _GUID.fullmatch(segments[0]):
+        check_thread(segments[0])
         segments = segments[1:]
         if not segments:
             raise InvalidArgumentValueError(f"'{_shown(name)}' names the thread, not a file in it.")
+    # The agent's replies link a file it made as tmp/ThreadFiles/<thread-id>/<file>. The service answers a link to
+    # another thread's file with a bare 400, so the thread named there must be --thread-id too.
+    if (len(segments) > 2 and [segment.lower() for segment in segments[:2]] == ["tmp", "threadfiles"]
+            and _GUID.fullmatch(segments[2])):
+        check_thread(segments[2])
     return "/".join(quote(segment, safe="") for segment in segments)
 
 

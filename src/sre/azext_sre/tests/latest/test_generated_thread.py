@@ -482,6 +482,11 @@ class ThreadCommandTests(AgentApiTestCase):
                 ("chart.png", target, "already exists. Use --overwrite to replace it."),
                 ("/api/files/memories/synthesizedKnowledge/x.md", other, "is one of the agent's memories"),
                 (f"/api/files/{EMPTY_ID}/x.png", other, f"is a file in thread '{EMPTY_ID}', not in thread"),
+                # The reply's link to another thread's file names that thread after tmp/ThreadFiles/.
+                (f"/api/files/tmp/ThreadFiles/{EMPTY_ID}/x.png", other,
+                 f"is a file in thread '{EMPTY_ID}', not in thread '{THREAD}'. Use --thread-id {EMPTY_ID}."),
+                (f"/api/files/{THREAD}/tmp/threadfiles/{EMPTY_ID}/x.png", other,
+                 f"is a file in thread '{EMPTY_ID}', not in thread '{THREAD}'. Use --thread-id {EMPTY_ID}."),
                 ("tmp/../../x.png", other, "isn't a file's name, its path in the thread or the link to it")):
             with self.subTest(name=name):
                 code, _, errors = self._run("download-file", "-t", THREAD, "--name", name, "--file", file)

@@ -561,7 +561,10 @@ REST:
   the service answers 400 "invalid artifact path for this investigation". So the CLI takes the
   path after `/api/files/`, unquotes a link's segments and quotes each again, and puts the
   thread's ID first unless the link already starts with it. It refuses `.` and `..` segments, and a
-  link to another thread's file, before sending anything.
+  link to another thread's file, before sending anything: one whose path starts with another
+  thread's ID, or names it after `tmp/ThreadFiles/`, as the agent's replies do. The service answers
+  the second kind with a bare 400 "invalid artifact path for this investigation", so the error
+  names that thread and the `--thread-id` that reads its file.
 - A file of a type the service doesn't serve returns 400 "file type not allowed. Supported types:
   .pdf, .html, ...", a file outside the thread's files, such as one the agent wrote at
   `tmp/<file>`, returns 400 "invalid artifact path for this investigation", and a missing file or
