@@ -28,9 +28,13 @@ class IncidentCommandTests(AgentApiTestCase):
         for options, expected in (
                 ((), "source eq 'Incident'"),
                 (("--status", "Resolved"), "source eq 'Incident' and tolower(incidentStatus) eq 'resolved'"),
-                # These three also match an incident without a status.
+                # active, new and triggered also match an incident without a status.
+                (("--status", "Active"),
+                 "source eq 'Incident' and (tolower(incidentStatus) eq 'active' or incidentStatus eq '')"),
                 (("--status", "NEW"),
                  "source eq 'Incident' and (tolower(incidentStatus) eq 'new' or incidentStatus eq '')"),
+                (("--status", "triggered"),
+                 "source eq 'Incident' and (tolower(incidentStatus) eq 'triggered' or incidentStatus eq '')"),
                 (("--status", "it's", "--title-contains", "O'Brien"),
                  "source eq 'Incident' and tolower(incidentStatus) eq 'it''s' and contains(tolower(title),'o''brien')"),
         ):
