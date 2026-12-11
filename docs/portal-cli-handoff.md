@@ -31,10 +31,14 @@ agent command, are labeled Portal, or CLI in preview: the preview `az sre thread
 [data-plane-commands.md](data-plane-commands.md)). A chat step stays Portal when it needs
 something those CLI commands can't do yet:
 
-- a tool approval, such as for a connector's send operation set to Ask;
+- a tool approval, such as for a connector's send operation set to Ask, or for a pull request the
+  agent creates;
 - a file attached in chat;
 - a chat option, such as deep investigation;
-- the portal's Team onboarding thread.
+- the portal's Team onboarding thread;
+- a result shown only in the portal, such as an answer's Sources or files to download;
+- an incident platform other than Azure Monitor, the only one the incident CLI commands were
+  checked with.
 
 Parts of a tutorial that only describe behavior are left out.
 
