@@ -204,7 +204,7 @@ class KnowledgeCommandTests(AgentApiTestCase):
         self.assertEqual([call[2] for call in self._calls()], [{}, {"continuationToken": [token]}])
         self._invoke("file", "list", "--prefix", "knowledge_")
         self.assertEqual(self._calls()[2][2], {"prefix": ["knowledge_"]})
-        # The command reads every page, so it doesn't take the paging options.
+        # The CLI command reads every page, so it doesn't take the paging options.
         code, _, _ = self._run("file", "list", "--page-size", "1")
         self.assertNotEqual(code, 0)
 

@@ -116,7 +116,7 @@ in bold.
 | | `create` | **`--title`**, **`--description`**, `--incident-id` | `POST /api/v1/threads/incidents` | Standard User | 2 | **Built** |
 | `approval` | `list` | `--thread-id` | `GET /api/v1/threads/needsAttention`, then each thread's messages | All four roles | 1, 3 | **Built** |
 | | `show` | **`--thread-id`**, **`--approval-id`** | The thread's messages, then for an agent command `GET /api/v1/{executionType}/{threadId}/{executionId}/status` | All four roles, to confirm live for the agent command's status | 3 | **Built** |
-| | `approve`, `reject` | **`--thread-id`**, **`--approval-id`**, `--yes`, `--use-my-permissions` and `--allow-in-thread` (approve only) | The thread's messages, then for an agent command `POST /api/v1/{executionType}/{threadId}/{executionId}/action` and `GET .../status`, and for a tool approval `POST /api/v1/approvals/{threadId}/{id}/decision`, the thread's messages again and, for an approved call that runs a command, the status of the agent command the agent starts for it | Administrator only | 1, 3 | **Built** |
+| | `approve`, `reject` | **`--thread-id`**, **`--approval-id`**, `--yes`, `--use-my-permissions` and `--allow-in-thread` (approve only) | The thread's messages, then for an agent command `POST /api/v1/{executionType}/{threadId}/{executionId}/action` and `GET .../status`, and for a tool approval `POST /api/v1/approvals/{threadId}/{id}/decision`, the thread's messages again and, for an approved tool call with a `command` field, the status of the agent command the agent starts for it | Administrator only | 1, 3 | **Built** |
 | `knowledge` (existing) | `search` | **`--text`**, `--top` (10) | `GET /api/v1/agentmemory/documents?query=` | Reader, Standard User | 2 | **Built** |
 | | `show-status` | None | `GET /api/v1/agentmemory/status` and `/indexer-status` | Reader, Standard User | 2 | **Built** |
 | | `reindex` | None | `POST /api/v1/agentmemory/rebuildIndex` | Standard User | 3 | **Built** |
@@ -274,12 +274,12 @@ listed.
 | `--thread-id`, `-t` | Yes | | The thread's ID, a GUID. Checked before sending | Path |
 
 REST: `GET /api/v1/threads/{threadId}` returns the thread. A missing thread returns 404 with
-problem details, and the command exits with code 3, like other `show` commands. The thread has no
-run state, so the command then reads it with `GET .../messages?top=0`, as `thread wait` does, and
-adds it as `state`: `Processing`, `PendingApproval`, `Waiting` or `Idle`. A `state` the service
-gives the thread itself would be kept. An incident thread whose `thread list-needs-attention` item
-says `IncidentInput` showed `PendingApproval`, with its investigation `PendingUserInput`, while
-an agent command waited for authorization.
+problem details, and the CLI command exits with code 3, like other `show` CLI commands. The thread
+has no run state, so the CLI command then reads it with `GET .../messages?top=0`, as `thread wait`
+does, and adds it as `state`: `Processing`, `PendingApproval`, `Waiting` or `Idle`. A `state` the
+service gives the thread itself would be kept. An incident thread whose `thread
+list-needs-attention` item says `IncidentInput` showed `PendingApproval`, with its investigation
+`PendingUserInput`, while an agent command waited for authorization.
 
 ### az sre thread create (built)
 
@@ -340,7 +340,7 @@ REST:
   approvals and the agent commands waiting on them, and the agent works on the message instead: in
   a live check, the pending `azCliExecution`'s `status` became `Cancelled`, the item left
   `thread list-needs-attention`, and the agent answered the new message. On 2026-12-10 a pending
-  tool approval became `Cancelled` the same way, and its command didn't run. So unless `--yes` is
+  tool approval became `Cancelled` the same way, and the call wasn't made. So unless `--yes` is
   given, the CLI first reads the state with `GET .../messages?top=0`, and in `PendingApproval` it
   reads the messages and names what waits in them: each agent command and tool call waiting for
   approval or for authorization, as `approval list` lists them, on a line of its own with its
@@ -816,7 +816,7 @@ There are two kinds of pending item:
   rule requires approval for this tool." and no `executionId`. The rule didn't apply in a thread in
   autonomous mode, whose write ran. The lab runs on Dec 9 also saw one for a container app restart.
   `approval list` shows them with `kind` `toolCall`. Once a tool call was approved, the agent ran
-  the command as an agent command, which ran at once with the agent's identity, or, where that
+  its `command` as an agent command, which ran at once with the agent's identity, or, where that
   identity lacked the permission, waited for authorization as an agent command does.
 
 Approving runs the agent command with the agent's own identity. If that identity is denied, the
@@ -860,8 +860,8 @@ REST:
 - Output: one item per agent command or tool call, with `threadId`, `id`, `kind`
   (`agentCommand` or `toolCall`), `status`, `command`, `description`, `requiredScopes`,
   `createdTimestamp`, `executionType` (an agent command's message field) and `toolName` (a tool
-  call's tool). A tool call without a command shows its tool and parameters as `command`, such as
-  `RestartContainerApp(name=web)`, and one waiting for authorization its `oboTokenScope` as
+  call's tool). A tool call without a `command` field shows its tool and parameters as `command`,
+  such as `RestartContainerApp(name=web)`, and one waiting for authorization its `oboTokenScope` as
   `requiredScopes`. The item leaves out the rest of the message's object, which names the caller's
   account and IP address. With `-o table`, its columns are `ThreadId`, `ApprovalId`, `Kind`,
   `Status`, `Command` and `Description`.
@@ -885,8 +885,8 @@ REST:
 **Phase 3. Who:** all four roles read the messages; the agent command's status route was checked
 with Reader and Administrator (to confirm live for Standard User and Author).
 
-Show one agent command or tool approval, waiting or decided, such as a command `approve` stopped
-waiting for.
+Show one agent command or tool approval, waiting or decided, such as an agent command `approve`
+stopped waiting for.
 
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
@@ -1042,10 +1042,10 @@ noted):
   approval's `oboTokenScope`. `POST /api/v1/approvals/{id}/approve` doesn't exist (405).
   - `Approved` returned 200 `{decisionMaker, decisionMakerName, decisionMakerId, decisionTimestamp,
     status}`; the response's `decisionTimestamp` wasn't the time of the decision, while the record's
-    was. The agent then ran the command with its own identity, not the approver's, despite
-    `oboTokenScope`, and went on with the thread. In the live run on Dec 11, the agent command
-    record that such a write left had `executedBy` with role `User`, but the activity log gave the
-    agent's identity as the caller.
+    was. The agent then ran its `command` as an agent command with its own identity, not the
+    approver's, despite `oboTokenScope`, and went on with the thread. In the live run on Dec 11, the
+    agent command record that such a write left had `executedBy` with role `User`, but the activity
+    log gave the agent's identity as the caller.
   - The service records the `user` it's sent as both `decisionUser.userId` and
     `decisionUser.displayName`, whatever the string is, so the record of a decision the CLI made
     shows the caller's object ID. The answer's `decisionMaker` is that string too, while its
@@ -1054,7 +1054,7 @@ noted):
     an ID too. Decided on Dec 11: the CLI keeps sending the caller's object ID, and the help of
     `approve` and `reject` says what the record shows.
   - `Cancelled` returned 200, with the same fields as `Approved`'s answer, and the agent replied
-    that the command wasn't run. It's the only way to decline: `Rejected`, `Denied` and other words
+    that it hadn't run the call. It's the only way to decline: `Rejected`, `Denied` and other words
     returned 400 "Invalid status value: ...".
   - A scope other than the approval's returned 400 "Requested scope mismatch: expected ...,
     received ...", and `{}` 400 naming `status`, `user` and `scope`. `approveScope` is optional.
@@ -1072,25 +1072,25 @@ noted):
 - `approve` then reads the thread's messages until the record shows the decision, up to 30
   seconds; the record showed the decision at once in the live checks. As for an agent command,
   an answer that gives the status from before the decision ends that wait at once.
-- Approving a tool call that runs a command, such as an Azure CLI write, doesn't run the command:
-  the agent then runs it as an agent command, which can complete, fail or wait for authorization.
-  In the live checks, that agent command appeared in the thread within a second of the decision,
-  after the approval, with the approval's `command` and `agentContextId`; the approval's
-  `toolCallId` was null, so it doesn't link them. So `approve` waits for that agent command as for
-  one it approves, prints its status, and exits with code 0 only when it completes. For
-  `PendingAuthorization`, the error gives the command that approves that agent command with
+- Approving a tool call with a `command` field, such as an Azure CLI write, doesn't run what the
+  field holds: the agent then runs it as an agent command, which can complete, fail or wait for
+  authorization. In the live checks, that agent command appeared in the thread within a second of
+  the decision, after the approval, with the approval's `command` and `agentContextId`; the
+  approval's `toolCallId` was null, so it doesn't link them. So `approve` waits for that agent
+  command as for one it approves, prints its status, and exits with code 0 only when it completes.
+  For `PendingAuthorization`, the error gives the CLI command that approves that agent command with
   `--use-my-permissions`. If none appears within 60 seconds, `approve` fails, since it can't tell
   whether the agent ran the call.
-- A tool call without a command, such as a container app restart, isn't run as an agent command,
-  so `approve` prints the record and exits with code 0 once it shows `Approved` or `Authorized`,
-  which says only that the approval was recorded.
+- A tool call without a `command` field, such as a container app restart, isn't run as an agent
+  command, so `approve` prints the record and exits with code 0 once it shows `Approved` or
+  `Authorized`, which says only that the approval was recorded.
 - `reject` takes the status from the decision's answer and prints the answer, as it does for an
   agent command, so a later read of the record that lags behind can't fail a rejection that took
   effect. The answer's `decisionTimestamp` isn't the decision's time; `approval show` gives the
   record's. `reject` exits with code 0 only when the status is `Cancelled`. When the answer has no
   status, or there's no answer, it reads the record instead, as `approve` does.
 - When the agent's identity lacked the permission, the tool approval was decided `Approved`, and
-  the command then waited as an agent command with status `PendingAuthorization`, which
+  its `command` then waited as an agent command with status `PendingAuthorization`, which
   `approve --use-my-permissions` ran with the caller's permissions. A tool approval that waits for
   authorization itself wasn't seen, so the `Authorized` decision the portal sends is to confirm
   live.
@@ -1165,7 +1165,7 @@ shows the run as `indexer.lastExecution`. There's no `--no-wait`, so the group d
 The files in the agent's memory: the files of knowledge sources, which `knowledge list` also
 shows, and files uploaded directly to the agent's API with `POST /api/v1/agentmemory/upload`
 (multipart, field `files`), as some labs' setup does. Such a file is searchable, but no
-`knowledge` command listed or deleted it before.
+`knowledge` CLI command listed or deleted it before.
 
 ### az sre knowledge file list (built)
 
@@ -1192,7 +1192,7 @@ false for about 30 seconds, then true. The memories the agent saves itself aren'
 REST: `DELETE /api/v1/agentmemory/document/{name}` returns 200
 `{"message": "Document '<name>' deleted successfully"}`, and the file is no longer listed. Again,
 or for a name that isn't there, 404 `{"error": "Document '<name>' not found or could not be
-deleted"}`. `GET` on that path returns 404. The command asks first, naming the file, since the
+deleted"}`. `GET` on that path returns 404. The CLI command asks first, naming the file, since the
 agent no longer finds its content, and so does its error without a terminal; a knowledge source
 itself is deleted with `knowledge delete`.
 
@@ -1343,8 +1343,8 @@ REST:
   ignored, and `targetResource` matched no incident, not even one on that resource, in either case.
   `azMonitorFilterSettings`, where `create` keeps those three, returns 400 "Unknown incident filter
   properties: azMonitorFilterSettings", as does any field the query doesn't know. The portal's
-  preview sends none of Azure Monitor's criteria, so the command doesn't take them, and for a saved
-  plan that has them it leaves them out with a warning.
+  preview sends none of Azure Monitor's criteria, so the CLI command doesn't take them, and for a
+  saved plan that has them it leaves them out with a warning.
 - For `--name`, `GET /api/v2/incidentManagement/incidentFilters/{name}` returns `{name, type, tags,
   properties}`, and 404 with problem details for an unknown plan. Sent back as the `Filter`, a
   plan's settings, such as `etag`, `incidentPlatform`, `handlingAgents`, `isEnabled`, `createdAt`
@@ -1362,14 +1362,14 @@ REST:
   returns 500 "Failed to query incidents", and the CLI says the agent may have no incident
   platform and how to check.
 - With `-o table`, the columns are `IncidentId`, `Priority`, `Status`, `Created` and `Title`.
-- This replaces `incident query` from the earlier commands at tag `data-plane-thread-incident`.
+- This replaces `incident query` from the earlier CLI commands at tag `data-plane-thread-incident`.
 
 ## live-report
 
 Live reports are web pages the agent writes and saves when asked to in a thread, such as with
 `thread create`; a report can query the agent's connectors each time it's opened in the portal.
 The agent's message then holds a `liveReportCard` with the report's `reportId` and
-`versionNumber`. The commands view the reports; writing and changing one happens in a thread.
+`versionNumber`. The CLI commands view the reports; writing and changing one happens in a thread.
 
 On the test agent, the agent wouldn't save a report that queries a Log Analytics or MCP connector,
 saying their query tools weren't available to live reports, even after a restart; it saved a
@@ -1514,8 +1514,8 @@ agent wrote it; opened outside the portal, it doesn't query the agent's connecto
   SignalR hub, which a CLI request can't follow, and `GET /api/v1/threads/{threadId}/todo-plans`
   returned `{"value": []}` for short runs. `thread wait` shows the reply and the agent's reasoning
   summaries once the run is over, and `thread list-messages` shows the steps so far.
-- A command for what an `IncidentInput` item wants: the item names no input; its `reason` was null,
-  or the alert rule's name in a lab, and the incident's `userInputRequested` and
+- A CLI command for what an `IncidentInput` item wants: the item names no input; its `reason` was
+  null, or the alert rule's name in a lab, and the incident's `userInputRequested` and
   `targetResourceInputRequested` were false. On the test agent, the threads it named waited for an
   approval at the same time, which `thread show`'s `state` and `approval list` show, and `thread
   wait` shows a question the agent asks.
@@ -1624,10 +1624,10 @@ TypeSpec, declares each route. `scripts/generate_sre_extension.py` compiles it t
 generates the CLI commands from it with aaz-dev, like the ARM ones. Six are written by hand on
 generated operations: `thread wait` on the message list, `incident list` and `show` on the thread
 list, `approval list` on the attention list and the message list, `approval show` on an agent
-command's status, and `approval reject` on the operation `approve` sends. The next-generation
-Azure CLI preview's generator reads the TypeSpec itself, so one description can serve both. The
-description is replaced by the service's own once one is published.
-What the generator expresses and what `azext_sre/data_plane.py` adds:
+command's status, and `approval reject` on the operation `approve` sends. The next-generation Azure
+CLI preview's generator reads the TypeSpec itself, so one description can serve both. The
+description is replaced by the service's own once one is published. What the generator expresses and
+what `azext_sre/data_plane.py` adds:
 
 | Generated from the API description and generator settings | Added in `data_plane.py` |
 |---|---|
