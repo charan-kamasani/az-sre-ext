@@ -519,10 +519,14 @@ In review mode, the agent can wait for approval before it runs an agent command,
 
 **Examples**
 
-- List the agent commands waiting for approval, then approve one
+- List the agent commands and tool calls waiting for approval
 
   ```bash
   az sre approval list -g myrg --agent-name myagent
+  ```
+- Approve one of them
+
+  ```bash
   az sre approval approve -g myrg --agent-name myagent --thread-id <thread-id> --approval-id <approval-id>
   ```
 - Approve an agent command waiting for authorization without the question; it runs with your permissions
@@ -1284,16 +1288,24 @@ Opens a thread with source Incident, which the agent starts on right away, and p
 
 **Examples**
 
-- Open an incident, then wait for the agent's reply in the thread it prints
+- Open an incident, and print the thread the agent opened for it
 
   ```bash
   az sre incident create -g myrg --agent-name myagent --title "Checkout latency" --description "p95 latency of the checkout API doubled after the 14:00 deployment." --query id -o tsv
+  ```
+- Then wait for the agent's reply in that thread
+
+  ```bash
   az sre thread wait -g myrg --agent-name myagent --thread-id <thread-id>
   ```
-- Open an incident with its number on your incident platform, then show it by that number
+- Open an incident with its number on your incident platform
 
   ```bash
   az sre incident create -g myrg --agent-name myagent --incident-id INC0012345 --title "Disk full on web-1" --description "The /var volume on web-1 is almost full."
+  ```
+- Then show it by that number
+
+  ```bash
   az sre incident show -g myrg --agent-name myagent --incident-id INC0012345
   ```
 
@@ -1608,10 +1620,14 @@ Starts an indexing run and prints the agent's message; it doesn't wait for the r
 
 **Examples**
 
-- Index the agent's memory again, then check the run
+- Index the agent's memory again
 
   ```bash
   az sre knowledge reindex -g myrg --agent-name myagent
+  ```
+- Then check the indexing run
+
+  ```bash
   az sre knowledge show-status -g myrg --agent-name myagent --query indexer.lastExecution
   ```
 
@@ -2970,11 +2986,19 @@ Change the mode the agent works in on a thread.
 
 **Examples**
 
-- On an agent in autonomous mode, have the agent ask before it acts in one thread
+- Start a thread with a question, and print its ID
 
   ```bash
   az sre thread create -g myrg --agent-name myagent --message "Which apps restarted today?" --query threadId -o tsv
+  ```
+- On an agent in autonomous mode, have the agent ask before it acts in that thread
+
+  ```bash
   az sre thread update -g myrg --agent-name myagent --thread-id <thread-id> --mode Review
+  ```
+- Then send the request it should ask about before it acts
+
+  ```bash
   az sre thread send -g myrg --agent-name myagent --thread-id <thread-id> --message "Restart the checkout app."
   ```
 
@@ -3534,10 +3558,14 @@ Runs the task even when it's paused, and prints the run as it starts, with compl
   ```bash
   az sre automation scheduled-task run -g myrg --agent-name myagent --name daily-digest
   ```
-- Run a scheduled task, then wait for the agent's reply in the thread it prints
+- Run a scheduled task, and print the thread its run started
 
   ```bash
   az sre automation scheduled-task run -g myrg --agent-name myagent --name daily-digest --query threadId -o tsv
+  ```
+- Then wait for the agent's reply in that thread
+
+  ```bash
   az sre thread wait -g myrg --agent-name myagent --thread-id <thread-id>
   ```
 

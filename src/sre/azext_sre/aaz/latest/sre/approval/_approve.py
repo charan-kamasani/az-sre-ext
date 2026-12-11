@@ -24,8 +24,10 @@ class Approve(AAZCommand):
     For a tool call that runs a command, such as an Azure CLI write, the agent runs the command as an agent command once the call is approved. approve then waits for that agent command the same way, prints its status, and exits with code 0 only when it completes; it fails as above otherwise, and for PendingAuthorization the error gives the command that approves that agent command with --use-my-permissions. For a tool call without a command, it prints the approval as the agent recorded the decision, and exit code 0 means only that the approval was recorded; 'az sre thread wait' waits for the agent's reply. --allow-in-thread also lets the agent make later calls like it in the same thread without asking: the calls that match the approval's promotionPattern, such as RunAzCliWriteCommands(*az tag *). A tool call without a promotionPattern can't be allowed that way, so approve refuses --allow-in-thread for it.
     Needs a running agent and the SRE Agent Administrator role on it.
 
-    :example: List the agent commands waiting for approval, then approve one
+    :example: List the agent commands and tool calls waiting for approval
         az sre approval list -g myrg --agent-name myagent
+
+    :example: Approve one of them
         az sre approval approve -g myrg --agent-name myagent --thread-id <thread-id> --approval-id <approval-id>
 
     :example: Approve an agent command waiting for authorization without the question; it runs with your permissions

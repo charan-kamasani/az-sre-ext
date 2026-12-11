@@ -951,11 +951,12 @@ DATA_PLANE_EXAMPLES = {
     ],
     ("sre", "knowledge", "reindex"): [
         {
-            "name": "Index the agent's memory again, then check the run",
-            "commands": [
-                "sre knowledge reindex -g myrg --agent-name myagent",
-                "sre knowledge show-status -g myrg --agent-name myagent --query indexer.lastExecution",
-            ],
+            "name": "Index the agent's memory again",
+            "commands": ["sre knowledge reindex -g myrg --agent-name myagent"],
+        },
+        {
+            "name": "Then check the indexing run",
+            "commands": ["sre knowledge show-status -g myrg --agent-name myagent --query indexer.lastExecution"],
         },
     ],
     ("sre", "thread", "hook", "list"): [
@@ -990,11 +991,19 @@ DATA_PLANE_EXAMPLES = {
     ],
     ("sre", "thread", "update"): [
         {
-            "name": "On an agent in autonomous mode, have the agent ask before it acts in one thread",
+            "name": "Start a thread with a question, and print its ID",
             "commands": [
                 "sre thread create -g myrg --agent-name myagent --message \"Which apps restarted today?\" "
                 "--query threadId -o tsv",
-                "sre thread update -g myrg --agent-name myagent --thread-id <thread-id> --mode Review",
+            ],
+        },
+        {
+            "name": "On an agent in autonomous mode, have the agent ask before it acts in that thread",
+            "commands": ["sre thread update -g myrg --agent-name myagent --thread-id <thread-id> --mode Review"],
+        },
+        {
+            "name": "Then send the request it should ask about before it acts",
+            "commands": [
                 "sre thread send -g myrg --agent-name myagent --thread-id <thread-id> "
                 "--message \"Restart the checkout app.\"",
             ],
@@ -1077,12 +1086,15 @@ DATA_PLANE_EXAMPLES = {
             "commands": ["sre automation scheduled-task run -g myrg --agent-name myagent --name daily-digest"],
         },
         {
-            "name": "Run a scheduled task, then wait for the agent's reply in the thread it prints",
+            "name": "Run a scheduled task, and print the thread its run started",
             "commands": [
                 "sre automation scheduled-task run -g myrg --agent-name myagent --name daily-digest "
                 "--query threadId -o tsv",
-                "sre thread wait -g myrg --agent-name myagent --thread-id <thread-id>",
             ],
+        },
+        {
+            "name": "Then wait for the agent's reply in that thread",
+            "commands": ["sre thread wait -g myrg --agent-name myagent --thread-id <thread-id>"],
         },
     ],
     ("sre", "automation", "scheduled-task", "list-runs"): [
@@ -1134,29 +1146,38 @@ DATA_PLANE_EXAMPLES = {
     ("sre", "incident", "show-by-alert-id"): [],
     ("sre", "incident", "create"): [
         {
-            "name": "Open an incident, then wait for the agent's reply in the thread it prints",
+            "name": "Open an incident, and print the thread the agent opened for it",
             "commands": [
                 "sre incident create -g myrg --agent-name myagent --title \"Checkout latency\" "
                 "--description \"p95 latency of the checkout API doubled after the 14:00 deployment.\" "
                 "--query id -o tsv",
-                "sre thread wait -g myrg --agent-name myagent --thread-id <thread-id>",
             ],
         },
         {
-            "name": "Open an incident with its number on your incident platform, then show it by that number",
+            "name": "Then wait for the agent's reply in that thread",
+            "commands": ["sre thread wait -g myrg --agent-name myagent --thread-id <thread-id>"],
+        },
+        {
+            "name": "Open an incident with its number on your incident platform",
             "commands": [
                 "sre incident create -g myrg --agent-name myagent --incident-id INC0012345 "
                 "--title \"Disk full on web-1\" --description \"The /var volume on web-1 is almost full.\"",
-                "sre incident show -g myrg --agent-name myagent --incident-id INC0012345",
             ],
+        },
+        {
+            "name": "Then show it by that number",
+            "commands": ["sre incident show -g myrg --agent-name myagent --incident-id INC0012345"],
         },
     ],
     ("sre", "approval", "show-command"): [],
     ("sre", "approval", "approve"): [
         {
-            "name": "List the agent commands waiting for approval, then approve one",
+            "name": "List the agent commands and tool calls waiting for approval",
+            "commands": ["sre approval list -g myrg --agent-name myagent"],
+        },
+        {
+            "name": "Approve one of them",
             "commands": [
-                "sre approval list -g myrg --agent-name myagent",
                 "sre approval approve -g myrg --agent-name myagent --thread-id <thread-id> "
                 "--approval-id <approval-id>",
             ],

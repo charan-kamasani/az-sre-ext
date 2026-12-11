@@ -24,8 +24,10 @@ class Run(AAZCommand):
     :example: Run a scheduled task now
         az sre automation scheduled-task run -g myrg --agent-name myagent --name daily-digest
 
-    :example: Run a scheduled task, then wait for the agent's reply in the thread it prints
+    :example: Run a scheduled task, and print the thread its run started
         az sre automation scheduled-task run -g myrg --agent-name myagent --name daily-digest --query threadId -o tsv
+
+    :example: Then wait for the agent's reply in that thread
         az sre thread wait -g myrg --agent-name myagent --thread-id <thread-id>
     """
 

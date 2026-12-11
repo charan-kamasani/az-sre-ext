@@ -21,8 +21,10 @@ class Reindex(AAZCommand):
     Starts an indexing run and prints the agent's message; it doesn't wait for the run. 'az sre knowledge show-status' shows the run as indexer.lastExecution, and 'az sre knowledge file list' shows whether each file is indexed.
     Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
-    :example: Index the agent's memory again, then check the run
+    :example: Index the agent's memory again
         az sre knowledge reindex -g myrg --agent-name myagent
+
+    :example: Then check the indexing run
         az sre knowledge show-status -g myrg --agent-name myagent --query indexer.lastExecution
     """
 

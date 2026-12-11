@@ -13,6 +13,7 @@ import io
 import json
 import logging
 import os
+import re
 import shlex
 import tempfile
 import unittest
@@ -878,9 +879,9 @@ class HelpExampleValueTests(unittest.TestCase):
     after bash's own quoting rules."""
 
     @staticmethod
-    def _examples():
+    def _examples(groups=True):
         """(command or group, example) for every help example, the generated
-        commands' too."""
+        commands' too, and with groups, the command groups'."""
         from azure.cli.core.mock import DummyCli
         from azext_sre import SreCommandsLoader
         from azext_sre._help import GROUP_EXAMPLES
@@ -892,8 +893,22 @@ class HelpExampleValueTests(unittest.TestCase):
             az_help = getattr(type(command), "AZ_HELP", None) or {}
             found = az_help.get("examples") or (command.help or {}).get("examples") or []
             examples += [(name, example) for example in found]
-        examples += [(name, example) for name, group in GROUP_EXAMPLES.items() for example in group]
+        if groups:
+            examples += [(name, example) for name, group in GROUP_EXAMPLES.items() for example in group]
         return examples
+
+    def test_each_command_example_runs_one_az_command(self):
+        # After a parser error, Azure CLI prints a command's examples with
+        # their lines joined, so an example of several commands reads as one.
+        checked = 0
+        for name, example in self._examples(groups=False):
+            # A PowerShell example can run the command inside cmd /c "...".
+            commands = [line for line in _bash_command_lines(example.get("text") or "")
+                        if re.search(r"(^|[\s\"'])az sre ", line)]
+            with self.subTest(command=name, example=example.get("name")):
+                self.assertEqual(len(commands), 1, commands)
+            checked += 1
+        self.assertGreater(checked, 100)
 
     def test_bash_examples_keep_an_exclamation_mark_out_of_double_quotes(self):
         # In interactive bash and zsh, a ! in double quotes starts history
