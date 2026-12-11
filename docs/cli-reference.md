@@ -816,7 +816,7 @@ Prints whether the connection is healthy, its status, such as Connecting or Conn
 
 Test the agent's connection to a connector.
 
-The agent connects with the connector's saved settings and lists the tools the connector offers. It tests only some types of connector, such as MCP and Kusto connectors, and refuses the others. If the test fails, so does the command, with the error lines of the agent's log; --debug shows the whole log. Needs a running agent and the SRE Agent Author or Administrator role on it.
+The agent connects with the connector's saved settings and lists the tools the connector offers. It tests only some types of connector, such as MCP and Kusto connectors, and refuses the others. If the test fails, so does the CLI command, with the error lines of the agent's log; --debug shows the whole log. Needs a running agent and the SRE Agent Author or Administrator role on it.
 
 **Syntax**
 
@@ -2417,7 +2417,7 @@ These CLI commands call the agent's own API, so the agent must be running and yo
 
 Stop the agent's current run on a thread.
 
-The agent drops the reply it was writing. The command then checks the thread until the agent has stopped, and prints the thread's ID and its state. It fails if the agent is still working after 60 seconds. Cancelling a thread the agent isn't working on changes nothing. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
+The agent drops the reply it was writing. The CLI command then checks the thread until the agent has stopped, and prints the thread's ID and its state. It fails if the agent is still working after 60 seconds. Cancelling a thread the agent isn't working on changes nothing. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
 **Syntax**
 

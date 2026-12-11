@@ -150,7 +150,7 @@ def _row(*columns):
 
 
 def _thread_row(thread):
-    """A thread's row: the ID the other 'sre thread' commands take, where the thread came from, when it was last
+    """A thread's row: the ID the other 'sre thread' CLI commands take, where the thread came from, when it was last
     active, and its title."""
     return _row(("ThreadId", thread.get("id")),
                 ("Source", thread.get("source")),
@@ -164,9 +164,9 @@ def thread_list_table_format(result):
 
 
 def thread_create_table_format(result):
-    """Curated columns for 'sre thread create' -o table. With --no-wait, the command prints the new thread, shown in
-    the columns of 'sre thread list' for its ID. Otherwise it prints the agent's reply with the thread's ID, shown as
-    Azure CLI's default table shows it for 'sre thread wait' and 'send': its fields in alphabetical order."""
+    """Curated columns for 'sre thread create' -o table. With --no-wait, the CLI command prints the new thread,
+    shown in the columns of 'sre thread list' for its ID. Otherwise it prints the agent's reply with the thread's ID,
+    shown as Azure CLI's default table shows it for 'sre thread wait' and 'send': its fields in alphabetical order."""
     if "threadId" in result:
         return OrderedDict(sorted(result.items()))
     return _thread_row(result)
@@ -225,8 +225,8 @@ def incident_count_table_format(result):
 
 def approval_list_table_format(result):
     """Curated columns for 'sre approval list' -o table: the two IDs 'sre approval approve' and 'reject' take, the
-    command's status, the command, shortened, and the agent's description of it, which is often as general as
-    "Updating Azure resource". -o json and the question 'approve' asks show the whole command."""
+    agent command's status, the agent command, shortened, and the agent's description of it, which is often as
+    general as "Updating Azure resource". -o json and the question 'approve' asks show the whole agent command."""
     return [
         _row(("ThreadId", item.get("threadId")),
              ("ApprovalId", item.get("id")),

@@ -18,7 +18,7 @@ from azure.cli.core.aaz import *
 class Test(AAZCommand):
     """Test the agent's connection to a connector.
 
-    The agent connects with the connector's saved settings and lists the tools the connector offers. It tests only some types of connector, such as MCP and Kusto connectors, and refuses the others. If the test fails, so does the command, with the error lines of the agent's log; --debug shows the whole log.
+    The agent connects with the connector's saved settings and lists the tools the connector offers. It tests only some types of connector, such as MCP and Kusto connectors, and refuses the others. If the test fails, so does the CLI command, with the error lines of the agent's log; --debug shows the whole log.
     Needs a running agent and the SRE Agent Author or Administrator role on it.
 
     :example: Test the agent's connection to an MCP connector

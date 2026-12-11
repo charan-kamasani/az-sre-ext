@@ -4200,7 +4200,7 @@ class KnowledgeList(AAZCommand):
 
         invoke = partial(_cli_invoke, self.cli_ctx)
 
-        # 'connector list' advises adding a connector when the agent has none; this command gives its own advice.
+        # 'connector list' advises adding a connector when the agent has none; this CLI command gives its own advice.
         def skip_connector_advice(record):
             return record.msg != ConnectorList.EMPTY_GUIDANCE
 
