@@ -20,11 +20,17 @@
 #     subagent check in 'thread create', the question 'thread send' asks
 #     before it cancels pending approvals, and 'thread wait', which
 #     'thread create' and 'send' run unless --no-wait;
+#   - the warning that 'thread list' and 'incident list' give when there are
+#     more items than --top;
 #   - 'incident list', 'show' and 'count' on the thread routes, with
-#     --status and --title-contains sent as a filter;
-#   - 'approval list', and the question, the signed-in user's object ID and
-#     the wait for the agent command that 'approval approve' and 'reject'
-#     need.
+#     --status and --title-contains sent as a filter, and the lookup of
+#     'incident show' by an Azure Monitor alert's ID;
+#   - 'approval list'; the question, the scope for a run with the caller's
+#     permissions and the wait for the agent command that 'approval approve'
+#     needs; and what 'approve' and 'reject' both need: the agent command's
+#     execution type, from its thread's messages, the signed-in user's object
+#     ID, and a status check, which 'reject' skips when the agent's answer
+#     gives the status.
 # Classes without @register_command keep the generated CLI command's name,
 # help, examples and preview flag, which scripts/generate_sre_extension.py
 # sets. commands.py registers the CLI commands defined here like those in
