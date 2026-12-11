@@ -488,7 +488,9 @@ the confirmation prompt, Azure CLI's usual one, says so.
 ## thread hook
 
 Hooks are created for the whole agent with `az sre hook create`. An on-demand hook
-(`activationMode: onDemand`) runs only on threads where it's turned on.
+(`activationMode: onDemand`) runs only on threads where it's turned on. `hook create` takes
+`activationMode` in any case, such as the `ondemand` that the API lists, and sends `always` or
+`onDemand`.
 
 ### az sre thread hook list
 

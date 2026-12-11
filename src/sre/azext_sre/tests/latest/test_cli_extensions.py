@@ -782,6 +782,24 @@ class ExtensionCommandCliTests(unittest.TestCase):
                 self.assertEqual(code, 0, err)
                 self.assertEqual(self.service.store[("scheduledTasks", "t1")]["agentMode"], "Autonomous")
 
+    def test_hook_activation_mode_is_accepted_in_any_case(self):
+        # The agent's API lists an on-demand hook as "ondemand".
+        hook = NOUNS["hook"].value
+        for route in ("arm", "direct"):
+            for given, sent in (("ondemand", "onDemand"), ("ONDEMAND", "onDemand"), ("Always", "always")):
+                with self.subTest(route=route, given=given):
+                    self._reset()
+                    value = json.dumps({**hook, "activationMode": given})
+                    code, _, err = self._az(*self._command("hook", "create", "-n", "h1", "--value", value), route=route)
+                    self.assertEqual(code, 0, err)
+                    self.assertEqual(self.service.store[("hooks", "h1")]["activationMode"], sent)
+        self._reset()
+        value = json.dumps({**hook, "activationMode": "sometimes"})
+        code, _, err = self._az(*self._command("hook", "create", "-n", "h1", "--value", value))
+        self.assertNotEqual(code, 0)
+        self.assertIn('--value.activationMode must be "always" or "onDemand"', err)
+        self.assertEqual(self._puts(), [])
+
     def test_skill_create_attaches_additional_files(self):
         folder = os.path.join(self.config_dir, "compliance")
         os.makedirs(os.path.join(folder, "refs"))
