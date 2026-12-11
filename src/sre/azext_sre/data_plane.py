@@ -121,7 +121,7 @@ from .custom import (
     _token_object_id, _validate_agent_url)
 from .data_plane_text import (
     APPROVAL_TIMEOUT_SECONDS, CANCEL_SECONDS, DEFAULT_THREAD_ORDER, KNOWLEDGE_FILE_DELETE_WARNING, NOT_STARTED_SECONDS,
-    REPLY_GRACE_SECONDS, TEXT_VALUES_NOTE, THREAD_DELETE_WARNING, THREAD_FILTER_FIELDS)
+    REPLY_GRACE_SECONDS, TEXT_VALUES_NOTE, THREAD_DELETE_WARNING, THREAD_FILTER_FIELDS, TOOL_DECISION_USER_HELP)
 from .roles import (
     ADMIN_ROLE_HELP, ADMIN_ROLES, CONNECTOR_READ_ROLES, CONNECTOR_WRITE_ROLES, MEMORY_READ_ROLES, READ_ROLE_HELP,
     READ_ROLES, SCHEDULED_TASK_ROLES, WRITE_ROLES)
@@ -2525,6 +2525,7 @@ class ApprovalReject(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedApprov
     __doc__ = f"""Reject an agent command or a tool call.
 
     The agent doesn't run the agent command or make the tool call, and goes on with the thread without it. Rejecting doesn't ask first. It exits with code 0 only when the rejection takes effect: the status of the agent command or tool approval is then Cancelled, so the agent won't run it. It takes that status from the agent's answer to the rejection, and prints the answer. Only when the answer has no status, or no answer comes, does it read the agent command's status or the tool approval, and print that instead. With any other status, it exits with an error that names the status.
+    {TOOL_DECISION_USER_HELP}
     {ADMIN_ROLE_HELP}
 
     :example: Reject an agent command or tool call waiting for approval
