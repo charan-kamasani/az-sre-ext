@@ -7363,15 +7363,16 @@ def _response_plan_target_schema(schema, with_name=True):
 
 
 def _response_plan_handlers_for(cli_ctx, agent_name, resource_group, plan_name, agent_url=None):
-    """The instructions (incident handlers) linked to a plan, for commands that don't write them.
+    """The instructions (incident handlers) linked to a plan, for CLI commands that don't write them.
 
-    On an agent without the handler API these carry on without instructions. Commands that
-    write instructions use _response_plan_handlers_to_write, which fails before any write.
+    On an agent without the handler API these carry on without instructions, and say so only in
+    --debug output, since none of them was given --instructions or --processing-guide. CLI commands
+    that write instructions use _response_plan_handlers_to_write, which fails before any write.
     """
     try:
         handlers = _incident_handlers_list(cli_ctx, agent_name, resource_group, agent_url=agent_url)
     except DataPlaneRouteUnavailableError:
-        logger.warning(
+        logger.debug(
             "This agent doesn't expose response-plan instructions, so they were skipped for '%s'.",
             plan_name)
         return []
