@@ -55,7 +55,7 @@ class Decide(AAZCommand):
         _args_schema = cls._args_schema
         _args_schema.x_sreagent_obo_scope = AAZStrArg(
             options=["--x-sreagent-obo-scope"],
-            help="For an approval waiting for authorization: the scope of the caller's permissions to run it with.",
+            help="The scope of the caller's permissions, which the SRE Agent portal sends for an approval waiting for authorization. Not seen live.",
         )
         _args_schema.approval_id = AAZUuidArg(
             options=["--approval-id"],
