@@ -1581,7 +1581,13 @@ agent wrote it; opened outside the portal, it doesn't query the agent's connecto
    - what the run couldn't produce: a `/status` that still reads `PendingAuthorization` right after
      an answer of `Running`, and a rejection without an answer, since the service answered each
      cancel within about 2 seconds;
-   - `incident show` with an alert's resource ID under a resource inside a group.
+   - `incident show` with an alert's resource ID under a resource inside a group;
+   - phase 3's fixes from the macOS lab runs on Dec 10-11: the warnings that list each waiting
+     agent command or tool call on a line of its own, `thread create --no-wait`'s `threadId`,
+     `thread delete`'s question and the deletes' errors without a terminal, `thread rename`'s
+     error for a long title, and `approve`'s read of a tool approval after an answer that keeps
+     its status. A wheel of the fixes ran `response-plan preview --keywords` and `approval show`
+     on a tool approval on Dec 11.
 7. **Phase 2 details marked "to confirm live" above:** incident IDs longer than 1,000 characters or
    with other characters, and whether an incident's title has a length limit; what PDF and Office
    files' search matches look like, and what `connector show-status`'s `requiredAction` says when
