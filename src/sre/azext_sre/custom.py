@@ -3731,12 +3731,15 @@ def _read_as_another_identity(knowledge_identity, identity):
     return bool(knowledge_identity) and knowledge_identity.casefold() != identity.casefold()
 
 
-def _warn_if_read_as_another_identity(agent_name, knowledge_identity, identity, to_do):
+def _warn_if_read_as_another_identity(agent_name, knowledge_identity, identity, to_do, left_alone=False):
+    """Warn when the agent's knowledge graph reads its managed resources as another identity, and name it.
+    left_alone also says they weren't changed, as grant and revoke then leave them."""
     if _read_as_another_identity(knowledge_identity, identity):
+        unchanged = ", so they weren't changed" if left_alone else ""
         logger.warning(
-            "Agent '%s' reads its managed resources as %s, not as the identity used here. To %s, "
+            "Agent '%s' reads its managed resources as %s, not as the identity used here%s. To %s, "
             "run the CLI command again with --identity %s.",
-            agent_name, _identity_description(knowledge_identity), to_do, knowledge_identity)
+            agent_name, _identity_description(knowledge_identity), unchanged, to_do, knowledge_identity)
 
 
 def _retry_after_seconds(response):
@@ -3777,12 +3780,15 @@ def _save_knowledge_graph_configuration(cli_ctx, agent_id, identity, scopes):
 
 
 def _add_managed_resource(cli_ctx, agent_name, resource_group, scope, identity):
-    """Add scope to the agent's managed resources unless it's there. An agent without a
-    knowledge-graph identity gets `identity`, the one the roles went to: the service needs one."""
+    """Add scope to the agent's managed resources unless it's there, or the knowledge graph reads them as
+    another identity, whose access these roles don't change. An agent without a knowledge-graph identity
+    gets `identity`, the one the roles went to: the service needs one."""
     agent = _managed_resources_agent(cli_ctx, agent_name, resource_group)
     knowledge_identity, scopes = _knowledge_graph_configuration(agent)
-    _warn_if_read_as_another_identity(agent_name, knowledge_identity, identity, "grant the roles to it")
-    if any(_same_scope(scope, listed) for listed in scopes):
+    _warn_if_read_as_another_identity(
+        agent_name, knowledge_identity, identity, "grant the roles to it", left_alone=True)
+    if (_read_as_another_identity(knowledge_identity, identity)
+            or any(_same_scope(scope, listed) for listed in scopes)):
         return
     _save_knowledge_graph_configuration(cli_ctx, agent["id"], knowledge_identity or identity, scopes + [scope])
 
@@ -3914,10 +3920,10 @@ class _ManagedResourceGroup(AAZCommandGroup):
     """Let the agent monitor resources outside its resource group.
 
     Grants/revokes the built-in 'Reader' + 'Monitoring Contributor' roles
-    together on a subscription, resource group, or management group. Grant
-    also adds the scope to the agent's managed resources, which the portal
-    lists on its Managed resources page. Revoke takes it off when the
-    knowledge-graph identity has no roles left there. Use
+    together on a subscription, resource group, or management group. As the
+    agent's knowledge-graph identity, grant also adds the scope to the agent's
+    managed resources, which the portal lists on its Managed resources page,
+    and revoke takes it off when that identity has no roles left there. Use
     --roles to pick different roles, e.g. Contributor or Monitoring Reader.
     Defaults to the system-assigned identity, or, on an agent without one, to
     its only user-assigned identity. Use --identity with an assigned
@@ -3933,7 +3939,9 @@ class ManagedResourceGrant(_ManagedResourceScopeCommand):
     lists on its Managed resources page and the agent's knowledge graph reads
     with its own identity. On an agent without a knowledge-graph identity, the
     identity this CLI command grants the roles to becomes it. Waits until the
-    agent has saved the change, which takes about a minute.
+    agent has saved the change, which takes about a minute. A grant as another
+    identity than the knowledge-graph identity leaves the list alone, because
+    it doesn't change the knowledge graph's access.
 
     Targets the system-assigned identity by default, or, on an agent without
     one, its only user-assigned identity. Use --identity to
@@ -4020,7 +4028,8 @@ class ManagedResourceRevoke(_ManagedResourceScopeCommand):
         roles = self._roles()
         agent = _managed_resources_agent(self.cli_ctx, agent_name, _arg_value(self.ctx.args.resource_group))
         knowledge_identity, scopes = _knowledge_graph_configuration(agent)
-        _warn_if_read_as_another_identity(agent_name, knowledge_identity, identity, "remove its roles")
+        _warn_if_read_as_another_identity(
+            agent_name, knowledge_identity, identity, "remove its roles", left_alone=True)
         kept = [listed for listed in scopes if not _same_scope(scope, listed)]
         # The knowledge graph reads the managed resources as its own identity, so a revoke as another
         # identity doesn't change its access, and leaves the list alone. The warning above says so.

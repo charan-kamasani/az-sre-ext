@@ -166,10 +166,11 @@ The mirror image is `az sre managed-resource grant/revoke/list` — instead of
 granting a person access *to* the agent, it grants the agent's own managed
 identity Reader + Monitoring Contributor *on* an external subscription,
 resource group, or management group. Like the portal's Build + setup >
-Context > Managed resources page, grant also adds the scope to the agent's
-managed resources (`properties.knowledgeGraphConfiguration.managedResources`),
-which that page lists and the agent's knowledge graph reads, and revoke takes
-it off once the knowledge-graph identity has no roles left there:
+Context > Managed resources page, grant, as the agent's knowledge-graph
+identity, also adds the scope to the agent's managed resources
+(`properties.knowledgeGraphConfiguration.managedResources`), which that page
+lists and the agent's knowledge graph reads, and revoke takes it off once that
+identity has no roles left there:
 
 ```bash
 az sre managed-resource grant -g myrg --agent-name myagent \
@@ -189,9 +190,9 @@ was checked live on 2026-12-11:
   `az sre agent create` leaves one, gets the identity grant gave the roles to.
 - The knowledge graph reads the managed resources as that identity, and the
   portal gives it the roles. When grant, revoke or list target another
-  identity, they warn and name the identity to pass as `--identity`. A revoke
-  as another identity leaves the list alone, since it doesn't change the
-  knowledge-graph identity's access.
+  identity, they warn and name the identity to pass as `--identity`. Grant and
+  revoke as another identity leave the list alone, since they don't change the
+  knowledge-graph identity's access, and their warning says so.
 - The service doesn't check the scopes, and drops ones that differ only in
   case. Grant adds a scope only if it isn't there in any case, and the portal
   lists only management groups, subscriptions and resource groups, so a
