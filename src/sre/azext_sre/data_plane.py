@@ -881,10 +881,13 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
                     "messages waits for one. Approve or reject that approval in the SRE Agent portal.", thread_id)
         if state == "Waiting":
             questions = "; ".join(dict.fromkeys(_pending_questions(replies)))
+            asked = f": {questions}" if questions else ""
+            # A question without options already ends its sentence with its question mark. The answer goes in quotes,
+            # so that one with spaces or a semicolon stays one value.
             logger.warning(
-                "The agent is waiting for your answer on thread '%s'%s. Answer with 'az sre thread send --thread-id "
-                "%s --message <answer>' with the same agent options.",
-                thread_id, f": {questions}" if questions else "", thread_id)
+                "The agent is waiting for your answer on thread '%s'%s%s Answer with 'az sre thread send --thread-id "
+                "%s --message \"<answer>\"' with the same agent options.",
+                thread_id, asked, "" if asked.endswith(("?", ".", "!")) else ".", thread_id)
         return {"threadId": thread_id, "state": state, "reply": reply}
 
 

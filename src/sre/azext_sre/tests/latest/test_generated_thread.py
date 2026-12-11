@@ -1265,8 +1265,19 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertEqual(code, 0, errors)
         self.assertEqual(json.loads(output), {"threadId": THREAD, "state": "Waiting", "reply": "Question: Red or blue?"})
         self.assertIn("waiting for your answer on thread", errors)
-        self.assertIn("Red or blue? (Red, Blue)", errors)
-        self.assertIn(f"az sre thread send --thread-id {THREAD} --message <answer>", errors)
+        self.assertIn("Red or blue? (Red, Blue). Answer with", errors)
+        # The answer goes in quotes, so an answer such as "Restart; accept data loss" stays one value.
+        self.assertIn(f"'az sre thread send --thread-id {THREAD} --message \"<answer>\"' with the same agent options.",
+                      errors)
+
+        # A question without options already ends its sentence.
+        question = _message("SREAgent", "Question: Which environment?", userQuestion={
+            "question": "Which environment?", "status": "Pending"})
+        self._route("GET", MESSAGES, (200, {"value": [_message("User", "Ask me"), question], "state": "Waiting"}))
+        code, _, errors = self._run("wait", "-t", THREAD)
+        self.assertEqual(code, 0, errors)
+        self.assertIn(f"The agent is waiting for your answer on thread '{THREAD}': Which environment? Answer with",
+                      errors)
 
     def test_wait_fails_when_the_service_reports_failed_or_time_runs_out(self):
         # The API reference lists Failed among the states, though no run has been seen to end in it.

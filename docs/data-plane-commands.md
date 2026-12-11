@@ -456,9 +456,10 @@ REST:
   thread still reads that way after 60 seconds. `--timeout` ends each of these waits with the same
   error as during `Processing`, so a script can tell a wait that ran out from one that ended. On
   `Waiting`, it prints the question with its options and the `thread send` CLI command that answers
-  it. If the service reports `Failed`, the CLI command fails, with the agent's last reply as the
-  reason. Agent commands, questions and that reply show the characters that aren't printable as
-  escapes, as `send`'s question does; a question and the reply keep their line breaks and tabs.
+  it, with the answer in quotes, so that one with spaces or a semicolon stays one value. If the
+  service reports `Failed`, the CLI command fails, with the agent's last reply as the reason. Agent
+  commands, questions and that reply show the characters that aren't printable as escapes, as
+  `send`'s question does; a question and the reply keep their line breaks and tabs.
 - Output as for `create`.
 
 ### az sre thread cancel (built)
