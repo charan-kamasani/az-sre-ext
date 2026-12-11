@@ -5649,6 +5649,12 @@ def _validate_skills_shape(parsed):
 # dialog, but that's a portal UI limitation, not an API one -- restricting
 # this CLI's client-side validation to match the portal's subset would
 # incorrectly reject valid Start/PreToolUse hooks that the API accepts.
+#
+# activationMode: the agent's API lists an on-demand hook as "ondemand", so
+# any case is accepted and "always" or "onDemand" is sent.
+HOOK_ACTIVATION_MODES = {"always": "always", "ondemand": "onDemand"}
+
+
 def _validate_hooks_shape(parsed):
     if not isinstance(parsed, dict):
         raise CLIError(
@@ -5663,7 +5669,8 @@ def _validate_hooks_shape(parsed):
                 "\"PostToolUse\", \"Stop\"."
             )
     if "activationMode" in parsed:
-        if not isinstance(parsed["activationMode"], str) or parsed["activationMode"] not in ("always", "onDemand"):
+        mode = parsed["activationMode"]
+        if not isinstance(mode, str) or mode.lower() not in HOOK_ACTIVATION_MODES:
             raise CLIError("--value.activationMode must be \"always\" or \"onDemand\".")
     _require_str(parsed, "description", "--value")
     if "hook" in parsed:
@@ -5902,7 +5909,18 @@ def _normalize_extension_value(raw_value, extension_type=None):
     _reject_masked_secrets(extension_type, parsed)
     if extension_type == "scheduledTasks" and _scheduled_task_enabled_to_status(parsed):
         raw_value = json.dumps(parsed)
+    if extension_type == "hooks" and _normalize_hook_activation_mode(parsed):
+        raw_value = json.dumps(parsed)
     return raw_value
+
+
+def _normalize_hook_activation_mode(parsed):
+    """Set a validated hook's activationMode to "always" or "onDemand". True if that changed it."""
+    mode = parsed.get("activationMode")
+    if not isinstance(mode, str) or HOOK_ACTIVATION_MODES[mode.lower()] == mode:
+        return False
+    parsed["activationMode"] = HOOK_ACTIVATION_MODES[mode.lower()]
+    return True
 
 
 def _encode_extension_value(raw_value, extension_type=None):
