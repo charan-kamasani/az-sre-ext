@@ -1031,6 +1031,11 @@ noted):
     `oboTokenScope`, and went on with the thread. In the live run on Dec 11, the agent command
     record that such a write left had `executedBy` with role `User`, but the activity log gave the
     agent's identity as the caller.
+  - The service records the `user` it's sent as both `decisionUser.userId` and
+    `decisionUser.displayName`, whatever the string is, so the record of a decision the CLI made
+    shows the caller's object ID. The answer's `decisionMaker` is that string too, while its
+    `decisionMakerName` and `decisionMakerId` come from the caller's token. The portal sends the
+    `puid` claim of the user's token, or the object ID when the token has none. See Still open.
   - `Cancelled` returned 200, with the same fields as `Approved`'s answer, and the agent replied
     that the command wasn't run. It's the only way to decline: `Rejected`, `Denied` and other words
     returned 400 "Invalid status value: ...".
@@ -1509,7 +1514,9 @@ agent wrote it; opened outside the portal, it doesn't query the agent's connecto
    write fired six activity log alerts, which opened six incident threads within two minutes.
    Still to check: another platform's IDs and statuses, and `response-plan preview` on it, whether
    one incident can get several threads, such as one per response plan, and whether a filter can
-   match `incidentSource.incidentId`.
+   match `incidentSource.incidentId`. In a lab run on Dec 10-11, an Azure Monitor alert that
+   `response-plan preview` matched to a plan never got an incident thread; `incident create
+   --incident-id` with the alert's GUID opened one instead.
 2. **Tool approvals waiting for authorization:** none was seen. When the agent's identity lacked
    the permission, the approved tool call waited as an agent command instead. `approve` decides one
    as the portal does (`Authorized`, with the `x-sreagent-obo-scope` header), which a live check
@@ -1518,8 +1525,8 @@ agent wrote it; opened outside the portal, it doesn't query the agent's connecto
    when that message is listed, whether the reply being written counts toward `top`, how a failed
    run ends, and when `ne` on a nested field fails. In the lab runs, `eq` on
    `incidentDetails/investigationStatus` matched the incident threads, but `ne 'Completed'`
-   returned 500 while the list also held threads without `incidentDetails`. The next disposable
-   agent can check them.
+   returned 500 while the list also held threads without `incidentDetails`, on Dec 9 and again on
+   Dec 10-11. The next disposable agent can check them.
 4. **Approval details marked "to confirm live" above:** `psqlExecution` agent commands, an agent
    whose `oboScope` isn't null, whether an agent command can ask for another scope after it ran
    with the caller's permissions, and whether an approved agent command can stay `Pending`. The lab
@@ -1527,7 +1534,9 @@ agent wrote it; opened outside the portal, it doesn't query the agent's connecto
    `approval list` and `approve` handled like Azure CLI ones; `oboScope` was always null, and every
    approved agent command left `Pending` within about 10 seconds. An agent command that ends
    `Cancelled` after it was approved is covered offline only. `approval show`'s route for an agent
-   command's status was checked with Reader and Administrator only.
+   command's status was checked with Reader and Administrator only. In the lab runs on Dec 10-11,
+   rejecting an agent command switched the thread to review mode, with writes blocked; whether the
+   service always does that isn't known.
 5. **Which agent commands the agent runs without approval in review mode:** in the live checks and
    the lab runs, every agent command that changed resources waited, and read-only ones ran without
    asking, although in the live run on Dec 11 the agent's read tool refused `az group wait` (see
@@ -1560,8 +1569,9 @@ agent wrote it; opened outside the portal, it doesn't query the agent's connecto
    the user must act; whether `thread cancel` stops an approved agent command that runs, or a
    deep investigation; and whether the service matches a message's `agent` ignoring case. In the
    labs, `requiredAction` was null for every connector, and a web page knowledge source's file was
-   never indexed: it stayed `isIndexed` false for 47 to more than 70 minutes, with an
-   `errorReason` that names an unsupported format among the possible reasons.
+   never indexed: it stayed `isIndexed` false for 47 to more than 70 minutes on Dec 9, and 24 to
+   more than 52 minutes on Dec 10-11, with an `errorReason` that names an unsupported format among
+   the possible reasons.
    Phase 2's changes in behavior from the lab runs ran on a disposable agent on Dec 9 and 10, apart
    from the incident tables' Status and `approval list`'s Command column, which have run offline
    only. So have the changes since then: `thread cancel` counting an approved agent command that
@@ -1575,6 +1585,16 @@ agent wrote it; opened outside the portal, it doesn't query the agent's connecto
 9. **Live reports from connectors, and with Standard User and Author:** `live-report show`,
    `list-versions` and `download` ran as Reader and Administrator, on a static report; the test
    agent wouldn't save one that queries its connectors. The report's portal link wasn't opened.
+10. **Who a tool decision names:** `approve` and `reject` send the caller's object ID as a tool
+    decision's `user`, which the record then shows as the user's ID and name. The portal sends the
+    `puid` claim of the user's token, or the object ID when the token has none. A name would make
+    the record readable, but isn't an ID. Which to send is still to decide.
+11. **The labs' own scripts (microsoft/sre-agent), seen in the lab runs on Dec 10-11:** the
+    vm-cosmosdb and deployment-compliance labs' `post-deploy.sh` sends an incident filter with
+    `maxAttempts` and `instructions`, which the service now refuses with 400; the labs need PyYAML;
+    their check that the activity log reaches Log Analytics misreads
+    Azure CLI 2.92's `{"value": [...]}` output; and the onboarding lab's tool policy denies
+    `CreateFile`. `response-plan create` sends neither field in its filter.
 
 ## How the commands are built
 
