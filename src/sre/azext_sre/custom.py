@@ -401,8 +401,12 @@ def _command_words(args):
 
 
 def _cli_invoke(cli_ctx, *args, allow_missing=False):
-    """Run another public `az sre ...` command in-process and return its
+    """Run another public `az` CLI command in-process and return its
     parsed result.
+
+    When the CLI command fails, its own error is raised instead of printed, so
+    Azure CLI shows it once, as the caller's error. With allow_missing, a
+    failure returns None after the CLI command has printed its error.
     """
     import io
 
@@ -419,6 +423,14 @@ def _cli_invoke(cli_ctx, *args, allow_missing=False):
 
     cli = get_default_cli()
     cli.out_file = io.StringIO()
+    errors = []
+    if not allow_missing:
+        def keep_error(error):
+            # Raised again below as the caller's own error, so Azure CLI shows it once.
+            errors.append(error)
+            return 1
+
+        cli.exception_handler = keep_error
     try:
         exit_code = cli.invoke(list(args), out_file=io.StringIO())
     except (ResourceNotFoundError, SystemExit) as ex:
@@ -442,6 +454,8 @@ def _cli_invoke(cli_ctx, *args, allow_missing=False):
     if exit_code not in (0, None):
         if allow_missing:
             return None
+        if errors:
+            raise errors[0]
         raise CLIError(f"'{command}' exited with code {exit_code}.")
     result = cli.result.result if cli.result else None
     if result is None and allow_missing:
@@ -4081,8 +4095,13 @@ class KnowledgeCreate(AAZCommand):
         # --overwrite can keep the name of a knowledge source the agent has; checked below.
         _check_connector_name(name, new=not overwrite)
         connector_type = KNOWLEDGE_TYPES[kind]
-        if connector_type in ("KnowledgeFile", "KnowledgeText") and not file_path:
-            raise CLIError(f"--file-path is required for --type {kind}.")
+        if connector_type in ("KnowledgeFile", "KnowledgeText"):
+            if not file_path:
+                raise CLIError(f"--file-path is required for --type {kind}.")
+            # Checked before 'connector create' runs, so this CLI command reports it as its own error.
+            file_path = os.path.expanduser(file_path)
+            if not os.path.isfile(file_path):
+                raise CLIError(f"--file-path '{file_path}' does not exist.")
         if connector_type == "KnowledgeFile":
             _warn_if_knowledge_file_not_indexed(file_path)
         if connector_type == "KnowledgeWebPage" and not (url or data_source):

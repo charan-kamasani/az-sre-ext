@@ -599,6 +599,15 @@ class EndpointShowCliTests(_CliTestCase):
         self.assertEqual([entry["agentEndpoint"] for entry in self.saved().values()], [ENDPOINTS[SUB_ONE]])
         self.assertEqual(os.listdir(self.home), [])
 
+    def test_a_failed_nested_command_shows_its_error_once(self):
+        # 'endpoint show' runs 'az sre agent show', which finds no agent named 'other'.
+        code, _, stderr = self.invoke("sre", "endpoint", "show", "--name", "other", "--resource-group", "rg")
+
+        self.assertEqual(code, 3, stderr)
+        # Counted by its text: in one process after some other test files, Azure CLI prints it without "ERROR:".
+        self.assertEqual(stderr.count("(ResourceNotFound)"), 1, stderr)
+        self.assertNotIn("exited with code", stderr)
+
     def test_entries_saved_by_older_versions_are_kept(self):
         older = {"rg2/other": {"name": "other", "resourceGroup": "rg2",
                                "agentEndpoint": "https://other.example.azuresre.ai",
