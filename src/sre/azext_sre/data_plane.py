@@ -493,14 +493,14 @@ def _pending_executions(messages):
 
 def _pending_commands(messages, status):
     """The text of each agent command in the messages that waits with this status, Pending or PendingAuthorization,
-    as a question or a warning shows it: each once, in order."""
+    as a question or a warning shows it: each once, sorted."""
     return sorted({_shown(execution.get("command") or field) for field, execution in _pending_executions(messages)
                    if execution.get("status") == status})
 
 
 def _pending_tools(messages):
     """Each tool the agent waits for an approval to use, as a question or a warning shows it, with the command it
-    would run when it names one: each once, in order. A message holds such a tool approval as its approval object, with
+    would run when it names one: each once, sorted. A message holds such a tool approval as its approval object, with
     status Pending. The 'approval' commands decide agent commands only, so it's approved or rejected in the portal."""
     tools = set()
     for message in messages:
