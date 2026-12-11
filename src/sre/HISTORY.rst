@@ -19,6 +19,7 @@ Release History
 * `az sre knowledge create --type file` sends the file name as the display name and a content type that matches the file extension, such as `text/markdown` for `.md`, as the portal does. The service used to show the knowledge source's name and store `application/octet-stream`.
 * `az sre knowledge create --type file` warns when the agent doesn't index that type of file, such as `.tf` or `.js`: the service accepts it, but the agent never finds its content. The warning suggests `--type text`, and the help lists the file types the agent indexes.
 * `az sre knowledge list` on an agent without connectors gives only its own advice to add a knowledge source, without `az sre connector list`'s advice to add a connector.
+* `--file-path` in `az sre knowledge create`, `az sre connector create` and `az sre skill create`, `az sre skill create --additional-file` and `az sre subagent create --pre-tool-use-script-file` read a path that starts with `~` from the home folder. The shell doesn't expand `~` in a quoted path, such as one with a space, or after `=`, so such paths failed with "does not exist".
 * `az sre connector list-secret` prints `dataSource`, which Azure CLI hid before.
 * `az sre connector list` and `show` with `-o table` show Application Insights connectors as "Application Insights", like the other connector types' portal names, instead of `AppInsights` or `ApplicationInsights`.
 * `az sre connector list` takes the agent's name as `-n` or `--name` too, like the other list commands.

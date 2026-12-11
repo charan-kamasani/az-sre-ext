@@ -2372,6 +2372,7 @@ class _ConnectorConvenienceArgsMixin:
                     "--file-path is only supported for --data-connector-type "
                     "KnowledgeFile or KnowledgeText."
                 )
+            file_path = os.path.expanduser(file_path)
             if not os.path.isfile(file_path):
                 raise CLIError(f"--file-path '{file_path}' does not exist.")
             if connector_type == "KnowledgeFile":
@@ -6694,6 +6695,7 @@ def _read_skill_md(file_path):
     """
     import yaml
 
+    file_path = os.path.expanduser(file_path)
     if not os.path.isfile(file_path):
         raise CLIError(f"--file-path '{file_path}' does not exist.")
     with open(file_path, "r", encoding="utf-8-sig") as handle:
@@ -6736,9 +6738,10 @@ def _skill_additional_files(skill_md_path, paths):
     """A skill's additionalFiles, in the shape the service stores from --value:
     each file's text, named by its path from the SKILL.md folder, or by its file
     name when it's outside that folder."""
-    folder = os.path.dirname(os.path.abspath(skill_md_path))
+    folder = os.path.dirname(os.path.abspath(os.path.expanduser(skill_md_path)))
     files = []
     for path in paths:
+        path = os.path.expanduser(path)
         if not os.path.isfile(path):
             raise CLIError(f"--additional-file '{path}' does not exist.")
         try:
@@ -8343,6 +8346,7 @@ class SubagentCreate(_PinnedExtensionCreate):
         script_file = _arg_value(getattr(args, "pre_tool_use_script_file", None))
         if not script_file:
             return
+        script_file = os.path.expanduser(script_file)
         if not os.path.isfile(script_file):
             raise CLIError(f"--pre-tool-use-script-file '{script_file}' does not exist.")
         raw_value = _arg_value(getattr(args, "value", None))

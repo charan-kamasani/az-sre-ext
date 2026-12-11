@@ -806,6 +806,29 @@ class ExtensionCommandCliTests(unittest.TestCase):
         self.assertIn("--additional-file", err)
         self.assertEqual(self._puts(), [])
 
+    def test_file_paths_expand_home(self):
+        # A quoted path, such as one with a space, reaches the CLI with its ~.
+        home = os.path.join(self.config_dir, "my home")
+        os.makedirs(os.path.join(home, "compliance", "refs"))
+        self._write(os.path.join("my home", "compliance", "SKILL.md"),
+                    "---\nname: compliance\ndescription: Check deployments\n---\nSee refs/query.kql.\n")
+        self._write(os.path.join("my home", "compliance", "refs", "query.kql"), "AzureActivity\n")
+        self._write(os.path.join("my home", "readonly.py"), "print('deny writes')\n")
+        with patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}):
+            code, _, err = self._az(*self._command(
+                "skill", "create", "--file-path", "~/compliance/SKILL.md",
+                "--additional-file", "~/compliance/refs/query.kql"))
+            self.assertEqual(code, 0, err)
+            code, _, err = self._az(*self._command(
+                "subagent", "create", "--name", "sa1", "--value", json.dumps(NOUNS["subagent"].value),
+                "--pre-tool-use-script-file", "~/readonly.py"))
+            self.assertEqual(code, 0, err)
+        self.assertEqual(self.service.store[("skills", "compliance")]["additionalFiles"],
+                         [{"filePath": "refs/query.kql", "content": "AzureActivity\n"}])
+        self.assertEqual(self.service.store[("subagents", "sa1")]["hooks"], {"PreToolUse": [
+            {"type": "command", "matcher": "(?s:.*)", "timeout": 30, "failMode": "block",
+             "script": "print('deny writes')\n"}]})
+
 
 def _bash_command_lines(text):
     """Split an example into command lines the way bash reads them: a
