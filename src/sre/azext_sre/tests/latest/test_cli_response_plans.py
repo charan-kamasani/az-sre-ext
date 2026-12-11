@@ -228,7 +228,7 @@ class _ResponsePlanCliTests:
     @staticmethod
     def _notices(errors):
         """What a CLI command logged, without the warning Azure CLI gives in a test environment without its
-        command modules, as CI's has."""
+        `azure.cli.command_modules` package, such as CI's."""
         return [line for line in errors.splitlines() if line != "No module named 'azure.cli.command_modules'"]
 
     @property

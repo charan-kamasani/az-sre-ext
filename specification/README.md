@@ -59,8 +59,8 @@ Deliberate choices:
   agent's ARM resource. The token scope is `https://azuresre.dev/.default`.
 - The API's lists in `{"value": [...]}` have no next link, so the emitter
   wouldn't mark them as pageable. Each of those list operations sets
-  `x-ms-pageable` itself, with `nextLinkName: null`, so the commands print
-  a plain array. The scheduled-task routes return bare arrays, so they
+  `x-ms-pageable` itself, with `nextLinkName: null`, so the CLI commands
+  print a plain array. The scheduled-task routes return bare arrays, so they
   don't need it. The files in the agent's memory come a page at a time,
   with a `continuationToken` to send for the next one, which
   `x-ms-pageable` can't express, since it follows a next link.

@@ -122,8 +122,8 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    help to `DATA_PLANE_COMMAND_HELP`, ending with `_READ_ROLE_HELP`,
    `_WRITE_ROLE_HELP` or `_ADMIN_ROLE_HELP`, which `src/sre/azext_sre/roles.py`
    builds from the roles in `READ_ROLES`, `WRITE_ROLES` or `ADMIN_ROLES`. A
-   command that needs another tuple of roles gets a sentence built the same
-   way in `roles.py`, as `MEMORY_READ_ROLE_HELP` is. Add its examples to
+   CLI command that needs another tuple of roles gets a sentence built the
+   same way in `roles.py`, as `MEMORY_READ_ROLE_HELP` is. Add its examples to
    `DATA_PLANE_EXAMPLES`, option
    names and groups to `DATA_PLANE_ARGS`, and body objects to flatten to
    `DATA_PLANE_FLATTEN_ARGS`. An option's help comes from its description in
@@ -147,13 +147,13 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    wins when the extension loads, so the class and the generated group take
    their help from one text in `data_plane_text.py`, as `KNOWLEDGE_GROUP_HELP`
    is: the class as its docstring, and the generator through `_group_help()`.
-   A route that's only called by another command goes in
-   `DATA_PLANE_UNREGISTERED_COMMANDS`, and a command that should ask before it
-   runs gets the question in `DATA_PLANE_CONFIRMATIONS`.
+   A route that's only called by another CLI command goes in
+   `DATA_PLANE_UNREGISTERED_COMMANDS`, and a CLI command that should ask
+   before it runs gets the question in `DATA_PLANE_CONFIRMATIONS`.
 3. **Generate.** Run the generator as described above. The diff should touch
-   only the Swagger, the new command's files, its group's `__init__.py` (and
-   `__cmd_group.py` for a new group) and `docs/cli-reference.md`, and a second
-   run should show no diff. Never edit `aaz/latest` by hand.
+   only the Swagger, the new CLI command's files, its group's `__init__.py`
+   (and `__cmd_group.py` for a new group) and `docs/cli-reference.md`, and a
+   second run should show no diff. Never edit `aaz/latest` by hand.
 4. **Customize.** In `data_plane.py`, subclass the generated CLI command
    with `_AgentDataPlaneCommand` before it in the bases. That adds
    `--agent-url`, the https `*.azuresre.ai` check on the endpoint before a
@@ -177,10 +177,10 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    `thread create --subagent` runs `_ThreadShowSubagent`. If that generated
    CLI command is registered, set `AZ_NAME = None` on the subclass, as
    `_ThreadState` does, so `commands.py` doesn't register it in the CLI
-   command's place. An ARM command in `custom.py` that adds something from the
-   agent's API, as `knowledge list` adds its knowledge sources' files, calls a
-   function in `data_plane.py` that runs such a command, imported inside the
-   method, since `data_plane.py` imports `custom.py`.
+   command's place. An ARM CLI command in `custom.py` that adds something from
+   the agent's API, as `knowledge list` adds its knowledge sources' files,
+   calls a function in `data_plane.py` that runs such a CLI command, imported
+   inside the method, since `data_plane.py` imports `custom.py`.
    Without `@register_command`, the subclass keeps the
    generated name, help, examples and preview flag, and `commands.py`
    registers it. A CLI command written by hand on another generated CLI
