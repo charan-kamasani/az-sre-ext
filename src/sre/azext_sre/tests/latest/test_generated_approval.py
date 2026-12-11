@@ -481,9 +481,11 @@ class ApprovalCommandTests(AgentApiTestCase):
         not_received = "after 60 seconds, so the agent may not have received the decision."
         timeout = requests.exceptions.ReadTimeout("Read timed out.")
         for command, before, flags, answer, answered, statuses, code, said in (
+                # The agent may not have received the decision, so the error doesn't say it approved.
                 ("approve", "PendingAuthorization", ("--use-my-permissions",), (504, b"stream timeout", "text/plain"),
                  "504: stream timeout", ("Running", "Failed"), 1,
-                 "the agent command ended with status Failed: Command failed with exit code 124."),
+                 f"Sent the decision on agent command '{COMMAND}' in thread '{THREAD}', but the agent command ended "
+                 "with status Failed: Command failed with exit code 124."),
                 ("approve", "PendingAuthorization", ("--use-my-permissions",), timeout, "Read timed out.",
                  ("Running", "Completed"), 0, None),
                 # The agent got the decision after the first look at the command, so approve looks again.

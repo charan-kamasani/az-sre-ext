@@ -1107,7 +1107,8 @@ class _DecidesOnCommand(_OnAgentCommand):
     ROLES = ADMIN_ROLES
     # The API action the decision sends: run or cancel.
     ACTION = None
-    # The past-tense word for the decision in the CLI command's messages: Approved or Rejected.
+    # The past-tense word for the decision in the CLI command's messages once the agent has answered it: Approved or
+    # Rejected.
     DONE = None
     _result = None
     # The service's answer to the decision.
@@ -1211,8 +1212,10 @@ class _DecidesOnCommand(_OnAgentCommand):
 
     def post_operations(self):
         super().post_operations()
-        done = (f"{self.DONE} agent command '{_arg_value(self.ctx.args.approval_id)}' in thread "
-                f"'{_arg_value(self.ctx.args.thread_id)}'")
+        target = (f"agent command '{_arg_value(self.ctx.args.approval_id)}' in thread "
+                  f"'{_arg_value(self.ctx.args.thread_id)}'")
+        # Without an answer, the agent may not have received the decision, so the messages don't say it was made.
+        done = f"Sent the decision on {target}" if self._unanswered else f"{self.DONE} {target}"
         try:
             self._result = self._outcome()
         except KeyboardInterrupt:
@@ -1259,8 +1262,8 @@ class _DecidesOnCommand(_OnAgentCommand):
 
     def _report(self, done):  # pylint: disable=unused-argument
         """Fail unless the decision had its effect, with an error that names the agent command's status. done, which
-        the error starts with, says what the decision was. Subclasses call this first: it fails when the agent may not
-        have received the decision."""
+        the error starts with, says what the CLI command did: made the decision, or only sent it when the agent didn't
+        answer. Subclasses call this first: it fails when the agent may not have received the decision."""
         if self._not_received():
             raise CLIError(
                 f"The agent didn't answer the decision on agent command '{_arg_value(self.ctx.args.approval_id)}' "

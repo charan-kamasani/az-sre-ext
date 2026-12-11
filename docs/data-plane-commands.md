@@ -741,10 +741,11 @@ REST for agent commands (confirmed):
   the caller's permissions. The command ran on, and ended `Failed` about 50 seconds later, when the
   agent's runner timed it out (exit code 124). So when the decision gets no answer or a gateway
   error (502, 503 or 504), the CLI says so in a warning, reads the agent command's status, as
-  `approve` does after an answer, and reports how the command ended. It fails, saying the agent
-  may not have received the decision, only if the status stays what it was before the decision
-  for 60 seconds. When the decision is interrupted, the CLI says it may have taken effect and
-  which command shows the command's status.
+  `approve` does after an answer, and reports how the command ended. Its messages then start with
+  "Sent the decision on agent command ..." instead of "Approved" or "Rejected", since the agent may
+  not have received it. It fails, saying the agent may not have received the decision, only if the
+  status stays what it was before the decision for 60 seconds. When the decision is interrupted,
+  the CLI says it may have taken effect and which command shows the command's status.
 - In the live check, Reader got 403 from both `approve` and `reject`, the command stayed
   `Pending`, and `approval list` worked.
 
