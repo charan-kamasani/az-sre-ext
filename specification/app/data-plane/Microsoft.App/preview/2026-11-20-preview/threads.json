@@ -561,7 +561,7 @@
     "/api/v1/approvals/{threadId}/{approvalId}/decision": {
       "post": {
         "operationId": "Approvals_Decide",
-        "description": "Decide a tool approval: {\"status\", \"user\", \"scope\", \"approveScope\"}. status is Approved or Cancelled for a Pending approval, and Authorized or Cancelled for one waiting for authorization; Rejected and other words return 400. scope must be the approval's oboTokenScope (400 otherwise), and approveScope none, or thread to also allow later calls that match its promotionPattern in the thread. A decided approval returns 409, and an unknown one 404.",
+        "description": "Decide a tool approval: {\"status\", \"user\", \"scope\", \"approveScope\"}. For a Pending approval, status Approved or Cancelled returned 200, Authorized returned 500, and Rejected and other words returned 400. The SRE Agent portal sends Authorized for an approval waiting for authorization, with the x-sreagent-obo-scope header; no such approval was seen live. scope must be the approval's oboTokenScope (400 otherwise). approveScope is none, or thread, which added the approval's promotionPattern to the thread's permissions; for an approval without one, thread returned 200 and saved nothing. The service stored user as both decisionUser.userId and decisionUser.displayName in the record. A decided approval returned 409, and an unknown one 404.",
         "parameters": [
           {
             "name": "threadId",
@@ -582,7 +582,7 @@
           {
             "name": "x-sreagent-obo-scope",
             "in": "header",
-            "description": "For an approval waiting for authorization: the scope of the caller's permissions to run it with.",
+            "description": "The scope of the caller's permissions, which the SRE Agent portal sends for an approval waiting for authorization. Not seen live.",
             "required": false,
             "type": "string",
             "x-ms-client-name": "oboScope"
@@ -1420,7 +1420,7 @@
     "/api/v2/incidentManagement/incidents/query": {
       "post": {
         "operationId": "IncidentManagement_QueryIncidents",
-        "description": "List the incidents on the agent's incident platform that a filter or keywords match: {\"Keywords\": [...]} matches incidents whose title contains every keyword, ignoring case, and {\"Filter\": {...}} takes a response plan's match criteria, such as priorities, titleContains and titleNotContains; an empty filter matches every incident. Both together must both match. Other fields: DurationInDays, Statuses, PageNumber and PageSize. Neither Keywords nor Filter returns 400 \"Invalid query request\"; an unknown filter field, such as azMonitorFilterSettings, returns 400 \"Unknown incident filter properties: <fields>\"; Keywords as a string returns 500. Without an incident platform, a query with either returns 500 \"Failed to query incidents\". With Azure Monitor as the platform, alertId and targetResourceType were ignored, and targetResource matched no incident.",
+        "description": "List the incidents on the agent's incident platform that a filter or keywords match. {\"Filter\": {...}} takes a response plan's match criteria, such as priorities, titleContains and titleNotContains, and an empty filter matched every incident. With a Filter, even an empty one, Keywords was ignored; without one, {\"Keywords\": [...]} matched only the first keyword, against the title, ignoring case. Neither Keywords nor Filter returns 400 \"Invalid query request\", and a null Filter 400 \"Invalid incident filter document\"; an unknown filter field, such as azMonitorFilterSettings, returns 400 \"Unknown incident filter properties: <fields>\"; Keywords as a string returns 500. Other fields: DurationInDays, Statuses, PageNumber and PageSize. PageSize 5000 worked, PageSize 0 or a PageNumber below 1 got the default, and totalCount counted the incidents up to the end of the page asked for. Without an incident platform, a query with either returns 500 \"Failed to query incidents\". With Azure Monitor as the platform, alertId and targetResourceType were ignored, targetResource matched no incident, and Statuses [\"closed\"] returned the incidents whose status read acknowledged.",
         "parameters": [
           {
             "name": "body",
@@ -1435,7 +1435,7 @@
         ],
         "responses": {
           "200": {
-            "description": "A page of incidents.",
+            "description": "A page of incidents, newest first in every live check, from one page to the next too.",
             "schema": {
               "$ref": "#/definitions/IncidentQueryResult"
             }

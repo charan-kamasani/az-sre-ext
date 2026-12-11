@@ -428,8 +428,8 @@ model ServiceMessage {
 
 // Seen live on 2026-12-09: a permission rule that says ask for RunAzCliWriteCommands made each Azure CLI write a
 // record like this, and a decision with the scope the record names worked. GET /api/v1/approvals/{threadId} lists a
-// thread's records too, with records of commands run with someone's permissions (all-zero ID, status Authorized); the
-// CLI reads them from the messages instead, where agent commands are.
+// thread's records too, with a record for each attempt to run a command with someone's permissions (all-zero ID,
+// status Authorized).
 /** A tool approval, as a message's approval field holds it: a tool call the agent waits to make, such as an Azure CLI write under a permission rule that says ask, or one already decided. The message's record shows the decision. */
 model ToolApproval {
   @format("uuid") id?: string;
@@ -771,12 +771,12 @@ interface ThreadHookRoutes {
   ): ServiceMessage | ErrorResponse;
 }
 
-// Checked against a running agent on 2026-12-09: the agent's Azure CLI writes under a permission rule that says ask,
-// approved, rejected and approved for the thread, and the route's errors.
+// Checked against a running agent on 2026-12-09, 2026-12-10 and 2026-12-11: the agent's Azure CLI writes under a
+// permission rule that says ask, approved, rejected and approved for the thread, and the route's errors.
 @route("/api/v1/approvals/{threadId}")
 interface Approvals {
   /**
-   * Decide a tool approval: {"status", "user", "scope", "approveScope"}. status is Approved or Cancelled for a Pending approval, and Authorized or Cancelled for one waiting for authorization; Rejected and other words return 400. scope must be the approval's oboTokenScope (400 otherwise), and approveScope none, or thread to also allow later calls that match its promotionPattern in the thread. A decided approval returns 409, and an unknown one 404.
+   * Decide a tool approval: {"status", "user", "scope", "approveScope"}. For a Pending approval, status Approved or Cancelled returned 200, Authorized returned 500, and Rejected and other words returned 400. The SRE Agent portal sends Authorized for an approval waiting for authorization, with the x-sreagent-obo-scope header; no such approval was seen live. scope must be the approval's oboTokenScope (400 otherwise). approveScope is none, or thread, which added the approval's promotionPattern to the thread's permissions; for an approval without one, thread returned 200 and saved nothing. The service stored user as both decisionUser.userId and decisionUser.displayName in the record. A decided approval returned 409, and an unknown one 404.
    * @returns The decision.
    * @errors An error. See the service description for the shapes the service really returns.
    */
@@ -789,10 +789,10 @@ interface Approvals {
     /** The approval's ID, a GUID. */
     @path @format("uuid") approvalId: string,
 
-    /** For an approval waiting for authorization: the scope of the caller's permissions to run it with. */
+    /** The scope of the caller's permissions, which the SRE Agent portal sends for an approval waiting for authorization. Not seen live. */
     @header("x-sreagent-obo-scope") oboScope?: string,
 
-    // An open-ended object: scope is required and can be null, which the generated commands can't send.
+    // Declared open-ended. {} returned 400 naming status, user and scope; approveScope is optional.
     /** The decision. */
     @body body: Record<unknown>,
   ): ToolApprovalDecision | ErrorResponse;
@@ -1039,25 +1039,25 @@ interface ThreadFiles {
     /** The file's name, or its path in the thread, such as tmp/ThreadFiles/<thread-id>/<file>. */
     @path filePath: string,
   ): {
-    // aaz-dev refuses a bytes body (Swagger type file), so the response is declared as a string; data_plane.py
-    // saves the bytes the service sends.
+    // The service sent a file's bytes with its own content type, such as image/png. aaz-dev refuses a bytes body
+    // (Swagger type file), so the response is declared as a string.
     @header contentType: "application/octet-stream";
     @body body: string;
   } | ErrorResponse;
 }
 
-// Checked against a running agent with Azure Monitor as its incident platform on 2026-12-09.
+// Checked against a running agent with Azure Monitor as its incident platform on 2026-12-09 and 2026-12-11.
 @route("/api/v2/incidentManagement")
 interface IncidentManagement {
   /**
-   * List the incidents on the agent's incident platform that a filter or keywords match: {"Keywords": [...]} matches incidents whose title contains every keyword, ignoring case, and {"Filter": {...}} takes a response plan's match criteria, such as priorities, titleContains and titleNotContains; an empty filter matches every incident. Both together must both match. Other fields: DurationInDays, Statuses, PageNumber and PageSize. Neither Keywords nor Filter returns 400 "Invalid query request"; an unknown filter field, such as azMonitorFilterSettings, returns 400 "Unknown incident filter properties: <fields>"; Keywords as a string returns 500. Without an incident platform, a query with either returns 500 "Failed to query incidents". With Azure Monitor as the platform, alertId and targetResourceType were ignored, and targetResource matched no incident.
-   * @returns A page of incidents.
+   * List the incidents on the agent's incident platform that a filter or keywords match. {"Filter": {...}} takes a response plan's match criteria, such as priorities, titleContains and titleNotContains, and an empty filter matched every incident. With a Filter, even an empty one, Keywords was ignored; without one, {"Keywords": [...]} matched only the first keyword, against the title, ignoring case. Neither Keywords nor Filter returns 400 "Invalid query request", and a null Filter 400 "Invalid incident filter document"; an unknown filter field, such as azMonitorFilterSettings, returns 400 "Unknown incident filter properties: <fields>"; Keywords as a string returns 500. Other fields: DurationInDays, Statuses, PageNumber and PageSize. PageSize 5000 worked, PageSize 0 or a PageNumber below 1 got the default, and totalCount counted the incidents up to the end of the page asked for. Without an incident platform, a query with either returns 500 "Failed to query incidents". With Azure Monitor as the platform, alertId and targetResourceType were ignored, targetResource matched no incident, and Statuses ["closed"] returned the incidents whose status read acknowledged.
+   * @returns A page of incidents, newest first in every live check, from one page to the next too.
    * @errors An error. See the service description for the shapes the service really returns.
    */
   @route("/incidents/query")
   @post
   queryIncidents(
-    // An open-ended object: 'response-plan preview' builds it from a saved plan or from its own options.
+    // Declared open-ended: Filter holds a response plan's match criteria.
     /** The query. */
     @body body: Record<unknown>,
   ): IncidentQueryResult | ErrorResponse;
@@ -1076,8 +1076,7 @@ interface IncidentManagement {
 }
 
 // Checked against a running agent on 2026-12-09, with a report the agent saved from a thread. The route takes the
-// agent's resource name, ignoring case; the portal reads it from the agent's resource ID, or else from its endpoint
-// (the hostname's first label, up to its last "--"). Another agent's name lists no reports.
+// agent's resource name, ignoring case. Another agent's name listed no reports.
 @route("/api/v1/agents/{agentId}/reports")
 interface LiveReports {
   /**
