@@ -209,8 +209,8 @@ model ExecutionActionResult {
 
 /** The scope to approve a command waiting for authorization with. */
 model OboScope {
-  /** null means the command's requiredScopes. */
-  scope?: string;
+  /** Null in every live check; the CLI then uses the command's requiredScopes. */
+  scope?: string | null;
 
   ...Record<unknown>;
 }
