@@ -204,6 +204,10 @@ model ExecutionActionRequest {
 /** The command's status after the action, with who decided and when. After a run, the status can lag: with the caller's permissions it said Running although the run had finished, so read /status for the result. */
 model ExecutionActionResult {
   status?: string;
+
+  /** Seen with status PendingAuthorization after a run with the caller's permissions: additional-scope-required, when the agent couldn't get those permissions for the scope. */
+  reason?: string;
+
   ...Record<unknown>;
 }
 
@@ -337,8 +341,10 @@ interface ThreadMessages {
 }
 
 // The bodies, the x-sreagent-obo-scope header, the status codes and the response shapes were checked against a
-// running agent on 2026-11-30. That the agent's identity runs a command first, and the caller's permissions only after
-// a second approval, matches https://learn.microsoft.com/azure/sre-agent/permissions.
+// running agent on 2026-11-30. That the agent's identity runs a command first, and the caller's permissions only once
+// someone approves running it with them, matches https://learn.microsoft.com/azure/sre-agent/permissions. A command
+// that the agent's identity couldn't run waits for that approval with status PendingAuthorization, whether it was
+// approved first or, like a read-only command, ran without needing approval.
 @route("/api/v1/{executionType}/{threadId}/{executionId}")
 interface Executions {
   /**
@@ -360,7 +366,7 @@ interface Executions {
   ): Execution | ErrorResponse;
 
   /**
-   * Approve (run) or reject (cancel) an agent command waiting for approval. Approving a Pending command runs it with the agent's own identity, in the background. If that identity can't run it, its status becomes PendingAuthorization; approving it again with the x-sreagent-obo-scope header runs it with the caller's permissions, and returns when the command has finished. The answer's status can lag: after a run with the caller's permissions it said Running although the run had finished, so after a run, read /status for the result. A cancel's answer said Cancelled, as /status did after it. A missing command returns 404 with {"error": "..."}.
+   * Approve (run) or reject (cancel) an agent command waiting for approval. Approving a Pending command runs it with the agent's own identity, in the background. If that identity can't run it, its status becomes PendingAuthorization; approving it again with the x-sreagent-obo-scope header runs it with the caller's permissions, and returns when the command has finished. When the agent can't get the caller's permissions for that scope, the command doesn't run, and it returns 200 with {"status": "PendingAuthorization", "reason": "additional-scope-required"}, after about 43 seconds in a live run, or 401, or 400 with an Entra ID AADSTS error, although the caller's sign-in is valid. The answer's status can lag: after a run with the caller's permissions it said Running although the run had finished, so after a run, read /status for the result. A cancel's answer said Cancelled, as /status did after it. A missing command returns 404 with {"error": "..."}.
    * @returns The command's status, which can lag behind /status after a run.
    * @errors An error. See the service description for the shapes the service really returns.
    */

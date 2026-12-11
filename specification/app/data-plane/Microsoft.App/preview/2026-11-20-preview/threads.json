@@ -56,7 +56,7 @@
     "/api/v1/{executionType}/{threadId}/{executionId}/action": {
       "post": {
         "operationId": "Executions_Act",
-        "description": "Approve (run) or reject (cancel) an agent command waiting for approval. Approving a Pending command runs it with the agent's own identity, in the background. If that identity can't run it, its status becomes PendingAuthorization; approving it again with the x-sreagent-obo-scope header runs it with the caller's permissions, and returns when the command has finished. The answer's status can lag: after a run with the caller's permissions it said Running although the run had finished, so after a run, read /status for the result. A cancel's answer said Cancelled, as /status did after it. A missing command returns 404 with {\"error\": \"...\"}.",
+        "description": "Approve (run) or reject (cancel) an agent command waiting for approval. Approving a Pending command runs it with the agent's own identity, in the background. If that identity can't run it, its status becomes PendingAuthorization; approving it again with the x-sreagent-obo-scope header runs it with the caller's permissions, and returns when the command has finished. When the agent can't get the caller's permissions for that scope, the command doesn't run, and it returns 200 with {\"status\": \"PendingAuthorization\", \"reason\": \"additional-scope-required\"}, after about 43 seconds in a live run, or 401, or 400 with an Entra ID AADSTS error, although the caller's sign-in is valid. The answer's status can lag: after a run with the caller's permissions it said Running although the run had finished, so after a run, read /status for the result. A cancel's answer said Cancelled, as /status did after it. A missing command returns 404 with {\"error\": \"...\"}.",
         "parameters": [
           {
             "name": "executionType",
@@ -655,6 +655,10 @@
       "properties": {
         "status": {
           "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Seen with status PendingAuthorization after a run with the caller's permissions: additional-scope-required, when the agent couldn't get those permissions for the scope."
         }
       },
       "additionalProperties": {}
