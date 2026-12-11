@@ -1267,9 +1267,9 @@ class _DecidesOnCommand(_OnAgentCommand):
             time.sleep(WAIT_INTERVAL_SECONDS)
 
     def _report(self, done):  # pylint: disable=unused-argument
-        """Fail unless the decision had its effect, with an error that names the agent command's status. done, which
-        the error starts with, says what the CLI command did: made the decision, or only sent it when the agent didn't
-        answer. Subclasses call this first: it fails when the agent may not have received the decision."""
+        """Fail when the agent may not have received the decision: it didn't answer, and the agent command's status
+        hasn't moved for NOT_STARTED_SECONDS. Overrides call this first, then fail unless their own outcome holds, with
+        an error that starts with done."""
         if self._not_received():
             raise CLIError(
                 f"The agent didn't answer the decision on agent command '{_arg_value(self.ctx.args.approval_id)}' "
