@@ -217,8 +217,8 @@ az sre managed-resource grant \
 To cover a whole subscription, omit `--target-rg`. Check the result with
 `az sre managed-resource list` and undo it with `az sre managed-resource revoke`.
 
-These commands default to the agent's system-assigned identity, or, on an agent
-without one, to its only user-assigned identity. If the runtime
+These CLI commands default to the agent's system-assigned identity, or, on an
+agent without one, to its only user-assigned identity. If the runtime
 uses a user-assigned identity, find its assigned ARM resource ID with
 `az sre identity show` and pass `--identity "<assigned-UAMI-ARM-ID>"` to
 **grant, list, and revoke**. `--identity system` explicitly selects the default.

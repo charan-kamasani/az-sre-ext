@@ -123,8 +123,8 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertEqual(json.loads(output), [_listed(THREAD, "azCliExecution", authorizing)])
 
     def test_list_table_shortens_each_command(self):
-        # Each Command is 60 characters at most: the command's first line, with characters that aren't printable
-        # escaped, and '...' when there's more.
+        # Each value in the Command column is 60 characters at most: the agent command's first line, with
+        # characters that aren't printable escaped, and '...' when there's more.
         commands = {
             COMMAND: ("az network nsg rule create -g rg --nsg-name web-nsg -n deny-5432 --priority 100 --access Deny",
                       "az network nsg rule create -g rg --nsg-name web-nsg -n de..."),

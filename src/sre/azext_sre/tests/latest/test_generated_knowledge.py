@@ -1,4 +1,4 @@
-"""Data-plane `sre knowledge` commands, run through the real Azure CLI with a fake network."""
+"""Data-plane `sre knowledge` CLI commands, run through the real Azure CLI with a fake network."""
 
 import json
 import unittest
@@ -38,8 +38,8 @@ class KnowledgeCommandTests(AgentApiTestCase):
 
     @staticmethod
     def _notices(errors):
-        """What a command logged, without the warning Azure CLI gives in a test environment without its command
-        modules."""
+        """What a CLI command logged, without the warning Azure CLI gives in a test environment without its
+        `azure.cli.command_modules` package, such as CI's."""
         return [line for line in errors.splitlines() if line != "No module named 'azure.cli.command_modules'"]
 
     def test_list_adds_each_sources_files_in_the_agents_memory(self):

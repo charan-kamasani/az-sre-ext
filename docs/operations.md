@@ -225,8 +225,8 @@ How grant and revoke decide when to change the list has run offline only:
 All three commands default to the agent's **system-assigned managed identity
 (SAMI)**, even when its knowledge graph, action configuration, or a connector
 uses a user-assigned managed identity (UAMI). An agent without a SAMI
-defaults to its only UAMI, and when it has several, the commands fail and
-list them. To target a UAMI, pass its full
+defaults to its only UAMI; when it has several, grant, revoke and list fail
+and name them. To target a UAMI, pass its full
 assigned ARM resource ID as `--identity` on **grant, list, and revoke**:
 
 ```bash
@@ -247,7 +247,7 @@ and identities without principal metadata are rejected. Selection uses the
 attached identity's `principalId`, with no additional directory lookup.
 The selected identity and principal ID are logged on stderr (unless
 `--only-show-errors` suppresses warnings), including when a list is empty.
-These commands do not attach identities, restart the agent, or select the
+These CLI commands do not attach identities, restart the agent, or select the
 first attached UAMI automatically, and grant changes the agent's
 knowledge-graph identity only on an agent that has none.
 
@@ -316,9 +316,9 @@ commands only show, replace or delete connectors that are knowledge sources.
 Connector names must be 2 to 32 letters, digits and hyphens, starting with a
 letter and ending with a letter or digit. The CLI checks this before it sends
 anything, and refuses `.`, `..` and names with `/` or `\` on every connector
-command, because they would change which resource the request reaches. An
+CLI command, because they would change which resource the request reaches. An
 agent can still have a connector whose name breaks the rule, such as a
-knowledge source named `runbook.md`: the other commands take its name, and
+knowledge source named `runbook.md`: the other CLI commands take its name, and
 `--overwrite` on `connector create` or `knowledge create` replaces it.
 
 `list-secret` prints secrets in plain text. It disables HTTP tracing for its

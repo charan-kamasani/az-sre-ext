@@ -271,8 +271,8 @@ class AgentApiTestCase(unittest.TestCase):
         return json.loads(output) if output.strip() else None
 
     def _table(self, *arguments, **kwargs):
-        """The header's column names, in order, and the rows a command prints with -o table, each by its column's
-        name. The dashes under the header mark the columns."""
+        """The header's column names, in order, and the rows a CLI command prints with -o table, each by its
+        column's name. The dashes under the header mark the columns."""
         code, output, errors = self._run(*arguments, "-o", "table", **kwargs)
         self.assertEqual(code, 0, errors)
         header, dashes, *rows = output.splitlines()
@@ -699,7 +699,7 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertEqual([call[:2] for call in self._calls()], [("POST", THREADS)])
 
     def test_create_table_shows_the_new_threads_id(self):
-        # With --no-wait the command prints the new thread, which Azure CLI's default table shows without its ID.
+        # With --no-wait the CLI command prints the new thread, which Azure CLI's default table shows without its ID.
         self._route("POST", THREADS, (201, {
             "id": THREAD, "title": "Why", "source": "Conversation", "type": "Prod", "threadOrigin": "UserInitiated",
             "createdTimestamp": "2026-12-02T23:39:26.3043063Z", "modifiedTimestamp": "2026-12-02T23:39:26.3043064Z",

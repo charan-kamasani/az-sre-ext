@@ -139,14 +139,14 @@ All commands also take Azure CLI's global options (`--subscription`, `--output`,
 `--only-show-errors`, `--debug`).
 
 With `-o table`, `thread list`, `thread create --no-wait`, `thread list-needs-attention`,
-`incident list`, `incident create`, `incident show` and `approval list` show the IDs the other
+`incident list`, `incident create`, `incident show` and `approval list` show the IDs the other CLI
 commands take, in columns named after their options, such as `ThreadId` for `--thread-id` and
 `ApprovalId` for `--approval-id`. Azure CLI's default table leaves out every field named `id`, and
 the threads' `evaluatedTimestamp` and `trajectoryGeneratedTimestamp` read `0001-01-01T00:00:00`
 on every thread seen, so these tables have their own columns (`azext_sre/_transformers.py`).
-`approval list`'s table also has a `Command` column: each command's first line, cut to 60
-characters with `...` when there's more, since the agent's description of a command is often as
-general as "Updating Azure resource".
+`approval list`'s table also has a `Command` column: each agent command's first line, cut to 60
+characters with `...` when there's more, since the agent's description of an agent command is
+often as general as "Updating Azure resource".
 `incident count`'s table has a row for each count, with what it counts by, the status and the
 count, since the default table leaves out lists. The incident tables' `Status` is the incident's
 `incidentDetails.incidentStatus`, which `--status` matches and `incident count` counts, rather than
@@ -155,9 +155,9 @@ count, since the default table leaves out lists. The incident tables' `Status` i
 while the other read `new`, and one incident read `resolved` there and `closed` in the other.
 `-o json`, and `-o table` with `--query`, show the fields as the agent returns them.
 
-A command that asks first, such as `thread send` while the agent waits for an approval,
+A CLI command that asks first, such as `thread send` while the agent waits for an approval,
 `thread delete` or `approval approve`, fails without a terminal and changes nothing. It names the
-option that skips the question: `--yes`, or, for a command waiting for authorization,
+option that skips the question: `--yes`, or, for an agent command waiting for authorization,
 `--use-my-permissions`. Stdin at its end counts as no terminal: Windows reports stdin from NUL as
 a terminal, and reading it gives the end of input.
 
@@ -281,7 +281,7 @@ REST:
   the last user message, without the agent's reasoning summaries, its notes on the way, its steps
   with tools or data for the portal (see `thread wait`), which `list-messages` returns. With
   `--no-wait`, the thread the service returned. If the wait fails or is interrupted after the
-  thread was created, the CLI says so and prints the `thread wait` command that keeps waiting,
+  thread was created, the CLI says so and prints the `thread wait` CLI command that keeps waiting,
   since running `create` again would start a second thread.
 
 ### az sre thread send (built)
@@ -676,7 +676,7 @@ REST:
   `thread wait`), then the agent's "Alert received" message.
 - These facts come from creating incident threads with the route itself, on 2026-11-30 without an
   incident ID and in phase 1's live check on 2026-12-02 with one, where the agent answered each
-  within seconds, and from the built command on 2026-12-03, with and without `--incident-id`.
+  within seconds, and from the built CLI command on 2026-12-03, with and without `--incident-id`.
   Whether a title has a length limit is to confirm live.
 
 ## approval
@@ -937,7 +937,7 @@ REST:
   `{status, lastRunTime, lastExecution: {status, startTime, endTime, documentsProcessed, documentsFailed, itemErrors, ...}, warnings, errors}`.
   Its `status` stayed `Running` even when idle, so the help points to `lastExecution`.
 - Output: the first response, with the second under `indexer`.
-- `GET /api/v1/AgentMemory/files/count` returns a file count; the command doesn't call it.
+- `GET /api/v1/AgentMemory/files/count` returns a file count; `show-status` doesn't call it.
 
 ### az sre knowledge reindex
 
@@ -1022,10 +1022,10 @@ REST:
   "KustoClient test connection requires extendedProperties.kustoConnectors with Kusto cluster
   URIs": its definition has no `extendedProperties`.
 - `errorMessage` is many lines long for an MCP connector: the agent's log of the connection, with
-  tracebacks, twice. When `success` is false the command fails with the log's ERROR lines and the
-  errors its tracebacks end in, each once, or else with its last line; `--debug` shows the whole
+  tracebacks, twice. When `success` is false the CLI command fails with the log's ERROR lines and
+  the errors its tracebacks end in, each once, or else with its last line; `--debug` shows the whole
   log. The log can hold text from the connector's own server, so both show characters that aren't
-  printable as escapes, as the thread commands show text the agent wrote.
+  printable as escapes, as the thread CLI commands show text the agent wrote.
 
 ### az sre connector show-status (built)
 
@@ -1203,7 +1203,7 @@ What the generator expresses and what `azext_sre/data_plane.py` adds:
 
 | Generated from the API description and generator settings | Added in `data_plane.py` |
 |---|---|
-| Command and option names, help, examples, the preview flag, and the question `thread delete` asks | `--agent-url`, which skips the ARM lookup, and the https `*.azuresre.ai` check on any endpoint |
+| CLI command and option names, help, examples, the preview flag, and the question `thread delete` asks | `--agent-url`, which skips the ARM lookup, and the https `*.azuresre.ai` check on any endpoint |
 | The agent endpoint from ARM and the `https://azuresre.dev` token | A clear error for an agent without an endpoint yet. Per-call options: no redirects, since azure-core keeps the token from a request redirected to another host but some versions send it again when that request is retried; and none of azure-core's status retries, so that `agent_api.py`'s rules decide what's sent again |
 | Requests: paths, escaped IDs, query parameters including `--orderby` and its default, and JSON bodies with `--message`, `--subagent`, `--title`, `--description` and `--incident-id` | Readable errors for the five error shapes and the HTML pages, roles on a 403, and the stopped-agent 404, also from `agent_api.py` |
 | Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, no empty message, subagent name, title, description, incident ID or search text, and thread titles up to 500 characters | `--title-contains`, and the warning when there are more threads than `--top`, on `thread list` |

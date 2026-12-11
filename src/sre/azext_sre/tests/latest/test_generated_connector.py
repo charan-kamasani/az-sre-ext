@@ -1,4 +1,4 @@
-"""Data-plane `sre connector` commands, run through the real Azure CLI with a fake network."""
+"""Data-plane `sre connector` CLI commands, run through the real Azure CLI with a fake network."""
 
 import json
 import unittest

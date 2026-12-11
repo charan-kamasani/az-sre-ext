@@ -6,8 +6,8 @@ repositories, data connectors, tools, skills, scheduled tasks, and incident
 response plans under `az sre`. In preview, `az sre thread` also chats with a
 running agent through the agent's own API, `az sre incident` opens and reads its
 incidents, and `az sre approval` decides on the agent commands it waits to run.
-A few `knowledge`, `automation scheduled-task` and `connector` commands also use
-that API, for example to search the agent's memory or test a connector.
+A few `knowledge`, `automation scheduled-task` and `connector` CLI commands also
+use that API, for example to search the agent's memory or test a connector.
 
 > [!NOTE]
 > This project is in preview. The command surface is not stable. Use it in

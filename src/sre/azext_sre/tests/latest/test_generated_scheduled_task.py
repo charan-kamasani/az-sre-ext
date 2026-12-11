@@ -1,4 +1,4 @@
-"""Data-plane `sre automation scheduled-task` commands, run through the real Azure CLI with a fake network."""
+"""Data-plane `sre automation scheduled-task` CLI commands, run through the real Azure CLI with a fake network."""
 
 import unittest
 
