@@ -964,10 +964,11 @@ DATA_PLANE_EXAMPLES = {
             "commands": ["sre thread hook list -g myrg --agent-name myagent --thread-id <thread-id>"],
         },
         {
+            # Single quotes, so that bash and zsh don't take the ! for history expansion.
             "name": "List the agent's own hooks in a thread, without the system hooks",
             "commands": [
                 "sre thread hook list -g myrg --agent-name myagent --thread-id <thread-id> "
-                "--query \"[?!isSystemHook]\"",
+                "--query '[?!isSystemHook]'",
             ],
         },
     ],

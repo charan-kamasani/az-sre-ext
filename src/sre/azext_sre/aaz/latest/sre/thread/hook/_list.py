@@ -25,7 +25,7 @@ class List(AAZCommand):
         az sre thread hook list -g myrg --agent-name myagent --thread-id <thread-id>
 
     :example: List the agent's own hooks in a thread, without the system hooks
-        az sre thread hook list -g myrg --agent-name myagent --thread-id <thread-id> --query "[?!isSystemHook]"
+        az sre thread hook list -g myrg --agent-name myagent --thread-id <thread-id> --query '[?!isSystemHook]'
     """
 
     _aaz_info = {

@@ -3931,5 +3931,5 @@ Lists the agent's hooks and its required system hooks. isActive says whether a h
 - List the agent's own hooks in a thread, without the system hooks
 
   ```bash
-  az sre thread hook list -g myrg --agent-name myagent --thread-id <thread-id> --query "[?!isSystemHook]"
+  az sre thread hook list -g myrg --agent-name myagent --thread-id <thread-id> --query '[?!isSystemHook]'
   ```

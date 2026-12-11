@@ -877,6 +877,43 @@ class HelpExampleValueTests(unittest.TestCase):
     """Help examples get copied into bash, so an inline --value must be JSON
     after bash's own quoting rules."""
 
+    @staticmethod
+    def _examples():
+        """(command or group, example) for every help example, the generated
+        commands' too."""
+        from azure.cli.core.mock import DummyCli
+        from azext_sre import SreCommandsLoader
+        from azext_sre._help import GROUP_EXAMPLES
+
+        loader = SreCommandsLoader(cli_ctx=DummyCli())
+        loader.load_command_table(None)
+        examples = []
+        for name, command in loader.command_table.items():
+            az_help = getattr(type(command), "AZ_HELP", None) or {}
+            found = az_help.get("examples") or (command.help or {}).get("examples") or []
+            examples += [(name, example) for example in found]
+        examples += [(name, example) for name, group in GROUP_EXAMPLES.items() for example in group]
+        return examples
+
+    def test_bash_examples_keep_an_exclamation_mark_out_of_double_quotes(self):
+        # In interactive bash and zsh, a ! in double quotes starts history
+        # expansion: --query "[?!isSystemHook]" fails with "event not found".
+        checked = 0
+        for name, example in self._examples():
+            title, text = example.get("name") or "", example.get("text") or ""
+            if "powershell" in title.lower() or "<<" in text:
+                continue
+            for line in _bash_command_lines(text):
+                quote = None
+                for index, char in enumerate(line):
+                    if char in "'\"" and line[index - 1:index] != "\\":
+                        quote = char if quote is None else (None if quote == char else quote)
+                    elif char == "!" and quote == '"' and line[index + 1:index + 2] not in (" ", "=", "("):
+                        with self.subTest(command=name, example=title):
+                            self.fail(f"! in double quotes: {line}")
+                checked += 1
+        self.assertGreater(checked, 100)
+
     def test_inline_values_in_bash_examples_are_json(self):
         from azure.cli.core.mock import DummyCli
         from azext_sre import SreCommandsLoader
