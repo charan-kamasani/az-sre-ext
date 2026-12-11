@@ -1288,22 +1288,32 @@ options give, as the portal's plan editor previews them.
 |---|---|---|---|---|
 | `--name`, `-n` | No | | A saved plan; the CLI reads its criteria. Not with the match options | `Filter` |
 | `--priority`, `--title-contains`, `--title-not-contains`, `--incident-type`, `--impacted-service`, `--owning-team` | No | | `response-plan create`'s match options, other than Azure Monitor's own | `Filter`, as the plan saves them |
-| `--keywords` | No | | Words that must all be in the title, ignoring case. Goes with either | `Keywords` |
+| `--keywords` | No | | Words, any of which must be in the title or description, ignoring case. Goes with either. The CLI applies them to the incidents the query returns | Not sent; with keywords, `PageSize` is 5,000 |
 | `--status` | No | All | Incident statuses, such as `new` or `acknowledged`, ignoring case | `Statuses` |
 | `--days` | No | 7 | How far back to look, as the portal's preview does by default | `DurationInDays` |
 | `--top` | No | 50 | Maximum number of incidents, up to 4,999. If more match, a warning says so | `PageSize`, plus one, and `PageNumber` 1 |
 
 REST:
-- `POST /api/v2/incidentManagement/incidents/query` with `{"Filter": {...}, "Keywords": [...],
-  "DurationInDays", "Statuses": [...], "PageSize", "PageNumber"}` (names ignore case) returns
+- `POST /api/v2/incidentManagement/incidents/query` with `{"Filter": {...}, "DurationInDays",
+  "Statuses": [...], "PageSize", "PageNumber"}` (names ignore case) returns
   `{"items": [incident], "totalCount"}`. With Azure Monitor, an item is the platform's incident:
   `id` (the alert's GUID), `alertId`, `title`, `description`, `status`, `priority`, `incidentType`,
   `createdAt`, `targetResourceId`, `threadId` and `properties.essentials`. The CLI lists the
   newest first.
 - Neither `Filter` nor `Keywords` returns 400 "Invalid query request", so the CLI always sends a
-  `Filter`; an empty one matches every incident, as a plan without criteria does. `Keywords` as a
-  string returns 500; as a list, every keyword must be in the title, ignoring case, and with a
-  `Filter` both must match.
+  `Filter`; an empty one matches every incident, as a plan without criteria does. A `null`
+  `Filter` returns 400 "Invalid incident filter document". `Keywords` as a string returns 500.
+- The query ignores `Keywords` whenever it has a `Filter`, even an empty one. In the lab runs and in
+  a live check on 2026-12-11 with eight Azure Monitor incidents, `{"Filter": {}, "Keywords":
+  ["zzzqqq"]}` returned all eight, and so did a `Filter` of `priorities` with a keyword no title
+  had, while `Statuses` and `DurationInDays` still applied. Without a `Filter`, the query matched
+  only the first keyword, against the title alone, ignoring case: `["alpha", "charlie"]` returned
+  only the incidents with "alpha" in their title, and a word only in the description matched
+  nothing. (On 2026-12-09 the CLI's own check used a keyword every title had, so it missed this.)
+  So the CLI doesn't send `Keywords`. It asks for the largest page, 5,000 incidents, and keeps
+  those whose title or description contains any of the keywords, ignoring case, before `--top`
+  applies. If the page is full, it warns that the search stopped there, and says to narrow it with
+  `--days` or the match options.
 - With Azure Monitor, `priorities`, `titleContains` and `titleNotContains` limited the incidents,
   but `impactedService`, `incidentTypes`, `owningTeamIds`, `alertId` and `targetResourceType` were
   ignored, and `targetResource` matched no incident, not even one on that resource, in either case.

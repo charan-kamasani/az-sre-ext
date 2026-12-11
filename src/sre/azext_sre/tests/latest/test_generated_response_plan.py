@@ -29,18 +29,46 @@ class ResponsePlanPreviewTests(AgentApiTestCase):
         self._route("POST", QUERY, (200, {"items": incidents, "totalCount": 3}))
         code, output, errors = self._run(
             "preview", "--priority", "Sev1", "Sev2", "--title-contains", "api", "--title-not-contains", "test",
-            "--keywords", "checkout", "--status", "new", "--days", "3", "--top", "2")
+            "--status", "new", "--days", "3", "--top", "2")
         self.assertEqual(code, 0, errors)
         # One incident more than --top shows whether more match; the newest come first.
         self.assertEqual(self._queries(), [{
             "Filter": {"priorities": ["Sev1", "Sev2"], "titleNotContains": ["test"], "titleContains": "api"},
-            "DurationInDays": 3, "PageSize": 3, "PageNumber": 1, "Keywords": ["checkout"], "Statuses": ["new"]}])
+            "DurationInDays": 3, "PageSize": 3, "PageNumber": 1, "Statuses": ["new"]}])
         self.assertEqual([incident["id"] for incident in json.loads(output)], ["incident-3", "incident-2"])
         self.assertIn("More incidents match than the 2 listed. Run the command with a larger --top", errors)
         # The query needs a filter or keywords; an empty filter matches every incident, as a plan without criteria
         # does.
         self._invoke("preview")
         self.assertEqual(self._queries()[1], {"Filter": {}, "DurationInDays": 7, "PageSize": 51, "PageNumber": 1})
+
+    def test_preview_keeps_the_incidents_that_contain_a_keyword_itself(self):
+        # In a live check, the agent's query ignored Keywords whenever it had a Filter, which a preview always sends,
+        # and without one it matched only the first keyword against the title. So the CLI keeps the incidents whose
+        # title or description contains any keyword, ignoring case, from the largest page the query gives.
+        incidents = [
+            {**_incident(1, "2026-12-01T00:00:00Z"), "title": "Checkout latency", "description": "p95 over 2 s"},
+            {**_incident(2, "2026-12-02T00:00:00Z"), "description": "Tag WRITES on the group"},
+            {**_incident(3, "2026-12-03T00:00:00Z"), "title": "disk full", "description": None}]
+        self._route("POST", QUERY, (200, {"items": incidents, "totalCount": 3}))
+        code, output, errors = self._run("preview", "--priority", "Sev4", "--keywords", "CHECKOUT", "writes",
+                                         "--top", "1")
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(self._queries(), [{"Filter": {"priorities": ["Sev4"]}, "DurationInDays": 7,
+                                            "PageSize": 5000, "PageNumber": 1}])
+        # --top counts the incidents that match.
+        self.assertEqual([incident["id"] for incident in json.loads(output)], ["incident-2"])
+        self.assertIn("More incidents match than the 1 listed.", errors)
+        self.assertNotIn("searched only", errors)
+        # A full page means the window has incidents that the CLI couldn't search.
+        self.requests.clear()
+        many = [{**_incident(number, "2026-12-01T00:00:00Z"), "title": "disk full"} for number in range(5000)]
+        self._route("POST", QUERY, (200, {"items": many[:4999] + incidents[:1], "totalCount": 5000}))
+        code, output, errors = self._run("preview", "--keywords", "checkout")
+        self.assertEqual(code, 0, errors)
+        self.assertEqual([incident["id"] for incident in json.loads(output)], ["incident-1"])
+        self.assertIn("The agent returned 5000 incidents from the last 7 days, the most it returns at once, so "
+                      "--keywords searched only those. Narrow the preview with --days or the match options.", errors)
 
     def test_preview_of_a_saved_plan_sends_its_criteria(self):
         # A plan saved from the portal has "" or [] for the criteria it leaves empty, and settings the query refuses.

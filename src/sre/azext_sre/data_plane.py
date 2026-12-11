@@ -2681,6 +2681,12 @@ def _refused_filter_fields(error, criteria):
     return [key for key in criteria if key in named]
 
 
+def _contains_keyword(incident, keywords):
+    """Whether the incident's title or description contains any of keywords, which are in lower case."""
+    text = " ".join(str(incident.get(field) or "") for field in ("title", "description")).lower()
+    return any(keyword in text for keyword in keywords)
+
+
 class _ResponsePlanShowFilter(_AgentDataPlaneCommand, _GeneratedResponsePlanShowFilter):
     """Not registered: 'response-plan preview --name' runs it."""
 
@@ -2706,7 +2712,9 @@ class ResponsePlanPreview(_AgentDataPlaneCommand, _GeneratedResponsePlanPreview)
         )
         schema.keywords = AAZListArg(
             options=["--keywords"],
-            help="Space-separated words. Only incidents whose title contains every one, ignoring case.",
+            help="Space-separated words. Only incidents whose title or description contains at least one, ignoring "
+                 f"case. The CLI applies them to the incidents the agent returns, up to {MAX_PREVIEW_TOP + 1}, since "
+                 "the agent's incident query ignores keywords along with match criteria.",
         )
         schema.keywords.Element = AAZStrArg()
         _add_response_plan_match_args(schema)
@@ -2772,12 +2780,14 @@ class ResponsePlanPreview(_AgentDataPlaneCommand, _GeneratedResponsePlanPreview)
                     "The preview leaves out the plan's Azure Monitor criteria (%s), which the agent's incident query "
                     "doesn't apply, so the list can include incidents the plan wouldn't take.", ", ".join(left_out))
         top = _arg_value(args.top)
+        # In a live check, the query ignored Keywords whenever it had a Filter, and without one it matched only the
+        # first keyword against the title. So the CLI applies --keywords itself, to the largest page the query gives.
+        # Otherwise asking for one incident more than --top shows whether there are more.
+        keywords = [word.lower() for word in _arg_value(args.keywords) or [] if word]
+        page_size = MAX_PREVIEW_TOP + 1 if keywords else top + 1
         # The query needs a filter or keywords; an empty filter matches every incident, as a plan without criteria
-        # does. Asking for one incident more than --top shows whether there are more.
-        query = {"Filter": criteria, "DurationInDays": _arg_value(args.days), "PageSize": top + 1, "PageNumber": 1}
-        keywords = [word for word in _arg_value(args.keywords) or [] if word]
-        if keywords:
-            query["Keywords"] = keywords
+        # does.
+        query = {"Filter": criteria, "DurationInDays": _arg_value(args.days), "PageSize": page_size, "PageNumber": 1}
         statuses = [status for status in _arg_value(args.status) or [] if status]
         if statuses:
             query["Statuses"] = statuses
@@ -2797,6 +2807,13 @@ class ResponsePlanPreview(_AgentDataPlaneCommand, _GeneratedResponsePlanPreview)
             self.IncidentManagementQueryIncidents(ctx=self.ctx)()
         result = self.ctx.vars.instance.to_serialized_data() or {}
         incidents = [item for item in result.get("items") or [] if isinstance(item, dict)]
+        if keywords:
+            if len(incidents) >= page_size:
+                logger.warning(
+                    "The agent returned %s incidents from the last %s days, the most it returns at once, so "
+                    "--keywords searched only those. Narrow the preview with --days or the match options.",
+                    len(incidents), _arg_value(args.days))
+            incidents = [item for item in incidents if _contains_keyword(item, keywords)]
         if len(incidents) > top:
             logger.warning("More incidents match than the %s listed. Run the command with a larger --top to list "
                            "more.", top)
