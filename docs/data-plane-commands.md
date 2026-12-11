@@ -666,13 +666,17 @@ REST for agent commands (confirmed):
   answer, so a later read of the status that lags behind can't fail a rejection that took effect.
   It exits with code 0 only when the status is `Cancelled`; with any other status, it exits with an
   error that names it. When the answer has no status, or there's no answer, it reads the agent
-  command's status instead, as `approve` does.
+  command's status instead, as `approve` does, and reads it again while it's still the status
+  from before the rejection, for up to 60 seconds.
 - **Approve** (`run`) returns 200 `{"status": "Running", ...}`. The CLI then reads `/status` every
   second until it's no longer `Pending` or `Running`, and prints it. In the live check, an approved
   `az tag update` was `Completed` after about 14 seconds, with `executedBy` naming the agent's
   identity, and the agent went on with the thread. `approve` doesn't take the status from the
   answer: in a live check, the answer to a run with the caller's permissions came back after the
-  command had finished, with `completedTimestamp` set, and still said `Running`.
+  command had finished, with `completedTimestamp` set, and still said `Running`. A read right after
+  the answer can also still give the status from before the decision, such as
+  `PendingAuthorization`. So until the status moves, the CLI counts the agent command as not
+  started, unless the answer itself gives that status.
   - The CLI stops waiting with an error that names the last status it saw: after 60 seconds if
     the command is still `Pending`, since it hasn't started, and after 10 minutes if it's still
     `Running`. In the live checks and the lab runs, approved commands left `Pending` within about
@@ -713,11 +717,13 @@ REST for agent commands (confirmed):
       That scope alone got 400 with AADSTS90009.
 
     The caller's sign-in was fine: the requests before the decision, with the same token,
-    succeeded. So after a decision with the scope header, `PendingAuthorization`, a 401, or a 400
-    with an AADSTS error mean the agent couldn't get the caller's permissions for that scope.
-    `approve` then exits with an error that names the scopes and the service's answer, says that
-    approving it again won't help, and says to reject it or to give the agent's own identity the
-    permission instead.
+    succeeded. So after a decision with the scope header, an answer of `PendingAuthorization`, a
+    401, or a 400 with an AADSTS error mean the agent couldn't get the caller's permissions for that
+    scope. `approve` then exits with an error that names the scopes and the service's answer, says
+    that approving it again won't help, and says to reject it or to give the agent's own identity
+    the permission instead. A read of `/status` that still says `PendingAuthorization` after an
+    answer of `Running` doesn't count: the CLI reads it again, and if it doesn't move within 60
+    seconds, exits with the status it last saw.
   - If the command ends with a status other than `Completed`, such as `Failed` or `Cancelled`, it
     didn't complete, so `approve` exits with an error that gives the status and the command's
     `error`. `Failed` was seen live, both for a command run with the agent's identity and for one

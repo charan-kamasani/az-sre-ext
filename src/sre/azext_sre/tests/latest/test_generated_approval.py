@@ -282,6 +282,7 @@ class ApprovalCommandTests(AgentApiTestCase):
     def test_approve_with_your_permissions_says_when_the_agent_cant_get_them(self):
         # The service's live answers to the decision with the scope header, for scopes that the agent couldn't get the
         # caller's permissions for: several at once, a registry's, or the agent API's own.
+        self._use_a_fake_clock()
         scopes = f"https://management.azure.com/.default,{ARM},https://containerregistry.azure.net/.default"
         self._waiting(_execution(COMMAND, "PendingAuthorization", "az acr repository show -n acr --repository web",
                                  requiredScopes=scopes))
@@ -316,6 +317,8 @@ class ApprovalCommandTests(AgentApiTestCase):
                               "agent's own identity the permission the agent command needs.", errors)
                 self.assertNotIn("az login", errors)
                 self.assertEqual([call[0] for call in self._calls()].count("POST"), 1)
+                # The answer itself says so, so approve doesn't wait for the status to move.
+                self.sleep.assert_not_called()
 
         # Without the scope header, a 401 is about the caller's sign-in.
         self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
@@ -323,6 +326,27 @@ class ApprovalCommandTests(AgentApiTestCase):
         code, _, errors = self._run(*APPROVE, "--yes", group="approval")
         self.assertEqual(code, 1, errors)
         self.assertIn("The agent's API didn't accept your sign-in (401). Run 'az login' and try again.", errors)
+
+    def test_approve_with_your_permissions_reads_again_a_status_that_lags_behind_the_answer(self):
+        # A read right after the answer can still give the status from before the decision. That isn't the agent
+        # saying it couldn't get your permissions, which only an answer of PendingAuthorization says.
+        self._waiting(_execution(COMMAND, "PendingAuthorization", "az group update -n rg --set tags.a=2",
+                                 requiredScopes=ARM))
+        self._route("GET", OBO_SCOPE, (200, {"scope": None}))
+        self._route("POST", _command_route("action"), (200, {"status": "Running", "completedTimestamp": "now"}))
+        self._use_a_fake_clock()
+        self._route("GET", _command_route("status"), (200, {"id": COMMAND, "status": "PendingAuthorization"}),
+                    (200, {"id": COMMAND, "status": "Completed"}))
+        self.assertEqual(self._invoke(*APPROVE, "--use-my-permissions", group="approval"),
+                         {"id": COMMAND, "status": "Completed"})
+
+        # When the status doesn't move for 60 seconds, approve fails with the status it last saw.
+        self._route("GET", _command_route("status"), (200, {"id": COMMAND, "status": "PendingAuthorization"}))
+        code, output, errors = self._run(*APPROVE, "--use-my-permissions", group="approval")
+        self.assertEqual((code, output), (1, ""), errors)
+        self.assertIn(f"Approved agent command '{COMMAND}' in thread '{THREAD}', but the agent command was still "
+                      "PendingAuthorization after 60 seconds.", errors)
+        self.assertNotIn("won't help", errors)
 
     def test_approve_fails_when_the_command_ends_without_completing(self):
         self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
@@ -378,11 +402,13 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertNotIn(status_route, [call[1] for call in self._calls()])
 
         # Without a status in the answer, the agent command's status decides, read for its kind, and reject prints it.
+        # A read that still gives the status from before the rejection is read again.
         self._route("POST", action_route, (200, {}))
-        for status, expected in (("Running", 1), ("Cancelled", 0)):
-            with self.subTest(status=status):
+        self._use_a_fake_clock()
+        for statuses, expected in ((("Running",), 1), (("Cancelled",), 0), (("Pending", "Cancelled"), 0)):
+            with self.subTest(statuses=statuses):
                 self.requests.clear()
-                self._route("GET", status_route, (200, {"id": COMMAND, "status": status}))
+                self._route("GET", status_route, *((200, {"id": COMMAND, "status": status}) for status in statuses))
                 code, output, errors = self._run(*reject, group="approval")
                 self.assertEqual(code, expected, errors)
                 if expected:

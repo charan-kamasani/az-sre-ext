@@ -1238,13 +1238,22 @@ class _DecidesOnCommand(_OnAgentCommand):
         may not have received it."""
         return bool(self._unanswered) and not self._moved
 
+    def _not_moved(self):
+        """Whether the decision hasn't shown its effect yet: no read since the decision has given a status other than
+        the one before it, and the agent's answer, if any, doesn't give that status either.
+
+        After a decision without an answer, the agent may not have received it. After an answer, a read right after it
+        can still give the status from before the decision. Only an answer that gives that status itself, such as
+        PendingAuthorization when the agent couldn't get the caller's permissions, shows that it hasn't moved."""
+        return not self._moved and self._decision.get("status") != self._status_before
+
     def _outcome(self):
-        """The agent command's status after the decision. After a decision without an answer, wait up to
-        NOT_STARTED_SECONDS for the status to change, since until it does, the agent may not have received it."""
+        """The agent command's status after the decision. While it hasn't moved (see _not_moved), read it again, for up
+        to NOT_STARTED_SECONDS."""
         start = time.monotonic()
         while True:
             execution = self._command_status()
-            if not self._not_received() or time.monotonic() - start >= NOT_STARTED_SECONDS:
+            if not self._not_moved() or time.monotonic() - start >= NOT_STARTED_SECONDS:
                 return execution
             time.sleep(WAIT_INTERVAL_SECONDS)
 
@@ -1359,11 +1368,12 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
 
         The wait times out when the agent command is still Pending after NOT_STARTED_SECONDS, so it hasn't started,
         or still Running after APPROVAL_TIMEOUT_SECONDS. It then returns the last status read, and _report fails.
-        After a decision without an answer, a status that hasn't changed counts as not started: the agent may not
-        have received the decision.
+        A status that hasn't moved from the one before the decision (see _not_moved) counts as not started.
 
         Unlike reject, it reads the agent command's status even after an answer. In a live check, the answer to a run
-        with the caller's permissions said Running, although the run had already finished."""
+        with the caller's permissions said Running, although the run had already finished. And an answer that says
+        PendingAuthorization ends the wait at once, since it shows that the agent couldn't get the caller's
+        permissions."""
         start = time.monotonic()
         started = False
         self._gave_up_after = None
@@ -1374,7 +1384,7 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
                 progress.add(message="Waiting for the agent command to run")
                 execution = self._command_status()
                 status = execution.get("status")
-                if not self._not_received():
+                if not self._not_moved():
                     if status == "Running":
                         started = True
                     elif status != "Pending":
