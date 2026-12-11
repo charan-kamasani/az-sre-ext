@@ -1169,8 +1169,8 @@ false for about 30 seconds, then true. The memories the agent saves itself aren'
 REST: `DELETE /api/v1/agentmemory/document/{name}` returns 200
 `{"message": "Document '<name>' deleted successfully"}`, and the file is no longer listed. Again,
 or for a name that isn't there, 404 `{"error": "Document '<name>' not found or could not be
-deleted"}`. `GET` on that path returns 404. The command asks first, since the agent no longer
-finds the file's content; a knowledge source itself is deleted with `knowledge delete`.
+deleted"}`. `GET` on that path returns 404. The command asks first, naming the file, since the
+agent no longer finds its content; a knowledge source itself is deleted with `knowledge delete`.
 
 ## automation scheduled-task (existing group)
 

@@ -1158,16 +1158,30 @@ class _AsksFirst:
     cancels the CLI command. Windows reports stdin from NUL as a terminal, so knack asks, and reading the answer gives
     the end of input.
 
+    QUESTION_ARGS names the arguments whose values fill the question's {placeholders}, such as the name of the file a
+    delete removes. knack asks before the CLI command runs, so the values come from what Azure CLI parsed.
+
     Put it before _AgentDataPlaneCommand in the bases, as every mixin goes, so that its _user_confirmed replaces
     AAZCommand's. It calls AAZCommand's own to ask, so only the end of input is handled differently."""
 
-    @staticmethod
-    def _user_confirmed(confirmation, command_args):
+    QUESTION_ARGS = ()
+
+    def _user_confirmed(self, confirmation, command_args):
+        question = confirmation.format(**{dest: _parsed_value(command_args, dest) for dest in self.QUESTION_ARGS})
         try:
-            return AAZCommand._user_confirmed(confirmation, command_args)
+            return AAZCommand._user_confirmed(question, command_args)
         except EOFError:
             logger.warning("%s Use --yes.", _NO_TTY)
             return False
+
+
+def _parsed_value(command_args, dest):
+    """An argument's value as Azure CLI parsed it, before the CLI command runs. AAZ keeps the value as operations that
+    build it, which it applies to the CLI command's arguments only when the CLI command runs."""
+    operations = command_args.get(dest)
+    value = {}
+    operations.apply(value, dest)
+    return value[dest]
 
 
 class ThreadDelete(_AsksFirst, _AgentDataPlaneCommand, _GeneratedThreadDelete):
@@ -2480,6 +2494,7 @@ def knowledge_files_by_source(cli_ctx, subscription, resource_group, agent_name,
 class KnowledgeFileDelete(_AsksFirst, _AgentDataPlaneCommand, _GeneratedKnowledgeFileDelete):
 
     ROLES = ADMIN_ROLES
+    QUESTION_ARGS = ("name",)
 
     def pre_operations(self):
         _check_path_name(_arg_value(self.ctx.args.name), "file name")

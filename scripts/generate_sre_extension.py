@@ -214,15 +214,17 @@ DATA_PLANE_PREVIEW_GROUPS = (
     ("sre", "live-report"),
 )
 # The question a CLI command asks before it runs, which --yes skips. aaz-dev
-# gives every delete CLI command a generic one.
+# gives every delete CLI command a generic one. A {name} in braces is the value
+# of that argument, which the CLI command's class in data_plane.py fills in
+# (QUESTION_ARGS).
 DATA_PLANE_CONFIRMATIONS = {
     ("sre", "thread", "delete"): (
         "Deleting a thread also deletes the scheduled tasks that run in it. Are you sure you want to perform this "
         "operation?"
     ),
     ("sre", "knowledge", "file", "delete"): (
-        "The agent will no longer find the file's content. Are you sure you want to delete the file from the agent's "
-        "memory?"
+        "The agent will no longer find the content of '{name}'. Are you sure you want to delete the file from the "
+        "agent's memory?"
     ),
 }
 # Object arguments flattened into individual options:
