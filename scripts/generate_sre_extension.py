@@ -232,7 +232,7 @@ DATA_PLANE_ARGS = {
         "help": {"short": "The agent command's ID: its id in 'az sre approval list'."},
     },
 }
-# Minutes shown in approve's help; data_plane.py uses the same value in seconds.
+# Minutes shown in approve's and send's help; data_plane.py uses the same value in seconds.
 _APPROVAL_WAIT_MINUTES = _TEXT.APPROVAL_TIMEOUT_SECONDS // 60
 _AGENT_URL_HELP = (
     "For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and "
@@ -305,7 +305,10 @@ DATA_PLANE_COMMAND_HELP = {
             "'az sre thread wait' first.",
             "When the agent is waiting for your answer to its question, the message answers it.",
             "When the agent is waiting for an approval, the message cancels the pending approvals and the agent "
-            "commands waiting on them, so the CLI command asks first. --yes skips the question.",
+            "commands waiting on them, so the CLI command asks first. While an approved agent command runs, the "
+            "thread reads PendingApproval although nothing waits for a decision. The CLI command then waits up to "
+            f"{_APPROVAL_WAIT_MINUTES} minutes for the agent command to end, and fails without sending the message if "
+            "it still runs then. --yes skips the question and that wait.",
             _WRITE_ROLE_HELP,
         ],
     },

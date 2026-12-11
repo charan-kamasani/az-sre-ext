@@ -20,7 +20,8 @@ THREAD_FILTER_FIELDS = "source, title, id, incidentId, incidentStatus, threadOri
 
 # How long 'approval approve' waits for the approved agent command to run, in seconds; its help gives it in minutes.
 # It's also the read timeout of the request that approves an agent command with the caller's permissions, which the
-# service answers only once the agent command has run.
+# service answers only once the agent command has run. And it's how long 'thread send' waits for an approved agent
+# command that runs before it sends the message; its help gives that in minutes too.
 APPROVAL_TIMEOUT_SECONDS = 600
 
 # How long 'thread wait' waits for the agent to start on the last message, and 'approval approve' for the approved

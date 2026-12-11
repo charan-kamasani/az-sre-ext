@@ -565,17 +565,30 @@ def _pending_questions(messages):
 def _nothing_waits(thread_id, state, messages):
     """Whether the thread reads PendingApproval although nothing in its messages waits for a decision.
 
-    Right after an approved agent command has run, a thread can read that for a few seconds, until the agent goes on.
-    So 'thread wait' and 'thread send' keep checking such a thread, and take it as waiting for an approval only once it
-    has read that way for NOT_STARTED_SECONDS."""
+    That's so while an approved agent command runs, which callers check first (see _works_on_agent_command). Otherwise,
+    a thread can read that for about a second after an approved agent command has run, until the agent goes on. So
+    'thread wait' and 'thread send' keep checking such a thread, and take it as waiting for an approval only once it has
+    read that way for NOT_STARTED_SECONDS."""
     return state == "PendingApproval" and not any(_waits_for(thread_id, messages))
+
+
+def _works_on_agent_command(thread_id, state, messages):
+    """Whether the thread reads PendingApproval because an approved agent command runs: nothing in its messages waits
+    for a decision, and an agent command in them has status Running.
+
+    The thread reads PendingApproval for as long as the agent command runs, which took up to about 150 seconds in a live
+    run. That's the agent working, not waiting for anyone. So 'thread wait' keeps waiting, as during Processing, and
+    'thread send' waits for the agent command to end before it sends the message."""
+    return _nothing_waits(thread_id, state, messages) and any(
+        isinstance(message.get(field), dict) and message[field].get("status") == "Running"
+        for message in messages for field in _EXECUTION_FIELDS)
 
 
 @register_command("sre thread wait", is_preview=True)
 class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMessages):
     __doc__ = f"""Wait until the agent stops working on a thread.
 
-    Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the CLI command says so. It fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message after {NOT_STARTED_SECONDS} seconds.
+    Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the CLI command says so. While an approved agent command runs, the thread reads PendingApproval, and the CLI command keeps waiting. It fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message after {NOT_STARTED_SECONDS} seconds.
     {READ_ROLE_HELP}
 
     :example: Wait up to 10 minutes for the agent's reply
@@ -644,15 +657,17 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
             while True:
                 progress.add(message="Waiting for the agent")
                 _, state = self._messages_page(0, 0)
+                # An agent command waiting for a decision, or one that runs, can be anywhere in the thread, as
+                # 'thread send' and 'approval list' find it. So while the thread reads PendingApproval, read all of it.
+                # The reply still starts after the last user message.
+                whole = self._list_messages() if state == "PendingApproval" else None
                 # Until the agent starts on a message just sent, the state can still be Idle, or the Waiting or
-                # PendingApproval from before. So the run is over only after Processing, or once it has answered.
-                if state == "Processing":
+                # PendingApproval from before. So the run is over only after Processing, or once it has answered. While
+                # an approved agent command runs, the agent works on the thread, as during Processing.
+                if state == "Processing" or (whole is not None and _works_on_agent_command(thread_id, state, whole)):
                     started = True
                 elif started or self._answered():
-                    # An agent command waiting for a decision can be anywhere in the thread, as 'thread send' and
-                    # 'approval list' find it. So while the thread waits for an approval, read all of it. The reply
-                    # still starts after the last user message.
-                    messages = self._list_messages(skip=0 if state == "PendingApproval" else self._from)
+                    messages = self._list_messages(skip=self._from) if whole is None else whole
                     if not _nothing_waits(thread_id, state, messages):
                         break
                     now = time.monotonic()
@@ -806,6 +821,14 @@ class ThreadCreate(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadCreat
         self._wait_for_reply(thread_id, f"Started thread '{thread_id}'")
 
 
+def _still_working(thread_id):
+    """The error for a message that the agent can't take yet. 'thread send' gives it for the service's 422, and when an
+    approved agent command still runs after APPROVAL_TIMEOUT_SECONDS."""
+    return CLIError(
+        f"The agent is still working on thread '{thread_id}', so it can't take another message yet. Run "
+        f"'az sre thread wait --thread-id {thread_id}' with the same agent options, then send the message again.")
+
+
 class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
 
     @classmethod
@@ -815,7 +838,8 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
         schema = super()._build_arguments_schema(*args, **kwargs)
         schema.yes = AAZBoolArg(
             options=["--yes", "-y"],
-            help="Send without asking first when the agent is waiting for an approval, which the message cancels.",
+            help="Send without checking first: don't ask when the agent is waiting for an approval, which the message "
+                 "cancels, and don't wait for an approved agent command that runs.",
         )
         return schema
 
@@ -827,28 +851,44 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
     def _confirm(self, thread_id):
         """Ask first when the thread waits for an approval: the service cancels the pending approvals and the agent
         commands waiting on them, and runs the new message instead. A thread that reads PendingApproval with nothing
-        waiting gets the question only once it has read that way for NOT_STARTED_SECONDS (see _nothing_waits)."""
+        waiting is checked again every second:
+        - While an approved agent command runs (see _works_on_agent_command), until it ends, without asking. In a live
+          check, a message sent during a run was accepted, and the agent command went on, but what the agent then did
+          with the message wasn't checked. If the agent command still runs after APPROVAL_TIMEOUT_SECONDS, fail as for
+          a busy thread, without sending.
+        - Otherwise, for up to NOT_STARTED_SECONDS (see _nothing_waits), and then ask."""
         # Only an approval needs the question. The message is sent even when the thread reads Processing, since the
         # agent can finish before the message arrives; if it hasn't, the service answers 422 (see _general_error).
         start = time.monotonic()
+        # When the thread began to read PendingApproval with nothing waiting or running, or None.
+        nothing_waits_since = None
         progress = None
         try:
             while True:
                 thread = self._call(_ThreadState, thread_id=thread_id)
-                if thread["state"] != "PendingApproval":
+                state, messages = thread["state"], thread["messages"]
+                if state != "PendingApproval":
                     return
-                if (not _nothing_waits(thread_id, thread["state"], thread["messages"])
-                        or time.monotonic() - start >= NOT_STARTED_SECONDS):
+                now = time.monotonic()
+                if _works_on_agent_command(thread_id, state, messages):
+                    nothing_waits_since = None
+                    if now - start >= APPROVAL_TIMEOUT_SECONDS:
+                        raise _still_working(thread_id)
+                elif not _nothing_waits(thread_id, state, messages):
                     break
+                else:
+                    nothing_waits_since = now if nothing_waits_since is None else nothing_waits_since
+                    if now - nothing_waits_since >= NOT_STARTED_SECONDS:
+                        break
                 if progress is None:
                     progress = self.cli_ctx.get_progress_controller()
                     progress.begin()
-                progress.add(message="Checking what the agent is waiting for")
+                progress.add(message="Checking the thread before sending the message")
                 time.sleep(WAIT_INTERVAL_SECONDS)
         finally:
             if progress is not None:
                 progress.end()
-        waiting = " ".join(sentence for _, sentence in _waits_for(thread_id, thread["messages"]))
+        waiting = " ".join(sentence for _, sentence in _waits_for(thread_id, messages))
         statement = ((waiting or f"The agent is waiting for an approval on thread '{thread_id}'.")
                      + " Sending a message cancels the pending approvals and the agent commands waiting on them, and "
                      "the agent works on your message instead.")
@@ -861,11 +901,7 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
 
     def _general_error(self, status, message, page):
         if status == 422:
-            thread_id = _arg_value(self.ctx.args.thread_id)
-            return CLIError(
-                f"The agent is still working on thread '{thread_id}', so it can't take another message yet. Run "
-                f"'az sre thread wait --thread-id {thread_id}' with the same agent options, then send the message "
-                "again.")
+            return _still_working(_arg_value(self.ctx.args.thread_id))
         return super()._general_error(status, message, page)
 
 
@@ -1069,8 +1105,9 @@ class ApprovalList(ThreadListNeedsAttention):
             found = self._call(_ThreadStateAndMessages, thread_id=thread)
             self._approvals.extend(_approval_item(thread, field, execution)
                                    for field, execution in _pending_executions(found["messages"]))
-            # The warning needs a tool approval in a message's approval field, not only the thread's state. Right after
-            # an approved agent command has run, the thread can still read PendingApproval with nothing waiting.
+            # The warning needs a tool approval in a message's approval field, not only the thread's state. The thread
+            # also reads PendingApproval while an approved agent command runs, and for about a second after, with
+            # nothing waiting.
             tools = "; ".join(_pending_tools(found["messages"]))
             if found["state"] == "PendingApproval" and tools:
                 logger.warning(

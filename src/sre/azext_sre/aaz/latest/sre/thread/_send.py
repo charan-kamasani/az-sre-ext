@@ -20,7 +20,7 @@ class Send(AAZCommand):
 
     The agent takes one message at a time. While it's still working on the thread, run 'az sre thread wait' first.
     When the agent is waiting for your answer to its question, the message answers it.
-    When the agent is waiting for an approval, the message cancels the pending approvals and the agent commands waiting on them, so the CLI command asks first. --yes skips the question.
+    When the agent is waiting for an approval, the message cancels the pending approvals and the agent commands waiting on them, so the CLI command asks first. While an approved agent command runs, the thread reads PendingApproval although nothing waits for a decision. The CLI command then waits up to 10 minutes for the agent command to end, and fails without sending the message if it still runs then. --yes skips the question and that wait.
     Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
     :example: Ask a follow-up question and wait for the reply

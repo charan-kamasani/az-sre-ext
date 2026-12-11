@@ -268,7 +268,7 @@ Send a message to a thread and wait for the agent's reply.
 | `--thread-id`, `-t` | Yes | | The thread's ID | Path |
 | `--message` | Yes | | The message | `text` |
 | `--no-wait` | No | Off | Return once the message is accepted | |
-| `--yes`, `-y` | No | Off | Don't ask first when the message would cancel pending approvals | |
+| `--yes`, `-y` | No | Off | Send without checking first: don't ask when the message would cancel pending approvals, and don't wait for an approved agent command that runs | |
 | `--subagent` | No | The main agent | Phase 2. The subagent that answers this message, checked like `create --subagent` | `agent` |
 
 REST:
@@ -286,13 +286,19 @@ REST:
   given, the CLI first reads the state with `GET .../messages?top=0`, and in `PendingApproval` it
   reads the messages and names what waits in them: each agent command waiting for approval or for
   authorization, as `approval list` lists them, and each tool call waiting for approval. Then it
-  asks before sending. When nothing waits in them, it reads the thread again every second, as
-  `thread wait` does, and asks only if the thread still reads `PendingApproval` after 60 seconds;
-  when the state changes first, it sends without asking. Without a terminal, it fails with an
-  error that names what waits and says that `--yes` sends the message anyway, which cancels it. The
-  question shows the characters in those agent commands and tool calls that aren't printable, such
-  as a carriage return or an escape sequence, as escapes such as `\r` or `\x1b`, so the terminal
-  can't be made to show something other than what would run.
+  asks before sending. Without a terminal, it fails with an error that names what waits and says
+  that `--yes` sends the message anyway, which cancels it. The question shows the characters in
+  those agent commands and tool calls that aren't printable, such as a carriage return or an escape
+  sequence, as escapes such as `\r` or `\x1b`, so the terminal can't be made to show something
+  other than what would run.
+- When nothing waits in the messages, `send` reads the thread again every second, as
+  `thread wait` does, and sends without asking once the state changes:
+  - While an approved agent command runs (see `thread wait`), it waits for the agent command to
+    end. In a live check, a message sent with `--yes` during such a run was accepted, and the agent
+    command went on to `Completed`, but what the agent then did with the message wasn't checked. If
+    the agent command still runs after 10 minutes, `send` fails without sending, with the error it
+    gives for a 422.
+  - Otherwise, it asks only if the thread still reads `PendingApproval` after 60 seconds.
 - Unless `--no-wait` is given, the CLI then waits like `thread wait`. Output as for `create`,
   including when the wait fails after the message was sent.
 
@@ -343,10 +349,10 @@ REST:
 - Until the agent starts on a message just sent, a thread may still read `Idle`, or the `Waiting`
   or `PendingApproval` it had before (to confirm live). On the test agents the agent always started
   within 0.1 s, but the CLI doesn't count on that: it counts the run as over only after it has seen
-  `Processing`, or once a complete message follows the last user message. It reads the thread from
-  that user message on, and fails if the agent hasn't started within 60 seconds. It also assumes
-  that a sent message is listed by the time the call that sends it returns, which the live checks
-  are consistent with (to confirm live).
+  `Processing`, or an approved agent command that runs (see below), or once a complete message
+  follows the last user message. It reads the thread from that user message on, and fails if the
+  agent hasn't started within 60 seconds. It also assumes that a sent message is listed by the time
+  the call that sends it returns, which the live checks are consistent with (to confirm live).
 - States seen: `Processing`, `Idle`, `PendingApproval` (also while an agent command waits for
   authorization) and `Waiting` (the agent asked a question; `thread list-needs-attention` shows it
   pending on `Question`). The API reference also lists `Completed` and `Failed`. Neither has been
@@ -356,10 +362,14 @@ REST:
   agent command waiting for a decision can be anywhere in it. It says what the thread waits for:
   agent commands waiting for approval, with `approval list`, `approve` and `reject`; agent commands
   waiting for authorization, with `approve --use-my-permissions`; and tool calls waiting for
-  approval, with the portal. Right after an approved agent command has run, a thread can read
-  `PendingApproval` for a few seconds with nothing waiting (see `approval list`). So when none of
-  these is there, the CLI keeps checking, and points to the portal for that approval only if the
-  thread still reads that way after 60 seconds, or when `--timeout` comes first. On `Waiting`, it
+  approval, with the portal. A thread also reads `PendingApproval` for as long as an approved agent
+  command runs, with the agent command's `status` `Running` in its messages, and for about a second
+  after. In the live run on Dec 11, that lasted 5 to 6 seconds for an `az tag update`, about 40
+  seconds for a run with the caller's permissions, and 121 to 153 seconds for an `az group wait`.
+  So while an agent command runs and nothing waits, the CLI keeps waiting, up to `--timeout`, as
+  during `Processing`. When nothing runs or waits, it keeps checking, and points to the portal for
+  that approval only if the thread still reads that way after 60 seconds, or when `--timeout` comes
+  first. On `Waiting`, it
   prints the question with its options and the `thread send` CLI command that answers it. If the
   service reports `Failed`, the CLI command fails, with the agent's last reply as the reason. Agent
   commands, questions and that reply show the characters that aren't printable as escapes, as
@@ -628,9 +638,10 @@ REST:
 - A thread in `PendingApproval` whose messages hold a tool approval waiting gets a warning that
   leads with what to do: approve or reject it in the portal, since the CLI can't decide tool
   approvals yet. The warning names the thread and the tool. It needs the tool approval in a
-  message's `approval` field, not only the thread's state: in a lab run, a thread still read
-  `PendingApproval`, with the attention item still listed, for a few seconds after an approved
-  agent command had run, with nothing waiting.
+  message's `approval` field, not only the thread's state: a thread reads `PendingApproval` with
+  nothing waiting for as long as an approved agent command runs, and for about a second after (see
+  `thread wait`). In a lab run, right after an approved agent command completed, a thread still
+  read `PendingApproval`, with its attention item still listed.
 - `GET /api/v1/approvals/{threadId}` returns a bare array of the thread's tool approvals, the same
   objects as the messages' `approval`. It stayed `[]` while an agent command was pending, and in a
   lab run it also held a decided record, with status `Authorized`, for each attempt to run an
