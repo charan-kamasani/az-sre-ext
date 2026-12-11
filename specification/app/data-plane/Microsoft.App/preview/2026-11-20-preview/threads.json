@@ -180,11 +180,11 @@
     "/api/v1/agentIdentity/oboScope": {
       "get": {
         "operationId": "AgentIdentity_GetOboScope",
-        "description": "Get the scope to send in x-sreagent-obo-scope when approving a command waiting for authorization.",
+        "description": "Appears to give an agent-wide scope for x-sreagent-obo-scope, for approving a command waiting for authorization. Its scope was null in every live check.",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "The scope.",
+            "description": "The scope, null in every live check.",
             "schema": {
               "$ref": "#/definitions/OboScope"
             }
@@ -740,11 +740,11 @@
     },
     "OboScope": {
       "type": "object",
-      "description": "The scope to approve a command waiting for authorization with.",
+      "description": "Appears to give an agent-wide scope for x-sreagent-obo-scope, for approving a command waiting for authorization; null in every live check.",
       "properties": {
         "scope": {
           "type": "string",
-          "description": "Null in every live check; the CLI then uses the command's requiredScopes.",
+          "description": "Null in every live check.",
           "x-nullable": true
         }
       },

@@ -211,9 +211,9 @@ model ExecutionActionResult {
   ...Record<unknown>;
 }
 
-/** The scope to approve a command waiting for authorization with. */
+/** Appears to give an agent-wide scope for x-sreagent-obo-scope, for approving a command waiting for authorization; null in every live check. */
 model OboScope {
-  /** Null in every live check; the CLI then uses the command's requiredScopes. */
+  /** Null in every live check. */
   scope?: string | null;
 
   ...Record<unknown>;
@@ -392,8 +392,8 @@ interface Executions {
 @route("/api/v1/agentIdentity/oboScope")
 interface AgentIdentity {
   /**
-   * Get the scope to send in x-sreagent-obo-scope when approving a command waiting for authorization.
-   * @returns The scope.
+   * Appears to give an agent-wide scope for x-sreagent-obo-scope, for approving a command waiting for authorization. Its scope was null in every live check.
+   * @returns The scope, null in every live check.
    * @errors An error. See the service description for the shapes the service really returns.
    */
   @get

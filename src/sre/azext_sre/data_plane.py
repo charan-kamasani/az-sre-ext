@@ -1387,8 +1387,9 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
             return
         # The scope of the token that the agent gets on the caller's behalf to run the agent command: a downstream
         # one, such as Azure Resource Manager's in the agent command's requiredScopes, not the agent API's own. The
-        # agent-wide oboScope overrides requiredScopes when it isn't null. It was null in every live check, so when the
-        # agent sets it is still to confirm live.
+        # agent's oboScope route appears to give an agent-wide scope for this, so the CLI sends that scope when it
+        # isn't null, and the agent command's requiredScopes otherwise. It was null in every live check, so whether
+        # and when the agent sets it is still to confirm live.
         scope = (self._call(_ApprovalShowOboScope) or {}).get("scope") or execution.get("requiredScopes")
         if not scope:
             raise CLIError(
