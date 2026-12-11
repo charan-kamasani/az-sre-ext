@@ -596,7 +596,7 @@ The agent doesn't run the agent command or make the tool call, and goes on with 
 
 Show an agent command or a tool approval.
 
-Finds --approval-id in the thread's messages, whether or not it still waits for approval. For an agent command, it shows its status from the agent and, once it has run, its output: for example, to check on an agent command after 'az sre approval approve' stopped waiting for it. For a tool call, it shows the approval with its status and, once it's decided, who decided it and when. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+Finds --approval-id in the thread's messages, whether or not it still waits for approval. For an agent command, it shows its status from the agent and, once it has run, its output: for example, to check on an agent command after 'az sre approval approve' stopped waiting for it. For a tool call, it shows the approval as the agent recorded it, with its status and, once it's decided, who decided it and when, and adds kind toolCall, the tool as toolName and the call as command, as 'az sre approval list' gives them. Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
 
 **Syntax**
 
