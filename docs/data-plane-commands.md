@@ -7,8 +7,8 @@ memory and run history. They ship in the same `az sre` extension (see
 preview, and need an SRE Agent role on the agent.
 
 28 CLI commands are planned: 13 in phase 1, 10 in phase 2 and 5 in phase 3. The 23 CLI commands of
-phases 1 and 2, marked **Built** below, are implemented, and live-verified except the changes since
-a live run on 2026-12-11, which [Still open](#still-open) lists for the next live run. Eighteen are
+phases 1 and 2, marked **Built** below, are implemented, and live-verified except the changes that
+have run offline only, which [Still open](#still-open) lists for the next live run. Eighteen are
 generated from the provisional TypeSpec description under
 [`specification/app/data-plane`](../specification/README.md#agent-data-plane-provisional): six
 `thread` CLI commands of phase 1, `incident count`, `approval approve` and phase 2's ten. The other
@@ -25,7 +25,7 @@ rest.
 | The [Azure MCP Server](https://github.com/microsoft/mcp)'s SRE Agent tools (`tools/Azure.Mcp.Tools.SreAgent`) | Thread, approval and memory routes and bodies. |
 | [Agent permissions](https://learn.microsoft.com/azure/sre-agent/permissions) on Learn | The agent acts with its own identity, and asks for the user's permissions (on-behalf-of) when that identity lacks them. Only an SRE Agent Administrator can authorize that, and the agent doesn't keep the permissions. |
 | The built-in SRE Agent role definitions | Read from ARM with `az role definition list`. |
-| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` CLI commands against seven more test agents, the built `incident` and `approval` CLI commands and the phase 2 CLI commands against one more each on 2026-12-02, and the changes to phase 1's and phase 2's CLI commands up to then, `incident create` among them, against one more each on 2026-12-03. Six lab runs on 2026-12-09 used them on Azure Monitor incidents, and the changes after those ran against one more test agent, with Azure Monitor, on 2026-12-11. The changes since then have run offline only ([Still open](#still-open), item 6). |
+| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` CLI commands against seven more test agents, the built `incident` and `approval` CLI commands and the phase 2 CLI commands against one more each on 2026-12-02, and the changes to phase 1's and phase 2's CLI commands up to then, `incident create` among them, against one more each on 2026-12-03. Six lab runs on 2026-12-09 used them on Azure Monitor incidents. Phase 1's changes after those ran against one more test agent, with Azure Monitor, on 2026-12-11, and phase 2's against another on 2026-12-09 and 2026-12-10. The changes that have run offline only are in [Still open](#still-open), items 6 and 7. |
 
 The agent's API has no machine-readable description, so each route below was called on a running
 agent before it was planned. Details marked "to confirm live" haven't been seen on a running agent
@@ -1191,7 +1191,10 @@ the earlier commands at tag `data-plane-thread-incident`.
    `errorReason` that names an unsupported format among the possible reasons.
    Phase 2's changes in behavior from the lab runs ran on a disposable agent on Dec 9 and 10, apart
    from the incident tables' Status and `approval list`'s Command column, which have run offline
-   only.
+   only. So have the changes since then: `thread cancel` counting an approved agent command that
+   runs as the agent working, and checking again a thread that reads `PendingApproval` with nothing
+   waiting; `--subagent` sent as the agent spells the name; and what phase 1's later changes to the
+   shared code changed under phase 2's CLI commands, such as the wording of a 403.
 8. **Kusto connectors and `connector test`:** in the phase 2 live check, a Kusto connector made
    with `az sre connector create --data-source` couldn't be tested, because the test route wants
    `extendedProperties.kustoConnectors`. The labs tested no Kusto connector; their service also
