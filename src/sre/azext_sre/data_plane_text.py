@@ -22,7 +22,8 @@ THREAD_FILTER_FIELDS = "source, title, id, incidentId, incidentStatus, threadOri
 # has run; its help gives it in minutes. In the live runs, the service answered a decision that runs the agent command
 # with the caller's permissions only after it had run the agent command, or with an answer that it hadn't, and for an
 # agent command that ran longer than about 100 seconds, a gateway answered 504 while it ran on. So that request's read
-# timeout is the same, and the wait for the agent command's status after it gets what's left.
+# timeout is the same, and the wait for the agent command's status after it gets what's left. A decision that runs a
+# tool call with the caller's permissions (Authorized) gets the same read timeout.
 APPROVAL_TIMEOUT_SECONDS = 600
 
 # How long, in seconds, the CLI commands wait for something that usually happens within seconds:
