@@ -451,11 +451,17 @@ Stop the agent's current run on a thread.
 REST:
 - `POST /api/v1/threads/{threadId}/cancel` (no body) returns 202 with `"Cancellation in progress"`.
   An idle thread also gets 202, and a missing thread gets 404.
-- A 202 doesn't confirm that the run stopped, so the CLI then checks the state each second until it
-  isn't `Processing`, and fails if it still is after 60 seconds. Output: `{"threadId", "state"}`.
+- A 202 doesn't confirm that the run stopped, so the CLI then checks the thread each second until
+  the agent isn't working on it, and fails if it still is after 60 seconds. The agent works on the
+  thread while it reads `Processing`, and while it reads `PendingApproval` because an approved agent
+  command runs (see `thread wait`). A thread that reads `PendingApproval` with nothing waiting is
+  checked again, and counts as stopped if it still reads that way after 60 seconds. Output:
+  `{"threadId", "state"}`.
 - In the live checks the state was `Idle` at the first check. The reply being written was dropped;
   a reasoning summary the agent had finished before the cancel stayed, and nothing more arrived in
-  the next 20 seconds. Cancelling an idle thread left its messages as they were.
+  the next 20 seconds. Cancelling an idle thread left its messages as they were. Whether a cancel
+  stops an approved agent command that runs, or a deep investigation, as the chat's Stop button
+  does, is to confirm live.
 
 ### az sre thread rename (built)
 
@@ -1178,7 +1184,8 @@ the earlier commands at tag `data-plane-thread-incident`.
 7. **Phase 2 details marked "to confirm live" above:** incident IDs longer than 1,000 characters or
    with other characters, and whether an incident's title has a length limit; what PDF and Office
    files' search matches look like, and what `connector show-status`'s `requiredAction` says when
-   the user must act. In the labs, `requiredAction` was null for every connector, and a web page
+   the user must act; and whether `thread cancel` stops an approved agent command that runs, or a
+   deep investigation. In the labs, `requiredAction` was null for every connector, and a web page
    knowledge source's file was never indexed: it stayed `isIndexed` false for 47 to more than 70
    minutes, with an `errorReason` that names an unsupported format among the possible reasons.
    Phase 2's changes in behavior from the lab runs ran on a disposable agent on Dec 9 and 10, apart

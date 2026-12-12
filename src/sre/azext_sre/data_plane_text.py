@@ -35,7 +35,8 @@ APPROVAL_TIMEOUT_SECONDS = 600
 # The help of 'thread wait', 'thread send' and 'approval approve' gives it.
 NOT_STARTED_SECONDS = 60
 
-# How long 'thread cancel' checks the thread for the agent to stop, in seconds; its help gives the same time.
+# How long, in seconds, 'thread cancel' checks the thread for the agent to stop working on it: while the thread reads
+# Processing, or PendingApproval while an approved agent command runs or with nothing waiting. Its help gives it.
 CANCEL_SECONDS = 60
 
 # The help of the groups whose class custom.py defines, which replaces the generated group when the extension loads:

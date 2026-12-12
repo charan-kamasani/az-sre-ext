@@ -1251,6 +1251,33 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertIn(f"still working on thread '{THREAD}' 60 seconds after the service accepted the cancel", errors)
         self.assertEqual(sum(call.args[0] for call in self.sleep.call_args_list), 60)
 
+    def test_cancel_counts_an_approved_agent_command_that_runs_as_the_agent_working(self):
+        # While an approved agent command runs, the thread reads PendingApproval with nothing waiting for a decision.
+        running = _message("SREAgent", "", azCliExecution={"status": "Running", "command": "az group update -n rg"})
+        self._route("POST", f"{THREADS}/{THREAD}/cancel", (202, "Cancellation in progress"))
+        self._route("GET", MESSAGES, _thread_states(("PendingApproval", [running]), ("Idle", [])))
+        self.assertEqual(self._invoke("cancel", "-t", THREAD), {"threadId": THREAD, "state": "Idle"})
+
+        self._route("GET", MESSAGES, _thread_states(("PendingApproval", [running])))
+        self._use_a_fake_clock()
+        code, _, errors = self._run("cancel", "-t", THREAD)
+        self.assertEqual(code, 1)
+        self.assertIn(f"still working on thread '{THREAD}' 60 seconds after the service accepted the cancel", errors)
+
+    def test_cancel_checks_again_a_thread_that_reads_pending_approval_with_nothing_waiting(self):
+        # The agent can go on within about a second, as after an approved agent command has run.
+        ran = _message("SREAgent", "", azCliExecution={"status": "Completed", "command": "az group update -n rg"})
+        self._route("POST", f"{THREADS}/{THREAD}/cancel", (202, "Cancellation in progress"))
+        self._route("GET", MESSAGES, _thread_states(("PendingApproval", [ran]), ("Processing", []), ("Idle", [])))
+        self.assertEqual(self._invoke("cancel", "-t", THREAD), {"threadId": THREAD, "state": "Idle"})
+
+        # A thread that still reads that way after 60 seconds counts as stopped.
+        self._route("GET", MESSAGES, _thread_states(("PendingApproval", [ran])))
+        self._use_a_fake_clock()
+        self.sleep.reset_mock()
+        self.assertEqual(self._invoke("cancel", "-t", THREAD), {"threadId": THREAD, "state": "PendingApproval"})
+        self.assertEqual(sum(call.args[0] for call in self.sleep.call_args_list), 60)
+
     def test_rename_sends_the_title_and_fails_for_a_missing_thread(self):
         self._route("POST", f"{THREADS}/{THREAD}/title", (200, {"id": THREAD, "title": "Checkout latency"}))
         self.assertEqual(self._invoke("rename", "-t", THREAD, "--title", "Checkout latency"),

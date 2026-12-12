@@ -407,7 +407,8 @@ DATA_PLANE_COMMAND_HELP = {
         "lines": [
             "The agent drops the reply it was writing. The CLI command then checks the thread until the agent has "
             f"stopped, and prints the thread's ID and its state. It fails if the agent is still working after "
-            f"{_TEXT.CANCEL_SECONDS} seconds. Cancelling a thread the agent isn't working on changes nothing.",
+            f"{_TEXT.CANCEL_SECONDS} seconds. While an approved agent command runs, the thread reads PendingApproval, "
+            "and the CLI command keeps checking. Cancelling a thread the agent isn't working on changes nothing.",
             _WRITE_ROLE_HELP,
         ],
     },
