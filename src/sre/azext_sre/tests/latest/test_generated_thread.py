@@ -1166,14 +1166,17 @@ class ThreadCommandTests(AgentApiTestCase):
 
     def test_wait_keeps_checking_after_a_tool_call_is_approved(self):
         # A lab run saw this right after 'approval approve' decided a tool call: the thread read PendingApproval while
-        # the agent command that the agent started for the call was Running. Neither that agent command nor the
-        # decided tool approval waits for a decision, so wait keeps checking, as after an approved agent command.
+        # the agent command that the agent started for the call was Running, and the next 'thread wait' took about 5
+        # minutes. Neither that agent command nor the decided tool approval waits for a decision, and the running agent
+        # command is the agent working, so wait keeps waiting, as for an approved agent command.
         approved = _tool_approval("RunAzCliWriteCommands", status="Approved", command="az tag update --tags a=1")
         running = _message("SREAgent", "", azCliExecution={"status": "Running", "command": "az tag update --tags a=1"})
-        asked = [_message("User", "Tag it"), approved, running]
+        ran = _message("SREAgent", "", azCliExecution={"status": "Completed", "command": "az tag update --tags a=1"})
+        user = _message("User", "Tag it")
         self._use_a_fake_clock()
         self._route("GET", MESSAGES, _thread_states(
-            ("PendingApproval", asked), ("Idle", [*asked, _message("SREAgent", "Tagged.")])))
+            *[("PendingApproval", [user, approved, running])] * 90,
+            ("Idle", [user, approved, ran, _message("SREAgent", "Tagged.")])))
         code, output, errors = self._run("wait", "-t", THREAD)
         self.assertEqual(code, 0, errors)
         self.assertEqual(json.loads(output), {"threadId": THREAD, "state": "Idle", "reply": "Tagged."})

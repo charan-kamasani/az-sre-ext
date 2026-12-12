@@ -460,15 +460,17 @@ REST:
   seconds for an `az group wait`. So while an agent command runs and nothing waits, the CLI keeps
   waiting, up to `--timeout`, as during `Processing`. The CLI doesn't look for a tool call that
   runs, since none was seen in that state: in that run, the thread left `PendingApproval` within
-  about a second after a tool approval was decided, and read `Processing`. When nothing runs or
-  waits, it keeps checking, and points to the portal for that approval if the thread still reads
-  that way after 60 seconds. `--timeout` ends each of these waits with the same error as during
-  `Processing`, so a script can tell a wait that ran out from one that ended. On `Waiting`, it
-  prints the question with its options and the `thread send` CLI command that answers it, with the
-  answer in quotes, so that one with spaces or a semicolon stays one value. If the service reports
-  `Failed`, the CLI command fails, with the agent's last reply as the reason. Agent commands,
-  questions and that reply show the characters that aren't printable as escapes, as `send`'s
-  question does; a question and the reply keep their line breaks and tabs.
+  about a second after a tool approval was decided, and read `Processing`. The agent command the
+  agent starts for an approved tool call counts as any other: in a lab run on Dec 10-11, a thread
+  read `PendingApproval` while one was `Running`, and the next `thread wait` took about 5 minutes.
+  When nothing runs or waits, it keeps checking, and points to the portal for that approval if the
+  thread still reads that way after 60 seconds. `--timeout` ends each of these waits with the same
+  error as during `Processing`, so a script can tell a wait that ran out from one that ended. On
+  `Waiting`, it prints the question with its options and the `thread send` CLI command that answers
+  it, with the answer in quotes, so that one with spaces or a semicolon stays one value. If the
+  service reports `Failed`, the CLI command fails, with the agent's last reply as the reason. Agent
+  commands, questions and that reply show the characters that aren't printable as escapes, as
+  `send`'s question does; a question and the reply keep their line breaks and tabs.
 - Output as for `create`.
 
 ### az sre thread cancel (built)
