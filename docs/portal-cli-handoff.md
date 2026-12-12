@@ -35,14 +35,17 @@ step stays Portal when it needs something those CLI commands can't do yet:
 - a file attached in chat;
 - a chat option, such as deep investigation;
 - the portal's Team onboarding thread;
-- a result shown only in the portal, such as an answer's Sources or files to download;
+- a result shown only in the portal, such as an answer's Sources;
 - an incident platform other than Azure Monitor, the only one the incident CLI commands were
   checked with.
 
-Two kinds of step outside the chat get the same label, because preview CLI commands read them
-through the agent's own API: whether knowledge files are indexed, which `az sre knowledge list`
-shows, and a scheduled task's runs, which `az sre automation scheduled-task list-runs` lists. Such a
-step stays Portal when it also needs something only the portal does, and its row says what.
+Some steps outside the chat get the same label, because preview CLI commands do them through the
+agent's own API: whether knowledge files are indexed, which `az sre knowledge list` shows; a
+scheduled task's runs, which `az sre automation scheduled-task list-runs` lists; the incidents a
+response plan would match, which `az sre response-plan preview` lists; turning hooks on or off
+for one thread, with `az sre thread hook enable` and `disable`; and the files the agent makes in a
+thread, which `az sre thread download-file` saves. Such a step stays Portal when it also needs
+something only the portal does, and its row says what.
 
 Parts of a tutorial that only describe behavior are left out.
 
@@ -150,9 +153,10 @@ This is the worked example for
 [Set up an incident trigger](https://learn.microsoft.com/azure/sre-agent/response-plan) cover the
 same flow, and their extra fields are included here.
 
-**Summary:** with Azure Monitor, every setup step works from the CLI except previewing matching
-incidents. You follow incidents in the portal, or in preview with the `az sre incident`, `thread`
-and `approval` CLI commands. With PagerDuty or ServiceNow, connect the platform in the portal, then
+**Summary:** with Azure Monitor, every setup step works from the CLI, except that previewing
+matching incidents is in the portal, or in preview with `az sre response-plan preview`. You follow
+incidents in the portal, or in preview with the `az sre incident`, `thread` and `approval` CLI
+commands. With PagerDuty or ServiceNow, connect the platform in the portal, then
 create and manage response plans from the CLI.
 
 The commands below were tested on a new agent on 2026-11-10.
@@ -240,7 +244,7 @@ such as OAuth 2.0, are portal-only.
 | Autonomy level, Review recommended | CLI | `--mode review`. Without it the plan is autonomous, which is also the portal's default. |
 | Alert reinvestigation cooldown | CLI | `--merge-enabled true --merge-window-hours 3`. The portal allows 1 to 24 hours. |
 | Instructions for the subagent | CLI | `--instructions`, `--processing-guide` |
-| Preview matching incidents | Portal | Triggers & response plans (`/views/incidents/triggersAndResponsePlans`). The CLI has no preview. |
+| Preview matching incidents | Portal, or CLI in preview | Triggers & response plans (`/views/incidents/triggersAndResponsePlans`). In preview, `az sre response-plan preview -g "$RG" --agent-name "$AGENT"` with the plan's match options, such as `--priority Sev0 Sev1 --title-contains checkout`, lists the incidents they match, before you create the plan. It was checked with Azure Monitor only. |
 | Create | CLI | `az sre response-plan create` saves the plan. |
 
 Route Sev0 and Sev1 Azure Monitor alerts about the checkout API to the subagent, in review mode:
@@ -451,7 +455,7 @@ Learn: [Automate incident response](https://learn.microsoft.com/azure/sre-agent/
 | Connect Azure Monitor | CLI | See [Connect your incident platform](#connect-your-incident-platform). |
 | Connect PagerDuty or ServiceNow instead | Portal | See [Connect your incident platform](#connect-your-incident-platform). |
 | Create a response plan: name, severity, title filters, response subagent, Review mode, reinvestigation cooldown | CLI | `az sre response-plan create`, see [Create a response plan](#create-a-response-plan). |
-| Preview matching alerts | Portal | Triggers & response plans (`/views/incidents/triggersAndResponsePlans`). |
+| Preview matching alerts | Portal, or CLI in preview | Triggers & response plans (`/views/incidents/triggersAndResponsePlans`). In preview, `az sre response-plan preview -g "$RG" --agent-name "$AGENT" --name <plan>` lists the incidents a saved plan would match. |
 | Check that the plan is On and in Review mode | CLI | `az sre response-plan list -g "$RG" --agent-name "$AGENT" -o table` |
 | Watch the investigation when an alert fires | Portal, or CLI in preview | Incidents (`/views/incidents`). In preview, `az sre incident list -g "$RG" --agent-name "$AGENT"` lists the incident once its thread appears, and `az sre thread list-messages` reads the thread. |
 
@@ -577,13 +581,14 @@ Learn: [Run a deep investigation](https://learn.microsoft.com/azure/sre-agent/tu
 ### Set up an incident trigger
 
 Learn: [Set up an incident trigger](https://learn.microsoft.com/azure/sre-agent/response-plan).
-**Summary:** CLI, except the incidents preview.
+**Summary:** CLI. The incidents preview is in the portal, or in preview with
+`az sre response-plan preview`.
 
 | Step | Label | How |
 | --- | --- | --- |
 | Delete the quickstart response plan if it's on | CLI | See [Remove the quickstart plan](#remove-the-quickstart-plan). |
 | Create the response plan: name, severity or priority, impacted service, incident type, title keyword, subagent, autonomy level, cooldown | CLI | See [Create a response plan](#create-a-response-plan). |
-| Preview matching incidents | Portal | Triggers & response plans (`/views/incidents/triggersAndResponsePlans`). |
+| Preview matching incidents | Portal, or CLI in preview | Triggers & response plans (`/views/incidents/triggersAndResponsePlans`). In preview, `az sre response-plan preview -g "$RG" --agent-name "$AGENT" --name <plan>` lists the incidents a saved plan would match, and with the plan's match options instead of `--name`, those a plan you haven't created yet would match. It was checked with Azure Monitor only. |
 | Turn a plan off and on | CLI | `az sre response-plan disable` and `enable`, see [Change a response plan](#change-a-response-plan). |
 | Check the plan in the grid | CLI | `az sre response-plan list -g "$RG" --agent-name "$AGENT" -o table` |
 | Edit or delete a plan | CLI | `az sre response-plan update` and `delete`, see [Change a response plan](#change-a-response-plan). |
@@ -722,8 +727,8 @@ the portal.
 ### Create and manage hooks
 
 Learn: [Create and manage hooks in the portal](https://learn.microsoft.com/azure/sre-agent/create-manage-hooks-ui).
-**Summary:** CLI for hooks on the whole agent. Hooks on one subagent and per-thread toggles are
-in the portal.
+**Summary:** CLI for hooks on the whole agent. Hooks on one subagent are in the portal. Per-thread
+toggles are in the portal, or in preview with `az sre thread hook enable` and `disable`.
 
 | Step | Label | How |
 | --- | --- | --- |
@@ -733,7 +738,7 @@ in the portal.
 | Edit a hook | CLI | Run `az sre hook create` again with `--overwrite true`. |
 | Delete a hook | CLI | `az sre hook delete -g "$RG" --agent-name "$AGENT" --name require-table-format --yes` |
 | Add a Stop hook to one subagent | Portal | Agent Canvas, the subagent > Manage Hooks. `az sre subagent create --pre-tool-use-script-file` adds only a script that runs before every tool call. |
-| Turn hooks on or off for one thread | Portal | The chat's **+** > Manage Hooks. |
+| Turn hooks on or off for one thread | Portal, or CLI in preview | The chat's **+** > Manage Hooks. In preview, `az sre thread hook list -g "$RG" --agent-name "$AGENT" --thread-id <thread-id>` lists the hooks that apply to the thread, with `isActive`, and `az sre thread hook enable` or `disable` with `--thread-id <thread-id> --name <hook>` turns one on or off. |
 
 ```bash
 cat > require-table-format.json <<'JSON'
@@ -844,12 +849,13 @@ Learn: [Install a plugin from URL](https://learn.microsoft.com/azure/sre-agent/i
 ### Use code interpreter
 
 Learn: [Use code interpreter](https://learn.microsoft.com/azure/sre-agent/use-code-interpreter).
-**Summary:** Portal.
+**Summary:** Portal. Asking and downloading the files also work in preview with
+`az sre thread create` and `az sre thread download-file`.
 
 | Step | Label | How |
 | --- | --- | --- |
 | Turn on Early access to features | Portal | Settings > General (`/views/settings/general`). |
-| Ask for computation, download files and create charts and PDF reports | Portal | New chat. |
+| Ask for computation, download files and create charts and PDF reports | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<request>"` asks, and `az sre thread download-file -g "$RG" --agent-name "$AGENT" --thread-id <thread-id> --name <the file's name or link> --file <path>` saves a file the agent made, such as a chart image or a PDF report. |
 
 ### Create a subagent
 
