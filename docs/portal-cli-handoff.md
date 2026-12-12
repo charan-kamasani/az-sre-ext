@@ -20,19 +20,18 @@ Each tutorial step has one of these labels:
 | --- | --- |
 | CLI | A terminal command does the whole step: `az sre`, another `az` command, or a REST call the tutorial gives. The command is shown. |
 | Portal | Only the portal can do this step. The portal page is shown. |
-| Portal, or CLI in preview | The portal can do this step, and so can the preview `az sre` CLI command shown. If the agent asks for a tool approval on the way, approve or reject it in the portal. |
+| Portal, or CLI in preview | The portal can do this step, and so can the preview `az sre` CLI command shown. If the agent waits for an approval on the way, of an agent command or a tool call, `az sre approval approve` or `reject` decides it. |
 | Portal, then CLI | Start in the portal, then finish with the commands shown. |
 | CLI, then portal | Run the command, then finish in the portal, usually to sign in or to set something the CLI can't. |
 | External | The step happens in another service, such as GitHub, PagerDuty or Azure DevOps. |
 
 Steps in the agent's chat, such as asking a question, watching an investigation or approving an
-agent command, are labeled Portal, or CLI in preview: the preview `az sre thread`, `incident` and
-`approval` CLI commands can do them from a terminal (see
-[data-plane-commands.md](data-plane-commands.md)). A chat step stays Portal when it needs
-something those CLI commands can't do yet:
+agent command or a tool call, are labeled Portal, or CLI in preview: the preview `az sre thread`,
+`incident` and `approval` CLI commands can do them from a terminal (see
+[data-plane-commands.md](data-plane-commands.md)). A tool call, such as a connector's send
+operation set to Ask, waits for a tool approval, which `az sre approval approve` decides. A chat
+step stays Portal when it needs something those CLI commands can't do yet:
 
-- a tool approval, such as for a connector's send operation set to Ask, or for a pull request the
-  agent creates;
 - a file attached in chat;
 - a chat option, such as deep investigation;
 - the portal's Team onboarding thread;
@@ -306,7 +305,7 @@ az sre response-plan delete -g "$RG" --agent-name "$AGENT" \
 
 | Step | Label | How |
 | --- | --- | --- |
-| Watch the agent investigate and read its findings | Portal, or CLI in preview | Incidents (`/views/incidents`), then the incident's thread. In preview, `az sre incident list -g "$RG" --agent-name "$AGENT"` and `incident show` find the incident's thread, and `az sre thread list-messages` reads it. In Review mode, `az sre approval list` lists the agent commands the agent waits to run, and `approval approve` or `reject` decides one. |
+| Watch the agent investigate and read its findings | Portal, or CLI in preview | Incidents (`/views/incidents`), then the incident's thread. In preview, `az sre incident list -g "$RG" --agent-name "$AGENT"` and `incident show` find the incident's thread, and `az sre thread list-messages` reads it. In Review mode, `az sre approval list` lists the agent commands the agent waits to run and the tool calls it waits to make, and `approval approve` or `reject` decides one. |
 
 ### Troubleshooting
 
@@ -460,7 +459,8 @@ Learn: [Automate incident response](https://learn.microsoft.com/azure/sre-agent/
 
 Learn: [Automate workflows](https://learn.microsoft.com/azure/sre-agent/automate-workflows).
 **Summary:** Portal, then CLI. The Outlook connector needs the portal. The custom agent and the
-scheduled task work from the CLI.
+scheduled task work from the CLI. Running the task and approving its email work in the portal,
+or in preview with `az sre automation scheduled-task run` and `az sre approval approve`.
 
 | Step | Label | How |
 | --- | --- | --- |
@@ -468,7 +468,7 @@ scheduled task work from the CLI.
 | Create the custom agent with its instructions | CLI | `az sre subagent create`, below. |
 | Give the custom agent the connector's email tool | Portal | Agent Canvas, edit the agent > Choose tools. The tool comes from a connector the CLI can't create. |
 | Schedule a recurring task | CLI | `az sre automation scheduled-task create`, below. |
-| Run the task now and check the run | Portal | Automation (`/views/automation`). `az sre automation scheduled-task show` shows the task definition. In preview, `az sre automation scheduled-task run` starts a run and `list-runs` lists the runs, but this task's email waits for a tool approval, which only the portal decides. |
+| Run the task now and check the run | Portal, or CLI in preview | Automation (`/views/automation`). `az sre automation scheduled-task show` shows the task definition. In preview, `az sre automation scheduled-task run` starts a run and `list-runs` lists the runs. The task's email waits for a tool approval: `az sre approval list -g "$RG" --agent-name "$AGENT"` lists it, with its thread, and `az sre approval approve -g "$RG" --agent-name "$AGENT" --thread-id <thread-id> --approval-id <approval-id>` approves it. |
 | Turn off the task | Portal | Automation > Turn off. |
 | Delete the task | CLI | `az sre automation scheduled-task delete -g "$RG" --agent-name "$AGENT" --name daily-health-report --yes` |
 | Remove the connector | Portal | Connectors. |
@@ -513,8 +513,9 @@ Learn: [Add your team's knowledge](https://learn.microsoft.com/azure/sre-agent/f
 #### Connect source code
 
 Learn: [Connect source code](https://learn.microsoft.com/azure/sre-agent/connect-source-code).
-**Summary:** CLI for GitHub and Azure DevOps tokens and managed identities. GitHub Apps,
-removing repositories and pull requests from chat are in the portal.
+**Summary:** CLI for GitHub and Azure DevOps tokens and managed identities. GitHub Apps and
+removing repositories are in the portal. Pull requests from chat are in the portal, or in preview
+with `az sre thread create` and `az sre approval approve`.
 
 | Step | Label | How |
 | --- | --- | --- |
@@ -522,7 +523,7 @@ removing repositories and pull requests from chat are in the portal.
 | Add an Azure DevOps repository with your account, a managed identity or a PAT | CLI | `az sre repo connect -g "$RG" --agent-name "$AGENT" --repo-url "https://dev.azure.com/<org>/<project>/_git/<repo>"`. The PAT the CLI creates expires after 30 days. Add `--devops-auth-type managed-identity --devops-identity <identity-resource-id>` for a managed identity. |
 | Add a repository with your GitHub App | Portal | Code access (`/views/context/codeAccess`). |
 | Set a display name | CLI | `--display-name`. A separate description needs the portal. |
-| Create a pull request from chat | Portal | New chat. |
+| Create a pull request from chat | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<the change to make>"`. If the agent waits for a tool approval to create the pull request, `az sre approval list -g "$RG" --agent-name "$AGENT"` lists it, and `az sre approval approve -g "$RG" --agent-name "$AGENT" --thread-id <thread-id> --approval-id <approval-id>` approves it. |
 | Remove a repository | Portal | Code access > Delete. `az sre` can't remove repositories. |
 | Update authentication after a PAT expires | CLI | Set `GITHUB_TOKEN` to the new PAT and run `az sre repo connect` again for the same repository URL; it replaces the stored token. For Azure DevOps, run it again before the 30-day PAT expires. |
 | Use GitHub as an MCP server with a custom agent instead | CLI | See [Set up MCP connector](#set-up-mcp-connector). |
@@ -542,7 +543,8 @@ Learn: [Share files and screenshots](https://learn.microsoft.com/azure/sre-agent
 ### Set up Teams connector
 
 Learn: [Set up Teams connector](https://learn.microsoft.com/azure/sre-agent/set-up-teams-connector).
-**Summary:** Portal. The connector needs a Microsoft Teams sign-in.
+**Summary:** Portal. The connector needs a Microsoft Teams sign-in. The test message also works
+in preview with `az sre thread create` and `az sre approval approve`.
 
 | Step | Label | How |
 | --- | --- | --- |
@@ -550,7 +552,7 @@ Learn: [Set up Teams connector](https://learn.microsoft.com/azure/sre-agent/set-
 | Sign in to Microsoft Teams | Portal | Same wizard. |
 | Copy the channel link | External | Microsoft Teams: the channel's **...** > Get link to channel. |
 | Paste the channel link, choose the managed identity and add the connector | Portal | Same wizard. |
-| Post a test message | Portal | New chat. |
+| Post a test message | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<ask the agent to post a test message>"`. If the post waits for a tool approval, `az sre approval list -g "$RG" --agent-name "$AGENT"` lists it, and `az sre approval approve -g "$RG" --agent-name "$AGENT" --thread-id <thread-id> --approval-id <approval-id>` approves it. |
 | Edit the connector | Portal | Connectors, the connector's **...** > Edit connector. |
 | Delete the connector | CLI | `az sre connector delete -g "$RG" --agent-name "$AGENT" --name <connector> --yes` |
 
@@ -996,13 +998,14 @@ Learn: [Set up Azure DevOps connector](https://learn.microsoft.com/azure/sre-age
 ### Set up Outlook connector
 
 Learn: [Set up Outlook connector](https://learn.microsoft.com/azure/sre-agent/outlook-connector).
-**Summary:** Portal. The connector needs an Outlook sign-in.
+**Summary:** Portal. The connector needs an Outlook sign-in. The test email also works in preview
+with `az sre thread create` and `az sre approval approve`.
 
 | Step | Label | How |
 | --- | --- | --- |
 | Add the Office 365 Outlook connector and sign in | Portal | Connectors (`/views/extensions/connectors`) > Add connector > Office 365 Outlook. |
 | Choose the managed identity and add the connector | Portal | Same wizard. |
-| Send a test email | Portal | New chat. |
+| Send a test email | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<ask the agent to send a test email>"`. If the email waits for a tool approval, `az sre approval list -g "$RG" --agent-name "$AGENT"` lists it, and `az sre approval approve -g "$RG" --agent-name "$AGENT" --thread-id <thread-id> --approval-id <approval-id>` approves it. |
 | Edit or delete the connector | Portal | Connectors, the connector's **...** menu. |
 
 `az sre connector create` doesn't create Outlook connectors and points to the portal. The
@@ -1040,13 +1043,15 @@ Learn: [Set up SRE Agent MCP server](https://learn.microsoft.com/azure/sre-agent
 
 Learn: [Set up a managed connector](https://learn.microsoft.com/azure/sre-agent/setup-managed-connector).
 **Summary:** Portal, or the tutorial's REST calls with a portal sign-in for OAuth connectors.
+Using the connector in chat also works in preview with `az sre thread create` and
+`az sre approval approve`.
 
 | Step | Label | How |
 | --- | --- | --- |
 | Pick a connector and sign in | Portal | Connectors (`/views/extensions/connectors`) > Add connector. |
 | Set up tools: choose operations, lock parameters, set Allow or Ask | Portal | Same wizard. |
 | Review and create | Portal | Same wizard. |
-| Use the connector in chat | Portal | New chat. |
+| Use the connector in chat | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<a request that uses the connector>"`. An operation set to Ask waits for a tool approval: `az sre approval list -g "$RG" --agent-name "$AGENT"` lists it, and `az sre approval approve -g "$RG" --agent-name "$AGENT" --thread-id <thread-id> --approval-id <approval-id>` approves it. |
 | Edit or delete the connector | Portal | Connectors. |
 | Use the REST API instead | CLI, then portal | The tutorial's `curl` calls, with a token from `az account get-access-token --resource https://azuresre.dev`. OAuth connectors still need the portal to sign in. |
 
@@ -1071,14 +1076,15 @@ GitLab are in the portal.
 
 Learn: [Connect a notification service](https://learn.microsoft.com/azure/sre-agent/connect-notification-service).
 **Summary:** Portal. Outlook, Teams, Gmail and Viva Engage connect through managed connectors,
-which `az sre` doesn't create.
+which `az sre` doesn't create. Sending and approving a message also works in preview with
+`az sre thread create` and `az sre approval approve`.
 
 | Step | Label | How |
 | --- | --- | --- |
 | Add the connector from the Notification tab | Portal | Connectors (`/views/extensions/connectors`) > Add connector > Notification. |
 | Sign in | Portal | Same wizard. |
 | Enable the send or post operation, set it to Ask and lock the destination | Portal | Same wizard. |
-| Ask the agent to send a message, then approve it | Portal | New chat. |
+| Ask the agent to send a message, then approve it | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<ask the agent to send a message>"`. The send waits for a tool approval: `az sre approval list -g "$RG" --agent-name "$AGENT"` lists it, and `az sre approval approve -g "$RG" --agent-name "$AGENT" --thread-id <thread-id> --approval-id <approval-id>` approves it. |
 
 ### Connect a telemetry source
 

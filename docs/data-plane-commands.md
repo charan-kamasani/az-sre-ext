@@ -1616,7 +1616,11 @@ agent wrote it; opened outside the portal, it doesn't query the agent's connecto
        of its own, the question warning's quoted answer, the reply without a tool approval's card,
        `thread create --no-wait`'s `threadId`, `thread list-needs-attention`'s table for a tool
        approval, the deletes' questions and their errors without a terminal, and
-       `thread rename`'s error for a long title.
+       `thread rename`'s error for a long title;
+     - a tool approval for a connector's operation set to Ask, such as a Teams post or an Outlook
+       email: the tool approvals seen in the live checks and lab runs were for Azure CLI writes and
+       a container app restart, while the [handoff guide](portal-cli-handoff.md) now gives
+       `approval approve` for those chat steps.
 7. **Phase 2 details marked "to confirm live" above:** incident IDs longer than 1,000 characters or
    with other characters, and whether an incident's title has a length limit; what PDF and Office
    files' search matches look like, and what `connector show-status`'s `requiredAction` says when
