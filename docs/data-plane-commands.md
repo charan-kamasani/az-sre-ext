@@ -1072,8 +1072,9 @@ noted):
     `--allow-in-thread` for such a call, and its question offers it only with a pattern, which it
     names.
 - `approve` then reads the thread's messages until the record shows the decision, up to 30
-  seconds; the record showed the decision at once in the live checks. As for an agent command,
-  an answer that gives the status from before the decision ends that wait at once.
+  seconds after the decision's request ended; the record showed the decision at once in the live
+  checks. As for an agent command, an answer that gives the status from before the decision ends
+  that wait at once.
 - Approving a tool call with a `command` field, such as an Azure CLI write, doesn't run what the
   field holds: the agent then runs it as an agent command, which can complete, fail or wait for
   authorization. In the live checks, that agent command appeared in the thread within a second of
@@ -1081,8 +1082,14 @@ noted):
   approval's `toolCallId` was null, so it doesn't link them. So `approve` waits for that agent
   command as for one it approves, prints its status, and exits with code 0 only when it completes.
   For `PendingAuthorization`, the error gives the CLI command that approves that agent command with
-  `--use-my-permissions`. If none appears within 60 seconds, `approve` fails, since it can't tell
-  whether the agent ran the call.
+  `--use-my-permissions`. If none appears within 60 seconds after the decision's request ended,
+  `approve` fails, since it can't tell whether the agent ran the call.
+- As for an agent command it approves, `approve`'s limits count from the decision on the tool
+  call. The waits for the record to show the decision, for the agent command to appear and for it
+  to start all end 60 seconds after the decision's request ended. The whole wait ends 10 minutes
+  after the decision was sent, so after a decision that takes most of them, as one with the
+  caller's permissions can, the other waits get only what's left. The errors give the seconds
+  since the decision was sent.
 - A tool call without a `command` field, such as a container app restart, isn't run as an agent
   command, so `approve` prints the record and exits with code 0 once it shows `Approved` or
   `Authorized`, which says only that the approval was recorded.
@@ -1101,8 +1108,9 @@ noted):
   timeout.
 - A decision that gets no answer or a gateway error is checked as an agent command's is: the CLI
   says so in a warning and reads the record, and fails, saying the agent may not have received the
-  decision, only if the record still shows the status it had before after 30 seconds. When the
-  decision is interrupted, the CLI says it may have taken effect and names `approval show`.
+  decision, only if the record still shows the status it had before once that read's 30 seconds
+  end. When the decision is interrupted, the CLI says it may have taken effect and names
+  `approval show`.
 - Reader and Author got 403 from the decision route.
 
 ## knowledge (existing group)
@@ -1594,8 +1602,9 @@ agent wrote it; opened outside the portal, it doesn't query the agent's connecto
      has run offline only:
      - `approve` following the agent command that an approved tool call starts, and its read of
        a tool approval after an answer that keeps its status;
-     - a tool decision's read timeout, long only for `Authorized`, and the approval's `id` as its
-       message has it, which `approval show` also sends for an agent command;
+     - a tool decision's read timeout, long only for `Authorized`; `approve`'s limits for a tool
+       call, counted from the decision; and the approval's `id` as its message has it, which
+       `approval show` also sends for an agent command;
      - a tool decision that gets no answer, and `reject` taking a tool approval's status from the
        answer;
      - the checks of route names and of `--file`'s folder before anything is sent;

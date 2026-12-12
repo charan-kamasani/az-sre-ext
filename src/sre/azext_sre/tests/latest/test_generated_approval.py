@@ -879,6 +879,54 @@ class ApprovalCommandTests(AgentApiTestCase):
                       "options waits for the agent's reply.", errors)
         self.assertNotIn(STARTED_STATUS, [call[1] for call in self._calls()])
 
+    def test_approving_a_tool_call_waits_10_minutes_in_all_from_the_decision(self):
+        # As for an agent command, a run with your permissions can take nearly all of approve's 10 minutes, or time
+        # out. The waits for the tool approval to show the decision, and for the agent command the agent starts for
+        # the call, get only what's left of them.
+        approve = ("approve", "-t", THREAD, "--approval-id", TOOL_APPROVAL, "--use-my-permissions")
+        self._route("GET", OBO_SCOPE, (200, {"scope": None}))
+        clock = self._use_a_fake_clock()
+
+        def answered_after(seconds, answer):
+            def answer_it(_query):
+                clock[0] += seconds
+                if isinstance(answer, BaseException):
+                    raise answer
+                return answer
+            return answer_it
+        for answer, status, said in (
+                (answered_after(600, requests.exceptions.ReadTimeout("Read timed out.")), "PendingAuthorization",
+                 "and the tool approval is still PendingAuthorization after 600 seconds, so the agent may not have "
+                 "received the decision."),
+                (answered_after(590, (200, {"status": "Authorized"})), "Authorized",
+                 f"Approved tool approval '{TOOL_APPROVAL}' in thread '{THREAD}', but no agent command for it "
+                 "appeared in the thread within 600 seconds, so the CLI can't tell whether the agent ran it.")):
+            with self.subTest(status=status):
+                clock[0] = 0.0
+                self._route("GET", MESSAGES, _tool_call_messages(_tool_record("PendingAuthorization")),
+                            _tool_call_messages(_tool_record(status)))
+                self._route("POST", DECISION, answer)
+                code, output, errors = self._run(*approve, group="approval")
+                self.assertEqual((code, output), (1, ""), errors)
+                self.assertIn(said, errors)
+                self.assertEqual(clock[0], 600)
+
+    def test_the_agent_command_for_an_approved_tool_call_must_start_within_60_seconds_of_the_decision(self):
+        # As for an agent command that's approved, the 60 seconds count from the decision, so the time the agent took
+        # to start the agent command for the call counts too.
+        clock = self._use_a_fake_clock()
+        approved = _tool_call_messages(_tool_record("Approved"))
+        # The agent command appears 40 seconds after the decision, and doesn't start.
+        self._route("GET", MESSAGES, _tool_call_messages(_tool_record("Pending")), *[approved] * 41,
+                    _tool_call_messages(_tool_record("Approved"), then=[_started("Pending")]))
+        self._route("POST", DECISION, (200, {"status": "Approved"}))
+        self._route("GET", STARTED_STATUS, (200, {"id": STARTED, "status": "Pending"}))
+        code, _, errors = self._run("approve", "-t", THREAD, "--approval-id", TOOL_APPROVAL, "--yes", group="approval")
+        self.assertEqual(code, 1, errors)
+        self.assertIn(f"the agent command was still Pending after {data_plane.NOT_STARTED_SECONDS} seconds, so it "
+                      "hasn't started.", errors)
+        self.assertEqual(clock[0], data_plane.NOT_STARTED_SECONDS)
+
     def test_approve_of_a_tool_call_without_a_command_exits_0_once_its_approval_is_recorded(self):
         # Such a tool call isn't run as an agent command, so there's nothing more to follow.
         restart = {"command": None, "display": {"toolName": "RestartContainerApp",

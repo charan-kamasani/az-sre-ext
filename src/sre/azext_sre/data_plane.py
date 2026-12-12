@@ -180,7 +180,9 @@ _TOOL_APPROVAL_FIELD = "approval"
 _DECISION_FIELDS = (*_EXECUTION_FIELDS, _TOOL_APPROVAL_FIELD)
 # An agent command's or tool approval's statuses while it waits for a decision.
 _WAITING_STATUSES = ("Pending", "PendingAuthorization")
-# How long 'approval approve' and 'reject' wait for a tool approval's record to show the decision.
+# How long 'approval approve' and 'reject' wait for a tool approval's record to show the decision, counted from the end
+# of the decision's request. approve's wait ends sooner if its whole wait, APPROVAL_TIMEOUT_SECONDS from sending the
+# decision, ends first (see _DecidesOnCommand._wait_ends).
 DECISION_SECONDS = 30
 # Incident statuses that also match an incident without a status.
 STATUSES_MATCHING_NONE = ("active", "new", "triggered")
@@ -1854,6 +1856,9 @@ class _DecidesOnCommand(_OnApproval):  # pylint: disable=too-many-instance-attri
     _moved = False
     # When the decision was sent, by time.monotonic(). 'approval approve' counts its whole wait from then.
     _sent_at = None
+    # When the decision's request ended, by time.monotonic(): with the agent's answer, or without one. The waits for the
+    # decision to show count from then (see _wait_ends).
+    _request_ended_at = None
     # The tool approval being decided, or None for an agent command. The options of the decision on it are the ctx's
     # sre_tool_decision.
     _tool_approval = None
@@ -1972,6 +1977,7 @@ class _DecidesOnCommand(_OnApproval):  # pylint: disable=too-many-instance-attri
                 raise
             _, message, _ = agent_api.read_error(ex.response)
             self._unanswered = f"{status}: {message or 'no details'}"
+        self._request_ended_at = time.monotonic()
         if self._unanswered:
             # The agent can get the decision before the gateway in front of it gives up, as for an agent command that
             # runs with the caller's permissions for longer than the gateway waits. So the status tells whether the
@@ -2021,25 +2027,34 @@ class _DecidesOnCommand(_OnApproval):  # pylint: disable=too-many-instance-attri
         to wait for."""
         return not self._moved and self._decision.get("status") != self._status_before
 
+    def _wait_ends(self, seconds):
+        """When a wait for the decision to show ends, by time.monotonic(): the given seconds after the decision's
+        request ended, or APPROVAL_TIMEOUT_SECONDS after the decision was sent, if that's sooner. Only a decision that
+        runs with the caller's permissions can take long enough for that to be sooner: approve's whole wait ends
+        then."""
+        return min(self._request_ended_at + seconds, self._sent_at + APPROVAL_TIMEOUT_SECONDS)
+
     def _decided_tool_approval(self):
-        """The tool approval as its thread's messages hold it once it shows the decision, or the last one read after
-        DECISION_SECONDS. While neither a read nor the agent's answer has settled its status (see _effect_unknown),
-        read it again, as _outcome reads an agent command's status."""
+        """The tool approval as its thread's messages hold it once it shows the decision, or the last one read when the
+        wait for it ends, DECISION_SECONDS after the decision's request ended (see _wait_ends). While neither a read nor
+        the agent's answer has settled its status (see _effect_unknown), read it again, as _outcome reads an agent
+        command's status."""
         thread_id = _arg_value(self.ctx.args.thread_id)
         approval_id = _arg_value(self.ctx.args.approval_id)
-        start = time.monotonic()
+        ends = self._wait_ends(DECISION_SECONDS)
         while True:
             _, approval = self._find(thread_id, approval_id)
             if approval.get("status") != self._status_before:
                 self._moved = True
-            if not self._effect_unknown() or time.monotonic() - start >= DECISION_SECONDS:
+            if not self._effect_unknown() or time.monotonic() >= ends:
                 return approval
             time.sleep(WAIT_INTERVAL_SECONDS)
 
     def _outcome(self):
         """The agent command's status, or the tool approval, after the decision. The tool approval is read until it
-        shows the decision, up to DECISION_SECONDS. While neither a read nor the agent's answer has settled the agent
-        command's status (see _effect_unknown), read it again, for up to NOT_STARTED_SECONDS."""
+        shows the decision, up to DECISION_SECONDS after the decision's request ended (see _decided_tool_approval).
+        While neither a read nor the agent's answer has settled the agent command's status (see _effect_unknown), read
+        it again, for up to NOT_STARTED_SECONDS."""
         if self._tool_approval is not None:
             return self._decided_tool_approval()
         start = time.monotonic()
@@ -2051,10 +2066,13 @@ class _DecidesOnCommand(_OnApproval):  # pylint: disable=too-many-instance-attri
 
     def _report(self, done):  # pylint: disable=unused-argument
         """Fail when the agent may not have received the decision: it didn't answer, and the status of the agent
-        command or tool approval hasn't moved for NOT_STARTED_SECONDS, or DECISION_SECONDS for a tool approval.
-        Overrides call this first, then fail unless their own outcome holds, with an error that starts with done."""
+        command or tool approval still hadn't moved when the wait for it ended. Overrides call this first, then fail
+        unless their own outcome holds, with an error that starts with done."""
         if self._not_received():
-            waited = DECISION_SECONDS if self._tool_approval is not None else NOT_STARTED_SECONDS
+            # The end of approve's whole wait can cut a tool approval's wait short, so its error gives the seconds since
+            # the decision was sent, as approve's other errors do.
+            waited = (round(time.monotonic() - self._sent_at) if self._tool_approval is not None
+                      else NOT_STARTED_SECONDS)
             raise CLIError(
                 f"The agent didn't answer the decision on {self._kind()} '{_arg_value(self.ctx.args.approval_id)}' "
                 f"({self._unanswered}), and {self._what()} is still {self._result.get('status')} after {waited} "
@@ -2240,13 +2258,14 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
 
     def _command_started_for(self, approval):
         """(message field, ID) of the agent command that the agent started for an approved tool call, from the thread's
-        messages, or None if none appears within NOT_STARTED_SECONDS. In the live checks it appeared within a second
-        of the decision."""
+        messages, or None if none appears within NOT_STARTED_SECONDS after the decision's request ended (see
+        _wait_ends), as for an approved agent command to start. In the live checks it appeared within a second of the
+        decision."""
         thread_id = _arg_value(self.ctx.args.thread_id)
-        start = time.monotonic()
+        ends = self._wait_ends(NOT_STARTED_SECONDS)
         while True:
             started = _started_command(self._call(ThreadListMessages, thread_id=thread_id), approval)
-            if started is not None or time.monotonic() - start >= NOT_STARTED_SECONDS:
+            if started is not None or time.monotonic() >= ends:
                 return started
             time.sleep(WAIT_INTERVAL_SECONDS)
 
@@ -2256,17 +2275,19 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
         the one approved, or the one the agent started for an approved tool call.
 
         The wait times out when the agent command is still Pending NOT_STARTED_SECONDS after the decision's request
-        ended, so it hasn't started, or once APPROVAL_TIMEOUT_SECONDS have passed since the decision was sent. A run
-        with the caller's permissions can spend most of those on the decision's request, so this wait gets what's left.
-        It then returns the last status read, and _report fails. While neither a read nor the agent's answer has
-        settled the agent command's status (see _effect_unknown), the agent command counts as not started.
+        ended, so it hasn't started, or once APPROVAL_TIMEOUT_SECONDS have passed since the decision was sent (see
+        _wait_ends). For a tool call, those count from the decision on the tool call, so the time the agent took to
+        show the decision and start the agent command counts too. A run with the caller's permissions can spend most of
+        them on the decision's request, so this wait gets what's left. It then returns the last status read, and
+        _report fails. While neither a read nor the agent's answer has settled the agent command's status (see
+        _effect_unknown), the agent command counts as not started.
 
         Unlike reject, it reads the agent command's status even after an answer. In a live check, the answer to a run
         with the caller's permissions said Running, although the run had already finished. And an answer that says
         PendingAuthorization ends the wait at once, since it shows that the agent couldn't get the caller's
         permissions."""
-        start = time.monotonic()
         deadline = self._sent_at + APPROVAL_TIMEOUT_SECONDS
+        not_started_by = self._wait_ends(NOT_STARTED_SECONDS)
         started = False
         self._gave_up_after = None
         progress = self.cli_ctx.get_progress_controller()
@@ -2282,7 +2303,7 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
                     elif status != "Pending":
                         return execution
                 now = time.monotonic()
-                if now >= (deadline if started else min(start + NOT_STARTED_SECONDS, deadline)):
+                if now >= (deadline if started else not_started_by):
                     self._gave_up_after = round(now - self._sent_at)
                     return execution
                 time.sleep(WAIT_INTERVAL_SECONDS)
@@ -2312,10 +2333,13 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
                     raise CLIError(f"{done}, but the tool approval's status is {status}, so the approval hasn't taken "
                                    f"effect. {self._see_status()}")
                 if self._result.get("command"):
+                    # The end of approve's whole wait can cut that wait short, so the error gives the seconds since the
+                    # decision was sent, as approve's other errors do.
                     raise CLIError(
-                        f"{done}, but no agent command for it appeared in the thread within {NOT_STARTED_SECONDS} "
-                        "seconds, so the CLI can't tell whether the agent ran it. 'az sre thread wait --thread-id "
-                        f"{thread_id}' with the same agent options waits for the agent's reply.")
+                        f"{done}, but no agent command for it appeared in the thread within "
+                        f"{round(time.monotonic() - self._sent_at)} seconds, so the CLI can't tell whether the agent "
+                        f"ran it. 'az sre thread wait --thread-id {thread_id}' with the same agent options waits for "
+                        "the agent's reply.")
                 return
             done = f"{done}, and the agent started agent command '{self._command[1]}' for it"
         execution = self._result
