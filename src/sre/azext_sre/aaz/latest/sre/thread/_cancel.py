@@ -18,7 +18,7 @@ from azure.cli.core.aaz import *
 class Cancel(AAZCommand):
     """Stop the agent's current run on a thread.
 
-    The agent drops the reply it was writing. The CLI command then checks the thread until the agent has stopped, and prints the thread's ID and its state. It fails if the agent is still working after 60 seconds. Cancelling a thread the agent isn't working on changes nothing.
+    The agent drops the reply it was writing. The CLI command then checks the thread until the agent has stopped, and prints the thread's ID and its state. It fails if the agent is still working after 60 seconds. While an approved agent command runs, the thread reads PendingApproval, and the CLI command keeps checking. Cancelling a thread the agent isn't working on changes nothing.
     Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
     :example: Stop the agent's current run on a thread

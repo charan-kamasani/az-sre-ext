@@ -644,7 +644,7 @@ def _nothing_waits(thread_id, state, messages):
     That's so while an approved agent command runs, which callers check first (see _works_on_agent_command). Otherwise,
     a thread can read that for about a second after an approved agent command has run, until the agent goes on. So
     'thread wait' and 'thread send' keep checking such a thread, and take it as waiting for an approval only once it has
-    read that way for NOT_STARTED_SECONDS."""
+    read that way for NOT_STARTED_SECONDS. 'thread cancel' checks it again too, for up to CANCEL_SECONDS."""
     return state == "PendingApproval" and not any(_waits_for(thread_id, messages))
 
 
@@ -660,11 +660,11 @@ def _works_on_agent_command(thread_id, state, messages):
 
     In a live run where no message was sent meanwhile, threads read PendingApproval for as long as an approved agent
     command ran, up to about 150 seconds. That's the agent working, not waiting for anyone. So 'thread wait' keeps
-    waiting and 'thread send' sends without asking, both as during Processing. In another live run, a message sent
-    during the run made the thread read Processing at once, and Idle once the agent had answered it, even while the
-    agent command still ran (see the plan's 'thread send' section). The agent command may have started before the
-    thread's last message, as when 'thread send' sends during a run, so the wait doesn't count it as the agent
-    starting on that message (see ThreadWait._wait)."""
+    waiting, 'thread cancel' keeps checking and 'thread send' sends without asking, all as during Processing. In another
+    live run, a message sent during the run made the thread read Processing at once, and Idle once the agent had
+    answered it, even while the agent command still ran (see the plan's 'thread send' section). The agent command may
+    have started before the thread's last message, as when 'thread send' sends during a run, so the wait doesn't count
+    it as the agent starting on that message (see ThreadWait._wait)."""
     return _nothing_waits(thread_id, state, messages) and any(_runs(message) for message in messages)
 
 
@@ -1115,14 +1115,20 @@ class ThreadCancel(_AgentDataPlaneCommand, _GeneratedThreadCancel):
         self._result = self._wait_until_stopped(_arg_value(self.ctx.args.thread_id))
 
     def _wait_until_stopped(self, thread_id):
-        """The service accepts a cancel without saying whether the run stopped, so check the thread until the agent
-        isn't working on it."""
+        """The service accepts a cancel without saying whether the run stopped, so check the thread every
+        WAIT_INTERVAL_SECONDS until the agent isn't working on it, and fail if it still is after CANCEL_SECONDS. The
+        agent works on the thread while it reads Processing, and while it reads PendingApproval because an approved
+        agent command runs (see _works_on_agent_command). A thread that reads PendingApproval with nothing waiting can
+        go on within about a second (see _nothing_waits), so it's checked again too, and counts as stopped if it still
+        reads that way after CANCEL_SECONDS."""
         start = time.monotonic()
         while True:
-            state = self._call(_ThreadState, thread_id=thread_id)["state"]
-            if state != "Processing":
-                return {"threadId": thread_id, "state": state}
+            thread = self._call(_ThreadState, thread_id=thread_id)
+            state, messages = thread["state"], thread["messages"]
             elapsed = time.monotonic() - start
+            working = state == "Processing" or _works_on_agent_command(thread_id, state, messages)
+            if not working and (elapsed >= CANCEL_SECONDS or not _nothing_waits(thread_id, state, messages)):
+                return {"threadId": thread_id, "state": state}
             if elapsed >= CANCEL_SECONDS:
                 raise CLIError(
                     f"The agent was still working on thread '{thread_id}' {CANCEL_SECONDS} seconds after the service "
