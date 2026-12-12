@@ -1758,7 +1758,9 @@ class ApprovalShow(_OnApproval, _AgentDataPlaneCommand, _GeneratedApprovalShowCo
         if field == _TOOL_APPROVAL_FIELD:
             self._result = {**record, **_tool_call_fields(record)}
         else:
-            # The agent command's own route has its latest status and output.
+            # The agent command's own route has its latest status and output. _find matches --approval-id ignoring
+            # case, but the route may not, so it gets the ID as its message has it.
+            self.ctx.args.approval_id = str(record.get("id"))
             self.ctx.args.execution_type = field
             self.ExecutionsGetStatus(ctx=self.ctx)()
             self._result = self.ctx.vars.instance.to_serialized_data()
@@ -1889,16 +1891,16 @@ class _DecidesOnCommand(_OnApproval):  # pylint: disable=too-many-instance-attri
                         **self._prepare_tool_call(thread_id, record), "user": self._object_id()}
             # An option left out gets its default.
             self.ctx.sre_tool_decision = {name: value for name, value in decision.items() if value is not None}
-            return
-        self._tool_approval = None
-        # _find matches --approval-id ignoring case, but the API's routes may not, so they get the agent command's ID
-        # as its message has it.
-        self._command = (field, str(record.get("id")))
-        self._prepare(thread_id, record)
-        self.ctx.args.approval_id = self._command[1]
-        self.ctx.args.execution_type = field
-        self.ctx.args.action = self.ACTION
-        self.ctx.args.user = self._object_id()
+        else:
+            self._tool_approval = None
+            self._command = (field, str(record.get("id")))
+            self._prepare(thread_id, record)
+            self.ctx.args.execution_type = field
+            self.ctx.args.action = self.ACTION
+            self.ctx.args.user = self._object_id()
+        # _find matches --approval-id ignoring case, but the API's routes may not, so they get the ID as its message
+        # has it.
+        self.ctx.args.approval_id = str(record.get("id"))
 
     def _prepare(self, thread_id, execution):
         """What to do before the decision on an agent command is sent."""

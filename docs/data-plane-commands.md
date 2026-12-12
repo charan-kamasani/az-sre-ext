@@ -893,12 +893,13 @@ stopped waiting for.
 | `--thread-id`, `-t` | Yes | | The thread's ID | Path |
 | `--approval-id` | Yes | | Its `id` from `approval list`, or from the thread's messages | |
 
-REST: the thread's messages, to find it. For an agent command, `GET
-/api/v1/{executionType}/{threadId}/{executionId}/status`, which has the latest status and the
-agent command's output; for a tool approval, the record the message holds. The record's own
-`toolName` is null, with the tool under `display`, so the CLI adds `kind` `toolCall`, `toolName` and
-`command` as `approval list` gives them, and keeps the record's other fields. Errors that can't say
-how a decision ended, in `approve` and `reject`, name this CLI command.
+REST: the thread's messages, to find it, whatever the case of `--approval-id`. For an agent
+command, `GET /api/v1/{executionType}/{threadId}/{executionId}/status`, which has the latest status
+and the agent command's output, with the `id` as the message has it. For a tool approval, the
+record the message holds. The record's own `toolName` is null, with the tool under `display`, so
+the CLI adds `kind` `toolCall`, `toolName` and `command` as `approval list` gives them, and keeps
+the record's other fields. Errors that can't say how a decision ended, in `approve` and `reject`,
+name this CLI command.
 
 ### az sre approval approve and reject (built)
 
@@ -1032,8 +1033,9 @@ REST for agent commands (confirmed):
 REST for tool approvals (confirmed on 2026-12-09 and 2026-12-10, and in the lab runs, except as
 noted):
 - The CLI finds the tool approval in the thread's messages, as it finds an agent command, and
-  refuses one that isn't `Pending` or `PendingAuthorization`. `approve` asks first, with the tool
-  call as `approval list` shows it, unless `--yes`.
+  refuses one that isn't `Pending` or `PendingAuthorization`. As for an agent command, it sends
+  the approval's `id` as the message has it. `approve` asks first, with the tool call as
+  `approval list` shows it, unless `--yes`.
 - `POST /api/v1/approvals/{threadId}/{id}/decision` with
   `{"status", "user": "<caller's object ID>", "scope": "<the approval's oboTokenScope>",
   "approveScope": "none" or "thread"}`, as the portal sends it. `status` is `Approved` or
@@ -1592,6 +1594,8 @@ agent wrote it; opened outside the portal, it doesn't query the agent's connecto
      has run offline only:
      - `approve` following the agent command that an approved tool call starts, and its read of
        a tool approval after an answer that keeps its status;
+     - a tool decision's read timeout, long only for `Authorized`, and the approval's `id` as its
+       message has it, which `approval show` also sends for an agent command;
      - a tool decision that gets no answer, and `reject` taking a tool approval's status from the
        answer;
      - the checks of route names and of `--file`'s folder before anything is sent;

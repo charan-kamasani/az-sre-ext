@@ -733,6 +733,23 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertEqual(code, 3)
         self.assertIn(f"Thread '{THREAD}' has no agent command or tool approval '{OTHER_THREAD}'.", errors)
 
+    def test_show_reads_the_agent_commands_status_by_its_id_as_its_message_has_it(self):
+        # As for a decision, the CLI finds the agent command whatever the case of --approval-id, and the API's routes
+        # may not match it that way.
+        self._waiting(_execution(COMMAND, "Running", "kubectl get pods"), kind="kubectlExecution")
+        self._route("GET", _command_route("status", "kubectlExecution"), (200, {"id": COMMAND, "status": "Running"}))
+        self._invoke("show", "-t", THREAD, "--approval-id", COMMAND.upper(), group="approval")
+        self.assertEqual([call[:2] for call in self._calls()], [
+            ("GET", MESSAGES), ("GET", _command_route("status", "kubectlExecution"))])
+
+    def test_tool_decisions_send_the_approvals_id_as_its_message_has_it(self):
+        # As for an agent command, the CLI finds the tool approval whatever the case of --approval-id, and the API's
+        # routes may not match it that way.
+        self._route("GET", MESSAGES, _tool_call_messages(_tool_record("Pending")))
+        self._route("POST", DECISION, (200, {"status": "Cancelled"}))
+        self._invoke("reject", "-t", THREAD, "--approval-id", TOOL_APPROVAL.upper(), group="approval")
+        self.assertEqual([call[:2] for call in self._calls()], [("GET", MESSAGES), ("POST", DECISION)])
+
     def test_approve_asks_first_and_decides_a_tool_call(self):
         approve = ("approve", "-t", THREAD, "--approval-id", TOOL_APPROVAL)
         for allow in (False, True):
