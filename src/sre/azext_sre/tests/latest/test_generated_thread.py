@@ -1328,6 +1328,15 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertEqual(json.loads(self.requests[-1].body), {"text": "And?", "agent": "triage"})
         self.assertEqual(self._arm_lookups(), 1)
 
+    def test_subagent_is_named_as_the_agent_spells_it(self):
+        # The check found the subagent by a name in another case. Whether the service matches the message's name
+        # ignoring case isn't known, so the message names the subagent as the agent does.
+        self._route("GET", "/api/v2/extendedAgent/agents/Triage", (200, {"name": "triage"}))
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "Idle"}))
+        self._route("POST", MESSAGES, (201, {"id": EMPTY_ID}))
+        self._invoke("send", "-t", THREAD, "--message", "And?", "--subagent", "Triage", "--no-wait")
+        self.assertEqual(json.loads(self.requests[-1].body), {"text": "And?", "agent": "triage"})
+
     def test_cancel_rename_and_delete_name_the_roles_that_can_run_them(self):
         two_roles = "needs one of these roles on the agent: SRE Agent Standard User or SRE Agent Administrator."
         for arguments, refused, needs, grant in (

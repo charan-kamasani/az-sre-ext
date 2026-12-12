@@ -264,7 +264,7 @@ Start a thread and wait for the agent's reply.
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
 | `--message` | Yes | | The first message | `startMessage.text` |
-| `--subagent` | No | The main agent | The subagent that answers the first message. Later messages go to the main agent. The service ignores an unknown name, so the CLI checks it first with `GET /api/v2/extendedAgent/agents/{name}` | `startMessage.agent` |
+| `--subagent` | No | The main agent | The subagent that answers the first message. Later messages go to the main agent. The service ignores an unknown name, so the CLI checks it first with `GET /api/v2/extendedAgent/agents/{name}`, and sends the name as that returns it when it differs only in case | `startMessage.agent` |
 | `--no-wait` | No | Off | Print the new thread as soon as it exists | |
 
 REST:
@@ -1184,10 +1184,11 @@ the earlier commands at tag `data-plane-thread-incident`.
 7. **Phase 2 details marked "to confirm live" above:** incident IDs longer than 1,000 characters or
    with other characters, and whether an incident's title has a length limit; what PDF and Office
    files' search matches look like, and what `connector show-status`'s `requiredAction` says when
-   the user must act; and whether `thread cancel` stops an approved agent command that runs, or a
-   deep investigation. In the labs, `requiredAction` was null for every connector, and a web page
-   knowledge source's file was never indexed: it stayed `isIndexed` false for 47 to more than 70
-   minutes, with an `errorReason` that names an unsupported format among the possible reasons.
+   the user must act; whether `thread cancel` stops an approved agent command that runs, or a
+   deep investigation; and whether the service matches a message's `agent` ignoring case. In the
+   labs, `requiredAction` was null for every connector, and a web page knowledge source's file was
+   never indexed: it stayed `isIndexed` false for 47 to more than 70 minutes, with an
+   `errorReason` that names an unsupported format among the possible reasons.
    Phase 2's changes in behavior from the lab runs ran on a disposable agent on Dec 9 and 10, apart
    from the incident tables' Status and `approval list`'s Command column, which have run offline
    only.

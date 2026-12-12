@@ -825,10 +825,15 @@ class _WaitsForReply:
 
     def _check_subagent(self):
         """The service ignores an unknown subagent, so check that --subagent exists before sending. The check reuses
-        the endpoint pre_operations found."""
+        the endpoint pre_operations found. When the agent spells the subagent's name in another case, the message
+        names it as the agent does: whether the service matches the message's name ignoring case, as the check may,
+        isn't known."""
         subagent = _arg_value(self.ctx.args.subagent)
         if subagent:
-            self._call(_ThreadShowSubagent, subagent_name=subagent)
+            found = self._call(_ThreadShowSubagent, subagent_name=subagent)
+            name = found.get("name") if isinstance(found, dict) else None
+            if isinstance(name, str) and name != subagent and name.casefold() == subagent.casefold():
+                self.ctx.args.subagent = name
 
     def _wait_for_reply(self, thread_id, done):
         """Unless --no-wait, wait like 'thread wait'. done says what the request did; if the wait fails, the error
