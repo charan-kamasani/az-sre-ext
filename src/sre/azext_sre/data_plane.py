@@ -6,8 +6,8 @@
 # provisional TypeSpec under specification/app/data-plane (via its Swagger).
 # The generated CLI commands under aaz/latest/sre/thread, incident and
 # approval, and the data-plane CLI commands in the knowledge, automation
-# scheduled-task and connector groups, build every request; this module
-# adds what the Swagger can't express:
+# scheduled-task, connector and response-plan groups, build every request;
+# this module adds what the Swagger can't express:
 #   - --agent-url instead of --resource-group and --agent-name, which skips
 #     the ARM lookup of the agent's endpoint, and an https *.azuresre.ai check
 #     on any endpoint before a token is sent to it;
@@ -23,47 +23,52 @@
 #     which 'thread create' and 'send' run unless --no-wait, and its reply,
 #     only the agent's answer, the message 'thread send --no-wait' prints,
 #     the state check after 'thread cancel', the 204 'thread rename' gets for
-#     a missing thread, and stdin at its end taken as no terminal by the
-#     question 'thread delete' asks;
+#     a missing thread, stdin at its end taken as no terminal by the
+#     question 'thread delete' asks, the run state 'thread show' adds, the
+#     hook 'thread hook enable' and 'disable' print, and the file
+#     'thread download-file' saves from the link in the agent's reply;
 #   - the warning that 'thread list' and 'incident list' give when there are
 #     more items than --top;
 #   - 'incident list', 'show' and 'count' on the thread routes, with
 #     --status and --title-contains sent as a filter, and the lookup of
 #     'incident show' by an Azure Monitor alert's ID;
-#   - 'approval list'; the question, the scope for a run with the caller's
-#     permissions and the wait for the agent command that 'approval approve'
-#     needs; and what 'approve' and 'reject' both need: the agent command's
-#     execution type, from its thread's messages, the signed-in user's object
-#     ID, and a status check, which 'reject' skips when the agent's answer
-#     gives the status;
+#   - 'approval list' and 'show', for agent commands and tool approvals; the
+#     question, the scope for a run with the caller's permissions and the
+#     wait for the agent command that 'approval approve' needs; and what
+#     'approve' and 'reject' both need: the agent command or tool approval,
+#     found in its thread's messages, the signed-in user's object ID, and a
+#     status check, which 'reject' skips when the agent's answer gives the
+#     status;
 #   - 'knowledge search --top' and its matches as documents, the indexer in
-#     'knowledge show-status', the files in the agent's memory, every page
-#     of them, that custom.py's 'knowledge list' adds to its knowledge
-#     sources, the scheduled task's ID that 'run' and 'list-runs' look up by
-#     --name, the connector names 'connector test' and 'show-status' refuse
-#     before anything is sent, the connector definition 'connector test'
-#     sends and the failed test it reports, and the knowledge source
-#     'connector show-status' finds no status for.
+#     'knowledge show-status', every page of 'knowledge file list', the files
+#     in the agent's memory that custom.py's 'knowledge list' adds to its
+#     knowledge sources, the scheduled task's ID that 'run' and 'list-runs'
+#     look up by --name, the connector names 'connector test' and
+#     'show-status' refuse before anything is sent, the connector definition
+#     'connector test' sends and the failed test it reports, the knowledge
+#     source 'connector show-status' finds no status for, and the query
+#     'response-plan preview' sends for a saved plan or its own options.
 # Classes without @register_command keep the generated CLI command's name,
 # help, examples and preview flag, which scripts/generate_sre_extension.py
 # sets. commands.py registers the CLI commands defined here like those in
 # custom.py.
 # --------------------------------------------------------------------------------------------
 
-# pylint: disable=protected-access,too-few-public-methods
+# pylint: disable=protected-access,too-few-public-methods,too-many-lines
 
 import json
+import os
 import re
 import time
-from urllib.parse import urlparse
+from urllib.parse import quote, unquote, urlparse
 
 from azure.cli.core.aaz import (
-    AAZBoolArg, AAZHttpOperation, AAZIntArg, AAZIntArgFormat, AAZStrArg, AAZStrArgFormat, AAZUuidArg, has_value,
-    register_client, register_command)
-from azure.cli.core.aaz.exceptions import AAZUnknownFieldError
+    AAZBoolArg, AAZHttpOperation, AAZIntArg, AAZIntArgFormat, AAZListArg, AAZStrArg, AAZStrArgFormat, AAZUuidArg,
+    has_value, register_client, register_command)
+from azure.cli.core.aaz.exceptions import AAZInvalidArgValueError, AAZUnknownFieldError
 from azure.cli.core.azclierror import (
-    AzureInternalError, CLIError, InvalidArgumentValueError, NoTTYError, RequiredArgumentMissingError,
-    ResourceNotFoundError)
+    AzureInternalError, CLIError, FileOperationError, InvalidArgumentValueError, MutuallyExclusiveArgumentError,
+    NoTTYError, RequiredArgumentMissingError, ResourceNotFoundError)
 from azure.core.exceptions import HttpResponseError, ServiceResponseError
 from knack import prompting
 from knack.log import get_logger
@@ -71,6 +76,7 @@ from knack.log import get_logger
 from . import agent_api
 from .aaz.latest._clients import AAZMicrosoftAppDataPlaneClient
 from .aaz.latest.sre.approval import Approve as _GeneratedApprovalApprove
+from .aaz.latest.sre.approval import Decide as _GeneratedApprovalDecide
 from .aaz.latest.sre.approval import ShowCommand as _GeneratedApprovalShowCommand
 from .aaz.latest.sre.approval import ShowOboScope as _GeneratedApprovalShowOboScope
 from .aaz.latest.sre.automation.scheduled_task import ListIds as _GeneratedScheduledTaskListIds
@@ -82,13 +88,22 @@ from .aaz.latest.sre.connector import Test as _GeneratedConnectorTest
 from .aaz.latest.sre.incident import Count as _GeneratedIncidentCount
 from .aaz.latest.sre.incident import Create as _GeneratedIncidentCreate
 from .aaz.latest.sre.incident import ShowByAlertId as _GeneratedIncidentShowByAlertId
-from .aaz.latest.sre.knowledge import ListMemoryFiles as _GeneratedKnowledgeListMemoryFiles
+from .aaz.latest.sre.knowledge import Reindex as _GeneratedKnowledgeReindex
 from .aaz.latest.sre.knowledge import Search as _GeneratedKnowledgeSearch
 from .aaz.latest.sre.knowledge import ShowIndexerStatus as _GeneratedKnowledgeShowIndexerStatus
 from .aaz.latest.sre.knowledge import ShowStatus as _GeneratedKnowledgeShowStatus
+from .aaz.latest.sre.knowledge.file import Delete as _GeneratedKnowledgeFileDelete
+from .aaz.latest.sre.knowledge.file import List as _GeneratedKnowledgeFileList
+from .aaz.latest.sre.live_report import Download as _GeneratedLiveReportDownload
+from .aaz.latest.sre.live_report import List as _GeneratedLiveReportList
+from .aaz.latest.sre.live_report import ListVersions as _GeneratedLiveReportListVersions
+from .aaz.latest.sre.live_report import Show as _GeneratedLiveReportShow
+from .aaz.latest.sre.response_plan import Preview as _GeneratedResponsePlanPreview
+from .aaz.latest.sre.response_plan import ShowFilter as _GeneratedResponsePlanShowFilter
 from .aaz.latest.sre.thread import Cancel as _GeneratedThreadCancel
 from .aaz.latest.sre.thread import Create as _GeneratedThreadCreate
 from .aaz.latest.sre.thread import Delete as _GeneratedThreadDelete
+from .aaz.latest.sre.thread import DownloadFile as _GeneratedThreadDownloadFile
 from .aaz.latest.sre.thread import List as _GeneratedThreadList
 from .aaz.latest.sre.thread import ListMessages as _GeneratedThreadListMessages
 from .aaz.latest.sre.thread import ListNeedsAttention as _GeneratedThreadListNeedsAttention
@@ -96,12 +111,17 @@ from .aaz.latest.sre.thread import Rename as _GeneratedThreadRename
 from .aaz.latest.sre.thread import Send as _GeneratedThreadSend
 from .aaz.latest.sre.thread import Show as _GeneratedThreadShow
 from .aaz.latest.sre.thread import ShowSubagent as _GeneratedThreadShowSubagent
+from .aaz.latest.sre.thread import Update as _GeneratedThreadUpdate
+from .aaz.latest.sre.thread.hook import Disable as _GeneratedThreadHookDisable
+from .aaz.latest.sre.thread.hook import Enable as _GeneratedThreadHookEnable
+from .aaz.latest.sre.thread.hook import List as _GeneratedThreadHookList
 from .custom import (
-    _agent_endpoint_origin, _arg_value, _check_agent_target, _check_connector_name, _is_azuresre_https_url,
-    _is_knowledge_type, _token_object_id, _validate_agent_url)
+    RESPONSE_PLAN_LIST_CRITERIA, RESPONSE_PLAN_TEXT_CRITERIA, _add_response_plan_match_args, _agent_endpoint_origin,
+    _arg_value, _check_agent_target, _check_connector_name, _is_azuresre_https_url, _is_knowledge_type,
+    _token_object_id, _validate_agent_url)
 from .data_plane_text import (
-    APPROVAL_TIMEOUT_SECONDS, CANCEL_SECONDS, DEFAULT_THREAD_ORDER, NOT_STARTED_SECONDS, TEXT_VALUES_NOTE,
-    THREAD_FILTER_FIELDS)
+    APPROVAL_TIMEOUT_SECONDS, CANCEL_SECONDS, DEFAULT_THREAD_ORDER, KNOWLEDGE_FILE_DELETE_STATEMENT,
+    NOT_STARTED_SECONDS, TEXT_VALUES_NOTE, THREAD_DELETE_STATEMENT, THREAD_FILTER_FIELDS, TOOL_DECISION_USER_HELP)
 from .roles import (
     ADMIN_ROLE_HELP, ADMIN_ROLES, CONNECTOR_READ_ROLES, CONNECTOR_WRITE_ROLES, MEMORY_READ_ROLES, READ_ROLE_HELP,
     READ_ROLES, SCHEDULED_TASK_ROLES, WRITE_ROLES)
@@ -121,6 +141,11 @@ MAX_PAGING_VALUE = 2147483647
 # The default of 'knowledge search --top', the most matches it prints. The service returns its own number of search
 # results, so the CLI keeps the first --top.
 SEARCH_TOP = 10
+# 'response-plan preview': how many days back it looks, as the portal's preview does by default, and how many
+# incidents it lists. The query takes up to 5,000 incidents a page, and the CLI command asks for one more than --top.
+PREVIEW_DAYS = 7
+PREVIEW_TOP = 50
+MAX_PREVIEW_TOP = 4999
 # How the name of a knowledge source's file in the agent's memory starts; the source's name and an extension follow.
 # knowledge_files_by_source lists the files with this prefix.
 _KNOWLEDGE_FILE_PREFIX = "knowledge_"
@@ -148,8 +173,17 @@ _SENT_MESSAGE_ID = "00000000-0000-0000-0000-000000000000"
 THREAD_ORDER_FIELDS = "modifiedTimestamp, createdTimestamp and title"
 # Message fields that hold an agent command waiting for approval.
 _EXECUTION_FIELDS = ("azCliExecution", "kubectlExecution", "psqlExecution")
-# An agent command's statuses while it waits for a decision.
+# The message field that holds a tool approval: a tool call the agent waits to make, such as an Azure CLI write under
+# a permission rule that says ask.
+_TOOL_APPROVAL_FIELD = "approval"
+# Message fields that hold what can wait for a decision.
+_DECISION_FIELDS = (*_EXECUTION_FIELDS, _TOOL_APPROVAL_FIELD)
+# An agent command's or tool approval's statuses while it waits for a decision.
 _WAITING_STATUSES = ("Pending", "PendingAuthorization")
+# How long 'approval approve' and 'reject' wait for a tool approval's record to show the decision, counted from the end
+# of the decision's request. approve's wait ends sooner if its whole wait, APPROVAL_TIMEOUT_SECONDS from sending the
+# decision, ends first (see _DecidesOnCommand._wait_ends).
+DECISION_SECONDS = 30
 # Incident statuses that also match an incident without a status.
 STATUSES_MATCHING_NONE = ("active", "new", "triggered")
 _GUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
@@ -210,7 +244,8 @@ class _AgentApiOperation:
     and agent_api's rules for sending a request again. The generated CLI commands call their operations without
     options, so _AgentDataPlaneCommand puts this class first in the bases of each one. A CLI command that can do
     without the answer calls its operation with retry=False, so that a 429 or a gateway error fails at once and
-    quietly."""
+    quietly. An operation whose answer can be a web page, such as a file the agent made, sets SERVES_WEB_PAGES, which
+    skips the check for the agent web app's page."""
 
     CLIENT_TYPE = AGENT_API_CLIENT
 
@@ -223,8 +258,9 @@ class _AgentApiOperation:
             # azure-core would send a 500, which the agent's API answers bad OData with, again, and a POST after a
             # 500, 503 or 504, which could start the agent twice. agent_api.send applies the shared rules instead.
             "retry_status": 0,
-            "raw_response_hook": _reject_web_page,
         }
+        if not getattr(self, "SERVES_WEB_PAGES", False):
+            options["raw_response_hook"] = _reject_web_page
         call = super().__call__
         return agent_api.send(lambda: call(*args, **options), self.method, retry)
 
@@ -482,7 +518,19 @@ class ThreadList(_PagedList, _AgentDataPlaneCommand, _GeneratedThreadList):
 
 
 class ThreadShow(_AgentDataPlaneCommand, _GeneratedThreadShow):
-    pass
+
+    _state = None
+
+    def post_operations(self):
+        super().post_operations()
+        # The thread has no run state; the list of its messages has it.
+        self._state = self._call(_ThreadRunState, thread_id=_arg_value(self.ctx.args.thread_id))["state"]
+
+    def _output(self, *args, **kwargs):
+        thread = super()._output(*args, **kwargs)
+        if isinstance(thread, dict) and thread.get("state") is None:
+            thread["state"] = self._state
+        return thread
 
 
 class ThreadListMessages(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMessages):
@@ -519,11 +567,13 @@ def _is_prompt(message):
 
 
 def _answer_text(message):
-    """The text of the agent's answer in the message: "" for its reasoning, its notes on the way and its steps with
-    tools, and the rest without the data for the portal, such as a chart's."""
+    """The text of the agent's answer in the message: "" for its reasoning, its notes on the way, its steps with
+    tools, and the card of a tool approval, and the rest without the data for the portal, such as a chart's. A tool
+    approval's card says only "Approval Request for Processing Azure SRE Agent Request"; the warnings and 'approval
+    list' say what it waits for."""
     if str(message.get("messageType") or "").lower() in _NOT_ANSWER_TYPES:
         return ""
-    if any(message.get(field) for field in _TOOL_STEP_FIELDS):
+    if any(message.get(field) for field in (*_TOOL_STEP_FIELDS, _TOOL_APPROVAL_FIELD)):
         return ""
     text = message.get("text")
     return _PORTAL_DATA.sub("", text).strip() if isinstance(text, str) else ""
@@ -557,6 +607,18 @@ def _shown_lines(text):
     return "\n".join("\t".join(_shown(part) for part in line.split("\t")) for line in lines)
 
 
+def _check_path_name(value, what):
+    """Refuse a value that goes in a route's path as one segment, before any request, when it would address something
+    else: requests drops '.' and '..' segments and an empty one leaves the route's own path, so '--name ..' would
+    reach the route's parent. '/' and '\\' would change the path too, and control characters can't be sent. The same
+    rule as custom.py's _require_extension_name."""
+    if (not str(value).strip(" .") or "/" in value or "\\" in value
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+        raise InvalidArgumentValueError(
+            f"'{_shown(value)}' isn't a valid {what}: it can't be empty or only dots, or contain '/', '\\' or "
+            "control characters.")
+
+
 # What Azure CLI says when it can't ask a question.
 _NO_TTY = "Unable to prompt for confirmation as no tty available."
 
@@ -574,63 +636,104 @@ def _ask(question, refusal):
         raise CLIError("Operation cancelled.")
 
 
-def _pending_executions(messages):
-    """(message field, agent command) for each agent command in the messages that waits for a decision."""
+def _tool_call_text(approval):
+    """What a tool approval lets the agent do: its command field, such as an Azure CLI write's, or else its tool and
+    parameters, or None when the record names neither."""
+    command = approval.get("command")
+    if isinstance(command, str) and command.strip():
+        return command
+    display = approval.get("display") if isinstance(approval.get("display"), dict) else {}
+    tool = display.get("toolName")
+    parameters = [parameter for parameter in display.get("parameters") or []
+                  if isinstance(parameter, dict) and parameter.get("name")]
+    if not tool and not parameters:
+        return None
+    values = ", ".join(f"{parameter['name']}={parameter.get('value')}" for parameter in parameters)
+    return f"{tool or 'tool'}({values})"
+
+
+def _decision_text(field, record):
+    """What an agent command or tool approval waits to do, as a question, a warning or 'approval list' shows it."""
+    if field == _TOOL_APPROVAL_FIELD:
+        return _tool_call_text(record) or "a tool call"
+    return record.get("command") or field
+
+
+def _pending_decisions(messages):
+    """(message field, record) for each agent command and tool approval in the messages that waits for a decision, in
+    the messages' order."""
     for message in messages:
-        for field in _EXECUTION_FIELDS:
-            execution = message.get(field)
-            if isinstance(execution, dict) and execution.get("status") in _WAITING_STATUSES:
-                yield field, execution
+        for field in _DECISION_FIELDS:
+            record = message.get(field)
+            if isinstance(record, dict) and record.get("status") in _WAITING_STATUSES:
+                yield field, record
 
 
 def _pending_commands(messages, status):
-    """The text of each agent command in the messages that waits with this status, Pending or PendingAuthorization,
-    as a question or a warning shows it: each once, sorted."""
-    return sorted({_shown(execution.get("command") or field) for field, execution in _pending_executions(messages)
-                   if execution.get("status") == status})
+    """(text, ID) of each agent command and tool call in the messages that waits with this status, Pending or
+    PendingAuthorization: its text as a question or a warning shows it, and the ID that 'az sre approval approve' and
+    'reject' take as --approval-id. Each once, sorted."""
+    return sorted({(_shown(_decision_text(field, record)), _shown(record.get("id") or ""))
+                   for field, record in _pending_decisions(messages) if record.get("status") == status})
 
 
-def _pending_tools(messages):
-    """Each tool the agent waits for an approval to use, as a question or a warning shows it: each once, sorted. When
-    the approval says what the tool would run, in its "command" field, that follows the tool's name in parentheses. A
-    message holds such a tool approval as its approval object, with status Pending. The 'approval' CLI commands decide
-    agent commands only, so a tool approval is approved or rejected in the portal."""
-    tools = set()
+def _started_command(messages, approval):
+    """(message field, ID) of the agent command that the agent started for an approved tool call with a command
+    field, or None if the messages have none. It's the first agent command after the tool approval with the same
+    command field, and with its agentContextId when both have one. The tool approval's toolCallId is null, so it
+    doesn't link them."""
+    after = False
     for message in messages:
-        approval = message.get("approval")
-        if isinstance(approval, dict) and approval.get("status") == "Pending":
-            display = approval.get("display")
-            tool = (display.get("toolName") if isinstance(display, dict) else None) or "a tool"
-            command = approval.get("command")
-            tools.add(_shown(tool) + (f" ({_shown(command)})" if command else ""))
-    return sorted(tools)
+        record = message.get(_TOOL_APPROVAL_FIELD)
+        if isinstance(record, dict) and str(record.get("id")).lower() == str(approval.get("id")).lower():
+            after = True
+            continue
+        for field in _EXECUTION_FIELDS if after else ():
+            execution = message.get(field)
+            if (isinstance(execution, dict) and execution.get("id")
+                    and execution.get("command") == approval.get("command")
+                    and (not execution.get("agentContextId") or not approval.get("agentContextId")
+                         or execution["agentContextId"] == approval["agentContextId"])):
+                return field, execution["id"]
+    return None
 
 
-# What the warning after a thread ends in PendingApproval adds to each kind of wait that _waits_for describes.
-_WAIT_HINTS = {
-    "approval": "'az sre approval list' lists the agent commands waiting for approval, and 'az sre approval approve' "
-                "or 'reject' decides one.",
-    "authorization": "The agent's own identity couldn't run it, so 'az sre approval approve --use-my-permissions' runs "
-                     "it once with your own Azure permissions; 'az sre approval reject' rejects it, and 'az sre "
-                     "approval list' gives its ID.",
-    "tool": "Approve or reject it in the SRE Agent portal.",
-}
+def _one_per_line(pending):
+    """Each agent command or tool call that _pending_commands gives on a line of its own, with its approval ID, so
+    that several don't read as one shell line."""
+    return "".join(f"\n  {text}" + (f" (approval ID {approval_id})" if approval_id else "")
+                   for text, approval_id in pending)
 
 
 def _waits_for(thread_id, messages):
-    """What a thread in state PendingApproval waits for, from its messages: (kind, sentence) for the agent commands
-    waiting for approval ("approval"), those waiting for authorization ("authorization"), which the agent's own
-    identity couldn't run, and the tools waiting for approval ("tool")."""
-    approval = "; ".join(_pending_commands(messages, "Pending"))
+    """What a thread in state PendingApproval waits for, from its messages: (sentence, hint) for the agent commands and
+    tool calls waiting for approval, and for those waiting for authorization, which the agent's own identity couldn't
+    run. The sentence lists each on a line of its own. The hint says how to decide them, for the warning that 'thread
+    wait' gives, in the plural when several wait."""
+    approval = _pending_commands(messages, "Pending")
     if approval:
-        yield "approval", f"The agent is waiting for an approval on thread '{thread_id}' before it runs: {approval}."
-    authorization = "; ".join(_pending_commands(messages, "PendingAuthorization"))
+        if len(approval) == 1:
+            yield (f"The agent is waiting for an approval on thread '{thread_id}' before it runs:"
+                   + _one_per_line(approval),
+                   "'az sre approval approve' or 'reject' with --thread-id and its --approval-id decides it.")
+        else:
+            yield (f"The agent is waiting for approvals on thread '{thread_id}' before it runs:"
+                   + _one_per_line(approval),
+                   "'az sre approval approve' or 'reject' with --thread-id and one's --approval-id decides that one.")
+    authorization = _pending_commands(messages, "PendingAuthorization")
     if authorization:
-        yield "authorization", f"The agent is waiting on thread '{thread_id}' for authorization to run: {authorization}."
-    tools = "; ".join(_pending_tools(messages))
-    if tools:
-        yield "tool", (f"The agent is waiting for an approval on thread '{thread_id}' that isn't an agent command, "
-                       f"before it uses: {tools}.")
+        sentence = f"The agent is waiting on thread '{thread_id}' for authorization to run:" + _one_per_line(
+            authorization)
+        if len(authorization) == 1:
+            yield (sentence,
+                   "The agent's own identity couldn't run it, so 'az sre approval approve --use-my-permissions' with "
+                   "its --approval-id runs it once with your own Azure permissions; 'az sre approval reject' rejects "
+                   "it.")
+        else:
+            yield (sentence,
+                   "The agent's own identity couldn't run them, so 'az sre approval approve --use-my-permissions' with "
+                   "one's --approval-id runs that one once with your own Azure permissions; 'az sre approval reject' "
+                   "rejects one.")
 
 
 def _pending_questions(messages):
@@ -746,9 +849,10 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
             while True:
                 progress.add(message="Waiting for the agent")
                 _, state = self._messages_page(0, 0)
-                # An agent command waiting for a decision, or one that runs, can be anywhere in the thread, as
-                # 'thread send' and 'approval list' find it. So while the thread reads PendingApproval, read all of it.
-                # The reply still starts after the last user message or trigger's prompt.
+                # An agent command or tool call waiting for a decision, or an agent command that runs, can be anywhere
+                # in the thread, as 'thread send' and 'approval list' find it. So while the thread reads
+                # PendingApproval, read all of it. The reply still starts after the last user message or trigger's
+                # prompt.
                 whole = self._list_messages() if state == "PendingApproval" else None
                 # Until the agent starts on a message just sent, the state can still be Idle, or the Waiting or
                 # PendingApproval from before. So the run is over only after Processing, or once it has answered. While
@@ -788,18 +892,21 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
                            + (f" It said: {_shown_lines(reply)}" if reply else ""))
         if state == "PendingApproval":
             waits = list(_waits_for(thread_id, messages))
-            for kind, sentence in waits:
-                logger.warning("%s %s", sentence, _WAIT_HINTS[kind])
+            for sentence, hint in waits:
+                logger.warning("%s\n%s", sentence, hint)
             if not waits:
                 logger.warning(
                     "The agent is waiting for an approval on thread '%s', but no agent command or tool call in its "
                     "messages waits for one. Approve or reject that approval in the SRE Agent portal.", thread_id)
         if state == "Waiting":
             questions = "; ".join(dict.fromkeys(_pending_questions(replies)))
+            asked = f": {questions}" if questions else ""
+            # A question without options already ends its sentence with its question mark. The answer goes in quotes,
+            # so that one with spaces or a semicolon stays one value.
             logger.warning(
-                "The agent is waiting for your answer on thread '%s'%s. Answer with 'az sre thread send --thread-id "
-                "%s --message <answer>' with the same agent options.",
-                thread_id, f": {questions}" if questions else "", thread_id)
+                "The agent is waiting for your answer on thread '%s'%s%s Answer with 'az sre thread send --thread-id "
+                "%s --message \"<answer>\"' with the same agent options.",
+                thread_id, asked, "" if asked.endswith(("?", ".", "!")) else ".", thread_id)
         return {"threadId": thread_id, "state": state, "reply": reply}
 
 
@@ -879,21 +986,22 @@ class _ThreadShowSubagent(_AgentDataPlaneCommand, _GeneratedThreadShowSubagent):
 class _ThreadState(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMessages):
     """Not registered: a thread's state and, while it waits for an approval, its messages. 'thread send' runs it to
     name the agent commands and tool calls its message would cancel. 'approval list' runs _ThreadStateAndMessages to
-    list the agent commands. Like 'thread wait', both look for them in every message, not only since the last user
-    message. An agent command with status Pending or PendingAuthorization waits for a decision wherever it is in the
-    thread, and 'approval approve' and 'reject' find one in any message. 'thread cancel' runs it too, to see whether
-    the agent stopped."""
+    list them. Like 'thread wait', both look for them in every message, not only since the last user message. An
+    agent command or tool approval with status Pending or PendingAuthorization waits for a decision wherever it is in
+    the thread, and 'approval approve' and 'reject' find one in any message. 'thread cancel' runs it too, to see
+    whether the agent stopped. 'thread show' runs _ThreadRunState for the state alone."""
 
     AZ_NAME = None
-    # Whether to read the messages whatever the thread's state.
-    ALWAYS_READ_MESSAGES = False
     _result = None
+
+    def _reads_messages(self, state):
+        """Whether to read the messages, for the thread's state."""
+        return state == "PendingApproval"
 
     def _execute_operations(self):
         self.pre_operations()
         _, state = self._messages_page(0, 0)
-        read = self.ALWAYS_READ_MESSAGES or state == "PendingApproval"
-        self._result = {"state": state, "messages": self._list_messages() if read else []}
+        self._result = {"state": state, "messages": self._list_messages() if self._reads_messages(state) else []}
         self.post_operations()
 
     def _output(self, *args, **kwargs):
@@ -903,7 +1011,15 @@ class _ThreadState(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMe
 class _ThreadStateAndMessages(_ThreadState):
     """Not registered: a thread's state and its messages, whatever the state, for 'approval list'."""
 
-    ALWAYS_READ_MESSAGES = True
+    def _reads_messages(self, state):
+        return True
+
+
+class _ThreadRunState(_ThreadState):
+    """Not registered: a thread's state without its messages, for 'thread show'."""
+
+    def _reads_messages(self, state):
+        return False
 
 
 class ThreadCreate(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadCreate):
@@ -918,6 +1034,14 @@ class ThreadCreate(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadCreat
         if not thread_id:
             raise CLIError("The agent didn't return the new thread's ID.")
         self._wait_for_reply(thread_id, f"Started thread '{thread_id}'")
+
+    def _output(self, *args, **kwargs):
+        result = super()._output(*args, **kwargs)
+        if self._reply is None and isinstance(result, dict):
+            # With --no-wait: the new thread as the service returned it, with its ID also as threadId, the name that
+            # 'thread send --no-wait' and the reply give it.
+            result = {"threadId": result.get("id"), **result}
+        return result
 
 
 def _still_working(thread_id):
@@ -988,9 +1112,10 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
         finally:
             if progress is not None:
                 progress.end()
-        waiting = " ".join(sentence for _, sentence in _waits_for(thread_id, messages))
-        statement = ((waiting or f"The agent is waiting for an approval on thread '{thread_id}'.")
-                     + " Sending a message cancels the pending approvals and the agent commands waiting on them, and "
+        # Each sentence lists what waits on lines of its own, so the rest starts on a line of its own too.
+        waiting = "\n".join(sentence for sentence, _ in _waits_for(thread_id, messages))
+        statement = ((f"{waiting}\n" if waiting else f"The agent is waiting for an approval on thread '{thread_id}'. ")
+                     + "Sending a message cancels the pending approvals and the agent commands waiting on them, and "
                      "the agent works on your message instead.")
         _ask(f"{statement} Send it anyway?", f"{statement} To send it anyway, which cancels them, use --yes.")
 
@@ -1049,9 +1174,29 @@ class ThreadCancel(_AgentDataPlaneCommand, _GeneratedThreadCancel):
         return self._result
 
 
+class _NotEchoedLength(AAZStrArgFormat):
+    """AAZStrArgFormat for text that can be long, such as a thread's title. For a value that's too long, AAZ's own
+    error quotes all of it, as a lab run saw for a 501-character title. This error gives its length instead."""
+
+    def __call__(self, ctx, value):
+        data = value._data
+        if isinstance(data, str) and self._max_length is not None and len(data) > self._max_length:
+            raise AAZInvalidArgValueError(
+                f"It's {len(data)} characters long, and the agent takes up to {self._max_length}.")
+        return super().__call__(ctx, value)
+
+
 class ThreadRename(_AgentDataPlaneCommand, _GeneratedThreadRename):
 
     ROLES = WRITE_ROLES
+
+    @classmethod
+    def _build_arguments_schema(cls, *args, **kwargs):
+        if cls._args_schema is not None:
+            return cls._args_schema
+        schema = super()._build_arguments_schema(*args, **kwargs)
+        schema.title._fmt = _NotEchoedLength(max_length=schema.title._fmt._max_length)
+        return schema
 
     def post_operations(self):
         super().post_operations()
@@ -1060,20 +1205,254 @@ class ThreadRename(_AgentDataPlaneCommand, _GeneratedThreadRename):
             raise self._not_found(None)
 
 
-class ThreadDelete(_AgentDataPlaneCommand, _GeneratedThreadDelete):
+class _AsksFirst:
+    """For a CLI command with a question that --yes skips, such as a delete: knack's question before the CLI command
+    runs, with what it's about in the error without a terminal. Azure CLI's own error says only 'Use --yes'. Stdin at
+    its end counts as no terminal too: Windows reports stdin from NUL as a terminal, so knack asks, and reading the
+    answer gives the end of input.
+
+    QUESTION_ARGS names the arguments whose values fill the {placeholders} of the question and of REFUSAL, such as the
+    name of the file a delete removes. knack asks before the CLI command runs, so the values come from what Azure CLI
+    parsed. REFUSAL is the error's text after Azure CLI's "Unable to prompt for confirmation as no tty available."
+
+    Put it before _AgentDataPlaneCommand in the bases, as every mixin goes, so that its _user_confirmed replaces
+    knack's. An answer of no still returns False, so Azure CLI cancels the CLI command as it does for its own
+    question."""
+
+    QUESTION_ARGS = ()
+    REFUSAL = None
+
+    def _user_confirmed(self, confirmation, command_args):
+        values = {dest: _parsed_value(command_args, dest) for dest in self.QUESTION_ARGS}
+        try:
+            return prompting.prompt_y_n(confirmation.format(**values))
+        except (prompting.NoTTYException, EOFError) as ex:
+            raise NoTTYError(f"{_NO_TTY} {self.REFUSAL.format(**values)}") from ex
+
+
+def _parsed_value(command_args, dest):
+    """An argument's value as Azure CLI parsed it, before the CLI command runs. AAZ keeps the value as operations that
+    build it, which it applies to the CLI command's arguments only when the CLI command runs."""
+    operations = command_args.get(dest)
+    value = {}
+    operations.apply(value, dest)
+    return value[dest]
+
+
+class ThreadDelete(_AsksFirst, _AgentDataPlaneCommand, _GeneratedThreadDelete):
 
     ROLES = ADMIN_ROLES
+    QUESTION_ARGS = ("thread_id",)
+    REFUSAL = f"{THREAD_DELETE_STATEMENT} To delete it without the question, use --yes."
 
-    @staticmethod
-    def _user_confirmed(confirmation, command_args):
-        """knack's question before the CLI command runs, except that stdin at its end is taken as no terminal, as
-        knack takes it: it warns that it can't ask, and Azure CLI cancels the CLI command. Windows reports stdin from
-        NUL as a terminal, so knack asks, and reading the answer gives the end of input."""
+
+class ThreadUpdate(_AgentDataPlaneCommand, _GeneratedThreadUpdate):
+
+    ROLES = WRITE_ROLES
+
+
+class ThreadHookList(_AgentDataPlaneCommand, _GeneratedThreadHookList):
+
+    def _output(self, *args, **kwargs):
+        # The service wraps the list: {"hooks": [...]}.
+        hooks = (super()._output(*args, **kwargs) or {}).get("hooks")
+        return hooks if isinstance(hooks, list) else []
+
+
+class _TogglesHook:
+    """What 'thread hook enable' and 'disable' share. They print the hook as 'thread hook list' lists it after the
+    change, rather than the service's message. A 404 for an unknown hook names the hook.
+
+    Put it before _AgentDataPlaneCommand in the bases, so that its ROLES and _not_found replace
+    _AgentDataPlaneCommand's. Its hooks call super(), so the hooks of the classes after it still run."""
+
+    ROLES = WRITE_ROLES
+    _hook = None
+
+    def pre_operations(self):
+        _check_path_name(_arg_value(self.ctx.args.name), "hook name")
+        super().pre_operations()
+
+    def post_operations(self):
+        super().post_operations()
+        name = _arg_value(self.ctx.args.name)
+        hooks = self._call(ThreadHookList, thread_id=_arg_value(self.ctx.args.thread_id))
+        # The service ignores the case of the name.
+        matches = [hook for hook in hooks if str(hook.get("name") or "").lower() == name.lower()]
+        self._hook = matches[0] if matches else None
+
+    def _output(self, *args, **kwargs):
+        return self._hook if self._hook is not None else super()._output(*args, **kwargs)
+
+    def _not_found(self, message):
+        # An unknown hook gets {"error": "Hook '<name>' not found."}, and a missing thread problem details.
+        if message and message.lower().startswith("hook "):
+            thread_id = _arg_value(self.ctx.args.thread_id)
+            return ResourceNotFoundError(
+                f"Hook '{_arg_value(self.ctx.args.name)}' wasn't found on the agent. 'az sre thread hook list "
+                f"--thread-id {thread_id}' with the same agent options lists the hooks that apply to the thread.")
+        return super()._not_found(message)
+
+
+class ThreadHookEnable(_TogglesHook, _AgentDataPlaneCommand, _GeneratedThreadHookEnable):
+    pass
+
+
+class ThreadHookDisable(_TogglesHook, _AgentDataPlaneCommand, _GeneratedThreadHookDisable):
+    pass
+
+
+# Where the links in the agent's replies point to a file it made: /api/files/<path>.
+_FILES_ROUTE = "/api/files/"
+
+
+def _thread_file_path(thread_id, name):
+    """The path after /api/files/<thread-id>/ for a file the agent made in a thread, with each segment quoted for the
+    URL, from the file's name, its path in the thread, or the link to it in the agent's reply.
+
+    The reply links a file as /api/files/<path>, such as /api/files/tmp/ThreadFiles/<thread-id>/<file>, which the
+    service answers with 400; the path works after the thread's ID, with its slashes unescaped. A link, which can be a
+    whole URL, is unquoted first, and its query left out. A link that already starts with the thread's ID is taken
+    as it is. A path that names another thread, first or after tmp/ThreadFiles/, is refused, with the --thread-id
+    that reads it."""
+    text = name.strip()
+    link = text.lower().startswith(("https://", "http://", _FILES_ROUTE))
+    if text.lower().startswith(("https://", "http://")):
+        text = urlparse(text).path
+    elif link:
+        text = text.split("#", 1)[0].split("?", 1)[0]
+    if text.lower().startswith(_FILES_ROUTE):
+        text = text[len(_FILES_ROUTE):]
+    segments = text.strip("/").split("/")
+    if link:
+        segments = [unquote(segment) for segment in segments]
+    if any(segment in ("", ".", "..") for segment in segments):
+        raise InvalidArgumentValueError(
+            f"'{_shown(name)}' isn't a file's name, its path in the thread or the link to it in the agent's reply.")
+    if segments[0].lower() == "memories":
+        raise InvalidArgumentValueError(
+            f"'{_shown(name)}' is one of the agent's memories, which the agent's API doesn't let you download. The "
+            "message where the agent wrote it holds its content: see fileWriteResult in 'az sre thread "
+            "list-messages'.")
+
+    def check_thread(other):
+        if other.lower() != thread_id.lower():
+            raise InvalidArgumentValueError(
+                f"'{_shown(name)}' is a file in thread '{other}', not in thread '{thread_id}'. Use --thread-id {other}.")
+
+    if _GUID.fullmatch(segments[0]):
+        check_thread(segments[0])
+        segments = segments[1:]
+        if not segments:
+            raise InvalidArgumentValueError(f"'{_shown(name)}' names the thread, not a file in it.")
+    # The agent's replies link a file it made as tmp/ThreadFiles/<thread-id>/<file>. The service answers a link to
+    # another thread's file with a bare 400, so the thread named there must be --thread-id too.
+    if (len(segments) > 2 and [segment.lower() for segment in segments[:2]] == ["tmp", "threadfiles"]
+            and _GUID.fullmatch(segments[2])):
+        check_thread(segments[2])
+    return "/".join(quote(segment, safe="") for segment in segments)
+
+
+class _SavesFile:
+    """--file and --overwrite, for a CLI command that saves what it downloads. _file_path checks, before the download,
+    that --file is in a folder that exists and isn't a file that's there without --overwrite. _save writes the file.
+
+    Put it before _AgentDataPlaneCommand in the bases, as every mixin goes, so that what it defines comes first in the
+    MRO. Its _build_arguments_schema calls super(), so the options of the classes after it are still added."""
+
+    @classmethod
+    def _build_arguments_schema(cls, *args, **kwargs):
+        if cls._args_schema is not None:
+            return cls._args_schema
+        schema = super()._build_arguments_schema(*args, **kwargs)
+        schema.file = AAZStrArg(
+            options=["--file", "-f"],
+            help="Where to save it. A file that's there is replaced only with --overwrite.",
+            required=True,
+            fmt=AAZStrArgFormat(min_length=1),
+        )
+        schema.overwrite = AAZBoolArg(
+            options=["--overwrite"],
+            help="Replace --file if it exists.",
+        )
+        return schema
+
+    def _file_path(self):
+        """--file's absolute path, refused when it's a directory, when its folder doesn't exist, or when it's a file
+        that's there without --overwrite."""
+        path = os.path.abspath(os.path.expanduser(_arg_value(self.ctx.args.file)))
+        if os.path.isdir(path):
+            raise FileOperationError(f"--file '{path}' is a directory. Give the path of a file in it.")
+        if not os.path.isdir(os.path.dirname(path)):
+            raise FileOperationError(
+                f"The folder of --file '{path}' doesn't exist. Create it, or give the path of a file in a folder that "
+                "does.")
+        if os.path.exists(path) and not _arg_value(self.ctx.args.overwrite):
+            raise FileOperationError(f"File '{path}' already exists. Use --overwrite to replace it.")
+        return path
+
+    def _save(self, content):
+        """Write content, bytes, to --file, and return the file's path."""
+        path = self._file_path()
         try:
-            return _GeneratedThreadDelete._user_confirmed(confirmation, command_args)
-        except EOFError:
-            logger.warning("%s Use --yes.", _NO_TTY)
-            return False
+            with open(path, "wb" if _arg_value(self.ctx.args.overwrite) else "xb") as file:
+                file.write(content)
+        except FileExistsError as ex:
+            raise FileOperationError(f"File '{path}' already exists. Use --overwrite to replace it.") from ex
+        except OSError as ex:
+            # Such as a folder the caller can't write to, which the check before the download doesn't see.
+            raise FileOperationError(f"Couldn't save the file to '{path}': {ex.strerror or ex}.") from ex
+        return path
+
+
+class ThreadDownloadFile(_SavesFile, _AgentDataPlaneCommand, _GeneratedThreadDownloadFile):
+
+    _result = None
+    # --name as given, for errors, before it becomes the file's path in the request.
+    _given_name = None
+
+    class ThreadFilesGet(_GeneratedThreadDownloadFile.ThreadFilesGet):
+        """The file as the service sends it, whatever its type: the generated operation would ask for JSON, and its
+        pipeline would decode the body, which fails for a type such as image/png. A file the agent made can be a web
+        page, so the check for the agent web app's page doesn't apply."""
+
+        SERVES_WEB_PAGES = True
+
+        @property
+        def header_parameters(self):
+            return {**super().header_parameters, "Accept": "*/*"}
+
+        def __call__(self, *args, **kwargs):
+            # A streamed response isn't decoded; on_200 reads its bytes.
+            session = self.client.send_request(request=self.make_request(), stream=True, **kwargs)
+            if session.http_response.status_code == 200:
+                return self.on_200(session)
+            return self.on_error(session.http_response)
+
+        def on_200(self, session):
+            response = session.http_response
+            self.ctx.sre_file = response.body(), response.headers.get("Content-Type")
+
+    def pre_operations(self):
+        # Before any request, even the lookup of the agent's endpoint.
+        self._file_path()
+        self._given_name = _arg_value(self.ctx.args.name)
+        self.ctx.args.name = _thread_file_path(_arg_value(self.ctx.args.thread_id), self._given_name)
+        super().pre_operations()
+
+    def post_operations(self):
+        super().post_operations()
+        content, content_type = self.ctx.sre_file
+        self._result = {"file": self._save(content), "size": len(content), "contentType": content_type}
+
+    def _output(self, *args, **kwargs):
+        return self._result
+
+    def _not_found(self, message):
+        # A missing file and a missing thread get the same 404.
+        return ResourceNotFoundError(
+            f"The agent has no file '{_shown(self._given_name)}' in thread '{_arg_value(self.ctx.args.thread_id)}', or "
+            "the thread doesn't exist. Check the thread's ID, and the file's name or the link in the agent's reply.")
 
 
 class _IncidentFilters:
@@ -1230,24 +1609,43 @@ def _flags(text):
     return {flag.strip() for flag in str(text or "").split(",") if flag.strip()}
 
 
-def _approval_item(thread_id, field, execution):
-    """An agent command waiting for a decision, as 'approval list' prints it."""
-    fields = ("id", "status", "command", "description", "requiredScopes", "createdTimestamp")
-    return {"threadId": thread_id, **{name: execution.get(name) for name in fields}, "executionType": field}
+def _tool_call_fields(record):
+    """What 'approval list' and 'show' add to a tool approval: the fields kind (toolCall), command (the call) and
+    toolName (its tool). The record's own toolName is null: the tool is under display."""
+    display = record.get("display") if isinstance(record.get("display"), dict) else {}
+    return {"kind": "toolCall", "command": _tool_call_text(record), "toolName": display.get("toolName")}
+
+
+def _approval_item(thread_id, field, record):
+    """An agent command or tool approval waiting for a decision, as 'approval list' prints it: kind agentCommand, with
+    the message field that holds it as executionType, or toolCall, with its tool as toolName."""
+    if field != _TOOL_APPROVAL_FIELD:
+        return {"threadId": thread_id, "id": record.get("id"), "kind": "agentCommand", "status": record.get("status"),
+                "command": record.get("command"), "description": record.get("description"),
+                "requiredScopes": record.get("requiredScopes"), "createdTimestamp": record.get("createdTimestamp"),
+                "executionType": field, "toolName": None}
+    status = record.get("status")
+    fields = _tool_call_fields(record)
+    return {"threadId": thread_id, "id": record.get("id"), "kind": fields["kind"], "status": status,
+            "command": fields["command"], "description": record.get("description"),
+            # Like an agent command's requiredScopes: what approving it again runs it with.
+            "requiredScopes": record.get("oboTokenScope") if status == "PendingAuthorization" else None,
+            "createdTimestamp": record.get("createdTimestamp"), "executionType": None,
+            "toolName": fields["toolName"]}
 
 
 # It reads what's waiting on you as 'thread list-needs-attention' does, then each listed thread's messages.
 @register_command("sre approval list", is_preview=True)
 class ApprovalList(ThreadListNeedsAttention):
-    __doc__ = f"""List the agent commands waiting for approval.
+    __doc__ = f"""List the agent commands and tool calls waiting for approval.
 
-    In review mode, the agent can wait for approval before it runs an agent command, such as an Azure CLI, kubectl or psql call that changes resources. This lists the agent commands waiting across the agent, or in one thread with --thread-id. 'az sre approval approve' and 'reject' take an agent command's threadId and id.
-    An agent command with status PendingAuthorization failed with the agent's own identity, such as for lack of a permission, whether it was approved first or, like a read-only agent command, ran without needing approval; approving it runs it once with your permissions. A thread waiting for a tool approval, which isn't an agent command, is named in a warning with the tool; approve or reject that one in the SRE Agent portal.
+    In review mode, the agent can wait for approval before it runs an agent command, such as an Azure CLI, kubectl or psql call that changes resources, listed with kind agentCommand. It can also wait before it uses a tool, such as Azure CLI writes under a permission rule that says ask, listed with kind toolCall and the tool as toolName. This lists both across the agent, or in one thread with --thread-id. 'az sre approval approve' and 'reject' take an item's threadId and id, and 'az sre approval show' shows it.
+    An item with status PendingAuthorization failed with the agent's own identity, such as for lack of a permission, whether it was approved first or, like a read-only agent command, ran without needing approval; approving it runs it once with your permissions.
     {READ_ROLE_HELP}
 
-    :example: List the agent commands waiting for approval
+    :example: List the agent commands and tool calls waiting for approval
         az sre approval list -g myrg --agent-name myagent
-    :example: List the agent commands waiting in one thread
+    :example: List the ones waiting in one thread
         az sre approval list -g myrg --agent-name myagent --thread-id <thread-id>
     """
 
@@ -1260,7 +1658,7 @@ class ApprovalList(ThreadListNeedsAttention):
         schema = super()._build_arguments_schema(*args, **kwargs)
         schema.thread_id = AAZUuidArg(
             options=["-t", "--thread-id"],
-            help="Only this thread's agent commands. The thread's ID, a GUID.",
+            help="Only this thread's agent commands and tool calls. The thread's ID, a GUID.",
         )
         return schema
 
@@ -1279,16 +1677,8 @@ class ApprovalList(ThreadListNeedsAttention):
         self._approvals = []
         for thread in threads:
             found = self._call(_ThreadStateAndMessages, thread_id=thread)
-            self._approvals.extend(_approval_item(thread, field, execution)
-                                   for field, execution in _pending_executions(found["messages"]))
-            # The warning needs a tool approval in a message's approval field, not only the thread's state. The thread
-            # also reads PendingApproval while an approved agent command runs, and for about a second after, with
-            # nothing waiting.
-            tools = "; ".join(_pending_tools(found["messages"]))
-            if found["state"] == "PendingApproval" and tools:
-                logger.warning(
-                    "Approve or reject the tool approval on thread '%s' in the SRE Agent portal. The CLI can't decide "
-                    "tool approvals yet. The agent waits to use: %s.", thread, tools)
+            self._approvals.extend(_approval_item(thread, field, record)
+                                   for field, record in _pending_decisions(found["messages"]))
         self.post_operations()
 
     def _output(self, *args, **kwargs):
@@ -1296,14 +1686,37 @@ class ApprovalList(ThreadListNeedsAttention):
 
 
 class _ApprovalShowOboScope(_AgentDataPlaneCommand, _GeneratedApprovalShowOboScope):
-    """Not registered: 'approval approve' runs it for an agent command waiting for authorization."""
+    """Not registered: 'approval approve' runs it for an agent command or tool call waiting for authorization."""
 
 
-class _OnAgentCommand:
-    """For the routes of one agent command, which take --thread-id and --approval-id: a 404 names the agent command
-    and its thread.
+def _see_approval_status(thread_id, approval_id):
+    """How to check on an agent command or tool approval, for an error that can't say how a decision ended."""
+    return (f"'az sre approval show --thread-id {thread_id} --approval-id {approval_id}' with the same agent options "
+            "shows its status.")
+
+
+def _kind_name(field):
+    return "tool approval" if field == _TOOL_APPROVAL_FIELD else "agent command"
+
+
+class _OnApproval:
+    """For the CLI commands on one agent command or tool approval, which take --thread-id and --approval-id. They find
+    it in its thread's messages. A 404 from an agent command's routes names the agent command and its thread.
 
     Put it before _AgentDataPlaneCommand in the bases, so that its _not_found replaces _AgentDataPlaneCommand's."""
+
+    def _find(self, thread_id, approval_id):
+        """The message field that holds the agent command or tool approval, and its record, from the thread's
+        messages."""
+        messages = self._call(ThreadListMessages, thread_id=thread_id)
+        for message in messages:
+            for field in _DECISION_FIELDS:
+                record = message.get(field)
+                if isinstance(record, dict) and str(record.get("id")).lower() == approval_id.lower():
+                    return field, record
+        raise ResourceNotFoundError(
+            f"Thread '{thread_id}' has no agent command or tool approval '{approval_id}'. 'az sre approval list' lists "
+            "the ones waiting for approval.")
 
     def _not_found(self, message):  # pylint: disable=unused-argument
         return ResourceNotFoundError(
@@ -1311,28 +1724,131 @@ class _OnAgentCommand:
             f"'{_arg_value(self.ctx.args.thread_id)}'.")
 
 
-class _ApprovalShowCommand(_OnAgentCommand, _AgentDataPlaneCommand, _GeneratedApprovalShowCommand):
+class _ApprovalShowCommand(_OnApproval, _AgentDataPlaneCommand, _GeneratedApprovalShowCommand):
     """Not registered: 'approval approve' and 'reject' run it for the agent command's status after the decision."""
 
 
-class _DecidesOnCommand(_OnAgentCommand):
-    """What 'approval approve' and 'reject' share. They find the agent command in its thread's messages, send the
-    decision with the signed-in account's object ID, and report the agent command's status after it.
+@register_command("sre approval show", is_preview=True)
+class ApprovalShow(_OnApproval, _AgentDataPlaneCommand, _GeneratedApprovalShowCommand):
+    __doc__ = f"""Show an agent command or a tool approval.
+
+    Finds --approval-id in the thread's messages, whether or not it still waits for approval. For an agent command, it shows its status from the agent and, once it has run, its output: for example, to check on an agent command after 'az sre approval approve' stopped waiting for it. For a tool call, it shows the approval as the agent recorded it, with its status and, once it's decided, who decided it and when, and adds the fields kind (toolCall), toolName (the tool) and command (the call), as 'az sre approval list' gives them.
+    {READ_ROLE_HELP}
+
+    :example: Check on an agent command after its approval stopped waiting
+        az sre approval show -g myrg --agent-name myagent --thread-id <thread-id> --approval-id <approval-id>
+    """
+
+    _result = None
+
+    @classmethod
+    def _build_arguments_schema(cls, *args, **kwargs):
+        if cls._args_schema is not None:
+            return cls._args_schema
+        schema = super()._build_arguments_schema(*args, **kwargs)
+        # The CLI command finds the message field that holds it, so this hidden argument isn't an option.
+        schema.execution_type._registered = False
+        schema.execution_type._required = False
+        schema.approval_id._help["short-summary"] = (
+            "The ID of the agent command or tool approval: its id in 'az sre approval list', or in the thread's "
+            "messages.")
+        return schema
+
+    def _execute_operations(self):
+        self.pre_operations()
+        field, record = self._find(_arg_value(self.ctx.args.thread_id), _arg_value(self.ctx.args.approval_id))
+        if field == _TOOL_APPROVAL_FIELD:
+            self._result = {**record, **_tool_call_fields(record)}
+        else:
+            # The agent command's own route has its latest status and output. _find matches --approval-id ignoring
+            # case, but the route may not, so it gets the ID as its message has it.
+            self.ctx.args.approval_id = str(record.get("id"))
+            self.ctx.args.execution_type = field
+            self.ExecutionsGetStatus(ctx=self.ctx)()
+            self._result = self.ctx.vars.instance.to_serialized_data()
+        self.post_operations()
+
+    def _output(self, *args, **kwargs):
+        return self._result
+
+
+class _NoAnswer(CLIError):
+    """The gateway in front of the agent gave up on a request that the agent may still have received, such as a
+    decision. The CLI command that ran the request with _call then checks whether it took effect, rather than
+    failing."""
+
+    def __init__(self, reason):
+        super().__init__(f"The agent didn't answer ({reason}).")
+        self.reason = reason
+
+
+class _ApprovalDecide(_AgentDataPlaneCommand, _GeneratedApprovalDecide):
+    """Not registered: 'approval approve' and 'reject' run it to decide a tool approval. aaz-dev gives the decision's
+    body, an open-ended object, no options, so this takes them."""
+
+    @classmethod
+    def _build_arguments_schema(cls, *args, **kwargs):
+        if cls._args_schema is not None:
+            return cls._args_schema
+        schema = super()._build_arguments_schema(*args, **kwargs)
+        schema.decision = AAZStrArg(options=["--decision"], help="Approved, Authorized or Cancelled.", required=True)
+        schema.user = AAZStrArg(options=["--user"], help="The caller's object ID.", required=True)
+        schema.scope = AAZStrArg(options=["--scope"], help="The approval's oboTokenScope.")
+        schema.approve_scope = AAZStrArg(options=["--approve-scope"], help="none, or thread.", default="none")
+        return schema
+
+    class ApprovalsDecide(_GeneratedApprovalDecide.ApprovalsDecide):
+
+        @property
+        def content(self):
+            args = self.ctx.args
+            return {"status": _arg_value(args.decision), "user": _arg_value(args.user),
+                    "scope": _arg_value(args.scope), "approveScope": _arg_value(args.approve_scope)}
+
+    def _execute_operations(self):
+        self.pre_operations()
+        # A decision that sends the scope header, Authorized, runs the tool call with the caller's permissions. The
+        # service may answer it only once the call has run, as it does for an agent command, so its read timeout is all
+        # of approve's wait. No live check has seen such a tool approval. The service answered the other decisions at
+        # once, so they keep azure-core's read timeout.
+        options = {"read_timeout": APPROVAL_TIMEOUT_SECONDS} if _arg_value(self.ctx.args.x_sreagent_obo_scope) else {}
+        self.ApprovalsDecide(ctx=self.ctx)(**options)
+        self.post_operations()
+
+    def _general_error(self, status, message, page):
+        if status in agent_api.GATEWAY_STATUSES:
+            # The gateway in front of the agent gave up, which can happen after the agent got the decision, so
+            # 'approval approve' and 'reject' check the tool approval's status instead.
+            return _NoAnswer(f"{status}: {message or 'no details'}")
+        return super()._general_error(status, message, page)
+
+    def _not_found(self, message):
+        return ResourceNotFoundError(
+            f"Tool approval '{_arg_value(self.ctx.args.approval_id)}' wasn't found in thread "
+            f"'{_arg_value(self.ctx.args.thread_id)}'.")
+
+
+class _DecidesOnCommand(_OnApproval):  # pylint: disable=too-many-instance-attributes
+    """What 'approval approve' and 'reject' share. They find the agent command or tool approval in its thread's
+    messages, send the decision with the signed-in account's object ID, and report the agent command's status or the
+    tool approval after it.
 
     Put it before _AgentDataPlaneCommand in the bases, so that its ROLES and _not_found replace
     _AgentDataPlaneCommand's. Its pre_operations calls super() first, so that the agent's endpoint is found and checked
     before it reads the thread."""
 
     ROLES = ADMIN_ROLES
-    # The API action the decision sends: run or cancel.
+    # The API action the decision on an agent command sends: run or cancel.
     ACTION = None
+    # The status the decision on a tool approval sends: Approved or Cancelled.
+    DECISION = None
     # The past-tense word for the decision in the CLI command's messages once the agent has answered it: Approved or
     # Rejected.
     DONE = None
     _result = None
     # The service's answer to the decision.
     _decision = None
-    # The agent command's status before the decision.
+    # The status of the agent command or tool approval before the decision.
     _status_before = None
     # Why the decision got no answer, such as "504: no details". None when it got one.
     _unanswered = None
@@ -1340,6 +1856,15 @@ class _DecidesOnCommand(_OnAgentCommand):
     _moved = False
     # When the decision was sent, by time.monotonic(). 'approval approve' counts its whole wait from then.
     _sent_at = None
+    # When the decision's request ended, by time.monotonic(): with the agent's answer, or without one. The waits for the
+    # decision to show count from then (see _wait_ends).
+    _request_ended_at = None
+    # The tool approval being decided, or None for an agent command. The options of the decision on it are the ctx's
+    # sre_tool_decision.
+    _tool_approval = None
+    # (message field, ID) of the agent command whose status tells how the decision ended: the one decided, or the one
+    # the agent started for an approved tool call with a command field. None until there is one.
+    _command = None
 
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
@@ -1357,35 +1882,45 @@ class _DecidesOnCommand(_OnAgentCommand):
         super().pre_operations()
         thread_id = _arg_value(self.ctx.args.thread_id)
         approval_id = _arg_value(self.ctx.args.approval_id)
-        field, execution = self._find(thread_id, approval_id)
-        status = execution.get("status")
+        field, record = self._find(thread_id, approval_id)
+        status = record.get("status")
         if status not in _WAITING_STATUSES:
             raise InvalidArgumentValueError(
-                f"Agent command '{approval_id}' in thread '{thread_id}' isn't waiting for approval: its status is "
-                f"{status}.")
+                f"{_kind_name(field).capitalize()} '{approval_id}' in thread '{thread_id}' isn't waiting for approval: "
+                f"its status is {status}.")
         self._status_before = status
-        self._prepare(thread_id, execution)
-        # _find matches --approval-id ignoring case, but the API's routes may not, so they get the agent command's ID
-        # as its message has it.
-        self.ctx.args.approval_id = str(execution.get("id"))
-        self.ctx.args.execution_type = field
-        self.ctx.args.action = self.ACTION
-        self.ctx.args.user = self._object_id()
-
-    def _find(self, thread_id, approval_id):
-        """The message field that holds the agent command, and the agent command, from the thread's messages."""
-        messages = self._call(ThreadListMessages, thread_id=thread_id)
-        for message in messages:
-            for field in _EXECUTION_FIELDS:
-                execution = message.get(field)
-                if isinstance(execution, dict) and str(execution.get("id")).lower() == approval_id.lower():
-                    return field, execution
-        raise ResourceNotFoundError(
-            f"Thread '{thread_id}' has no agent command '{approval_id}'. 'az sre approval list' lists the agent "
-            "commands waiting for approval.")
+        self._command = None
+        if field == _TOOL_APPROVAL_FIELD:
+            self._tool_approval = record
+            decision = {"decision": self.DECISION, "scope": record.get("oboTokenScope"),
+                        **self._prepare_tool_call(thread_id, record), "user": self._object_id()}
+            # An option left out gets its default.
+            self.ctx.sre_tool_decision = {name: value for name, value in decision.items() if value is not None}
+        else:
+            self._tool_approval = None
+            self._command = (field, str(record.get("id")))
+            self._prepare(thread_id, record)
+            self.ctx.args.execution_type = field
+            self.ctx.args.action = self.ACTION
+            self.ctx.args.user = self._object_id()
+        # _find matches --approval-id ignoring case, but the API's routes may not, so they get the ID as its message
+        # has it.
+        self.ctx.args.approval_id = str(record.get("id"))
 
     def _prepare(self, thread_id, execution):
-        """What to do before the decision is sent."""
+        """What to do before the decision on an agent command is sent."""
+
+    def _prepare_tool_call(self, thread_id, approval):  # pylint: disable=unused-argument
+        """What to do before the decision on a tool approval is sent, and the decision's options that differ from
+        DECISION and the approval's scope."""
+        return {}
+
+    def _kind(self):
+        return "tool approval" if self._tool_approval is not None else "agent command"
+
+    def _what(self):
+        """What has the status that tells whether the decision took effect."""
+        return "the tool approval" if self._tool_approval is not None and self._command is None else "the agent command"
 
     def _object_id(self):
         """The signed-in account's object ID, read from the token the agent's API gets."""
@@ -1401,8 +1936,8 @@ class _DecidesOnCommand(_OnAgentCommand):
         return object_id
 
     def _see_status(self):
-        return (f"'az sre thread list-messages --thread-id {_arg_value(self.ctx.args.thread_id)}' with the same "
-                "agent options shows the agent command's status.")
+        return _see_approval_status(_arg_value(self.ctx.args.thread_id),
+                                    self._command[1] if self._command else _arg_value(self.ctx.args.approval_id))
 
     def _with_your_permissions(self):
         """Whether the decision asks to run the agent command with the caller's permissions, as for an agent command
@@ -1411,6 +1946,7 @@ class _DecidesOnCommand(_OnAgentCommand):
 
     def _execute_operations(self):
         self.pre_operations()
+        thread_id = _arg_value(self.ctx.args.thread_id)
         approval_id = _arg_value(self.ctx.args.approval_id)
         self._decision = {}
         self._unanswered = None
@@ -1421,31 +1957,38 @@ class _DecidesOnCommand(_OnAgentCommand):
         options = {"read_timeout": APPROVAL_TIMEOUT_SECONDS} if self._with_your_permissions() else {}
         self._sent_at = time.monotonic()
         try:
-            self.ExecutionsAct(ctx=self.ctx)(**options)
-            self._decision = self.ctx.vars.instance.to_serialized_data() or {}
+            if self._tool_approval is not None:
+                self._decision = self._call(
+                    _ApprovalDecide, thread_id=thread_id, approval_id=approval_id, **self.ctx.sre_tool_decision) or {}
+            else:
+                self.ExecutionsAct(ctx=self.ctx)(**options)
+                self._decision = self.ctx.vars.instance.to_serialized_data() or {}
         except KeyboardInterrupt:
-            logger.warning("The decision on agent command '%s' was sent, so it may have taken effect. %s",
+            logger.warning("The decision on %s '%s' was sent, so it may have taken effect. %s", self._kind(),
                            approval_id, self._see_status())
             raise
         except ServiceResponseError as ex:
             self._unanswered = str(ex)
+        except _NoAnswer as ex:
+            self._unanswered = ex.reason
         except HttpResponseError as ex:
             status = getattr(ex.response, "status_code", None)
             if status not in agent_api.GATEWAY_STATUSES:
                 raise
             _, message, _ = agent_api.read_error(ex.response)
             self._unanswered = f"{status}: {message or 'no details'}"
+        self._request_ended_at = time.monotonic()
         if self._unanswered:
             # The agent can get the decision before the gateway in front of it gives up, as for an agent command that
-            # runs with the caller's permissions for longer than the gateway waits. So the agent command's status
-            # tells whether the decision arrived.
-            logger.warning("The agent didn't answer the decision on agent command '%s' (%s), so the CLI checks the "
-                           "agent command's status instead.", approval_id, self._unanswered)
+            # runs with the caller's permissions for longer than the gateway waits. So the status tells whether the
+            # decision arrived.
+            logger.warning("The agent didn't answer the decision on %s '%s' (%s), so the CLI checks %s's status "
+                           "instead.", self._kind(), approval_id, self._unanswered, self._what())
         self.post_operations()
 
     def post_operations(self):
         super().post_operations()
-        target = (f"agent command '{_arg_value(self.ctx.args.approval_id)}' in thread "
+        target = (f"{self._kind()} '{_arg_value(self.ctx.args.approval_id)}' in thread "
                   f"'{_arg_value(self.ctx.args.thread_id)}'")
         # Without an answer, the agent may not have received the decision, so the messages don't say it was made.
         done = f"Sent the decision on {target}" if self._unanswered else f"{self.DONE} {target}"
@@ -1455,29 +1998,28 @@ class _DecidesOnCommand(_OnAgentCommand):
             logger.warning("%s. %s", done, self._see_status())
             raise
         except Exception as ex:  # pylint: disable=broad-except
-            agent_api.replace_message(
-                ex, f"{done}, but checking on the agent command failed: {ex} {self._see_status()}")
+            agent_api.replace_message(ex, f"{done}, but checking on {self._what()} failed: {ex} {self._see_status()}")
             raise
         self._report(done)
 
     def _command_status(self):
+        field, command_id = self._command
         execution = self._call(
-            _ApprovalShowCommand, thread_id=_arg_value(self.ctx.args.thread_id),
-            approval_id=_arg_value(self.ctx.args.approval_id),
-            execution_type=_arg_value(self.ctx.args.execution_type)) or {}
+            _ApprovalShowCommand, thread_id=_arg_value(self.ctx.args.thread_id), approval_id=command_id,
+            execution_type=field) or {}
         if execution.get("status") != self._status_before:
             self._moved = True
         return execution
 
     def _not_received(self):
-        """Whether the decision got no answer and the agent command's status hasn't changed since, so that the agent
-        may not have received it."""
+        """Whether the decision got no answer and the status hasn't changed since, so that the agent may not have
+        received it."""
         return bool(self._unanswered) and not self._moved
 
     def _effect_unknown(self):
-        """True while neither a read nor the agent's answer has settled the agent command's status: no read since the
-        decision has given a status other than the one before it, and the agent's answer, if any, doesn't give that
-        status either.
+        """True while neither a read nor the agent's answer has settled the status of the agent command or tool
+        approval: no read since the decision has given a status other than the one before it, and the agent's answer,
+        if any, doesn't give that status either.
 
         After a decision without an answer, the agent may not have received it. After an answer, a read right after it
         can still give the status from before the decision. An answer that gives that status itself, such as
@@ -1485,9 +2027,36 @@ class _DecidesOnCommand(_OnAgentCommand):
         to wait for."""
         return not self._moved and self._decision.get("status") != self._status_before
 
+    def _wait_ends(self, seconds):
+        """When a wait for the decision to show ends, by time.monotonic(): the given seconds after the decision's
+        request ended, or APPROVAL_TIMEOUT_SECONDS after the decision was sent, if that's sooner. Only a decision that
+        runs with the caller's permissions can take long enough for that to be sooner: approve's whole wait ends
+        then."""
+        return min(self._request_ended_at + seconds, self._sent_at + APPROVAL_TIMEOUT_SECONDS)
+
+    def _decided_tool_approval(self):
+        """The tool approval as its thread's messages hold it once it shows the decision, or the last one read when the
+        wait for it ends, DECISION_SECONDS after the decision's request ended (see _wait_ends). While neither a read nor
+        the agent's answer has settled its status (see _effect_unknown), read it again, as _outcome reads an agent
+        command's status."""
+        thread_id = _arg_value(self.ctx.args.thread_id)
+        approval_id = _arg_value(self.ctx.args.approval_id)
+        ends = self._wait_ends(DECISION_SECONDS)
+        while True:
+            _, approval = self._find(thread_id, approval_id)
+            if approval.get("status") != self._status_before:
+                self._moved = True
+            if not self._effect_unknown() or time.monotonic() >= ends:
+                return approval
+            time.sleep(WAIT_INTERVAL_SECONDS)
+
     def _outcome(self):
-        """The agent command's status after the decision. While neither a read nor the agent's answer has settled it
-        (see _effect_unknown), read it again, for up to NOT_STARTED_SECONDS."""
+        """The agent command's status, or the tool approval, after the decision. The tool approval is read until it
+        shows the decision, up to DECISION_SECONDS after the decision's request ended (see _decided_tool_approval).
+        While neither a read nor the agent's answer has settled the agent command's status (see _effect_unknown), read
+        it again, for up to NOT_STARTED_SECONDS."""
+        if self._tool_approval is not None:
+            return self._decided_tool_approval()
         start = time.monotonic()
         while True:
             execution = self._command_status()
@@ -1496,14 +2065,18 @@ class _DecidesOnCommand(_OnAgentCommand):
             time.sleep(WAIT_INTERVAL_SECONDS)
 
     def _report(self, done):  # pylint: disable=unused-argument
-        """Fail when the agent may not have received the decision: it didn't answer, and the agent command's status
-        hasn't moved for NOT_STARTED_SECONDS. Overrides call this first, then fail unless their own outcome holds, with
-        an error that starts with done."""
+        """Fail when the agent may not have received the decision: it didn't answer, and the status of the agent
+        command or tool approval still hadn't moved when the wait for it ended. Overrides call this first, then fail
+        unless their own outcome holds, with an error that starts with done."""
         if self._not_received():
+            # The end of approve's whole wait can cut a tool approval's wait short, so its error gives the seconds since
+            # the decision was sent, as approve's other errors do.
+            waited = (round(time.monotonic() - self._sent_at) if self._tool_approval is not None
+                      else NOT_STARTED_SECONDS)
             raise CLIError(
-                f"The agent didn't answer the decision on agent command '{_arg_value(self.ctx.args.approval_id)}' "
-                f"({self._unanswered}), and the agent command is still {self._result.get('status')} after "
-                f"{NOT_STARTED_SECONDS} seconds, so the agent may not have received the decision. {self._see_status()}")
+                f"The agent didn't answer the decision on {self._kind()} '{_arg_value(self.ctx.args.approval_id)}' "
+                f"({self._unanswered}), and {self._what()} is still {self._result.get('status')} after {waited} "
+                f"seconds, so the agent may not have received the decision. {self._see_status()}")
 
     def _output(self, *args, **kwargs):  # pylint: disable=unused-argument
         return self._result
@@ -1512,6 +2085,7 @@ class _DecidesOnCommand(_OnAgentCommand):
 class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedApprovalApprove):
 
     ACTION = "run"
+    DECISION = "Approved"
     DONE = "Approved"
     # When the wait timed out before the agent command finished: how many seconds had passed since the decision was
     # sent. Otherwise None.
@@ -1524,14 +2098,22 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
         schema = super()._build_arguments_schema(*args, **kwargs)
         schema.yes = AAZBoolArg(
             options=["--yes", "-y"],
-            help="Approve without asking first. An agent command waiting for authorization takes --use-my-permissions "
-                 "instead; --yes alone doesn't approve it.",
+            help="Approve without asking first. An agent command or tool call waiting for authorization takes "
+                 "--use-my-permissions instead; --yes alone doesn't approve it.",
         )
         schema.use_my_permissions = AAZBoolArg(
             options=["--use-my-permissions"],
-            help="Approve an agent command waiting for authorization without asking first, with or without --yes; it "
-                 "runs with your own permissions. It doesn't apply to an agent command that runs with the agent's "
-                 "identity.",
+            help="Approve an agent command or tool call waiting for authorization without asking first, with or "
+                 "without --yes; it runs with your own permissions. It doesn't apply to one that runs with the "
+                 "agent's identity.",
+        )
+        schema.allow_in_thread = AAZBoolArg(
+            options=["--allow-in-thread"],
+            help="For a tool call: also let the agent make calls like it in the same thread without asking, the "
+                 "calls that match the approval's promotionPattern. It doesn't apply to an agent command, or to a "
+                 "tool call that needs an approval each time, has no promotionPattern or waits for authorization. A "
+                 "broad pattern allows a lot: in a lab, RunAzCliWriteCommands(*az containerapp *) let the agent redo, "
+                 "without asking, a change the user had undone.",
         )
         return schema
 
@@ -1542,14 +2124,15 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
         command = _shown(text)
         note = ("" if command == text
                 else " The agent command contains invisible or control characters, shown as escapes.")
-        yes = _arg_value(self.ctx.args.yes)
-        use_my_permissions = _arg_value(self.ctx.args.use_my_permissions)
+        if _arg_value(self.ctx.args.allow_in_thread):
+            logger.warning("--allow-in-thread applies only to a tool call. Approving agent command '%s' approves only "
+                           "that agent command.", execution.get("id"))
         if execution.get("status") != "PendingAuthorization":
-            if use_my_permissions:
+            if _arg_value(self.ctx.args.use_my_permissions):
                 logger.warning(
                     "--use-my-permissions applies only to an agent command waiting for authorization. Approving agent "
                     "command '%s' runs it with the agent's own identity.", execution.get("id"))
-            if not yes:
+            if not _arg_value(self.ctx.args.yes):
                 statement = (f"The agent is waiting for approval to run this agent command in thread '{thread_id}': "
                              f"{command}.{note} Approving runs it with the agent's own identity.")
                 _ask(f"{statement} Approve it?", f"{statement} To approve it without the question, use --yes.")
@@ -1565,16 +2148,73 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
                 f"The agent didn't name the permission that agent command '{execution.get('id')}' needs, so the "
                 "CLI can't approve it with yours. Approve it in the SRE Agent portal.")
         self.ctx.args.x_sreagent_obo_scope = scope
-        if use_my_permissions:
+        self._ask_to_use_my_permissions(
+            f"Agent command '{execution.get('id')}' in thread '{thread_id}' would run with your own Azure "
+            f"permissions, for {_shown(scope)}, because the agent's own identity can't run it.",
+            f"The agent's own identity can't run this agent command in thread '{thread_id}': {command}.{note} "
+            f"Approving runs it once with your own Azure permissions, for {_shown(scope)}. Approve it?")
+
+    def _prepare_tool_call(self, thread_id, approval):
+        """Ask first unless --yes, and the options of the decision: --allow-in-thread for a tool call waiting with
+        status Pending, or for one waiting for authorization, which runs with the caller's own permissions, the
+        scope it runs with, as for an agent command, and the question unless --use-my-permissions. The portal decides
+        tool approvals the same way."""
+        approval_id = approval.get("id")
+        text = _tool_call_text(approval) or "(the agent gave no details)"
+        call = _shown(text)
+        note = "" if call == text else " The tool call contains invisible or control characters, shown as escapes."
+        allow_in_thread = _arg_value(self.ctx.args.allow_in_thread)
+        if approval.get("status") != "PendingAuthorization":
+            if _arg_value(self.ctx.args.use_my_permissions):
+                logger.warning(
+                    "--use-my-permissions applies only to a tool call waiting for authorization. Approving tool "
+                    "approval '%s' lets the agent make the call with its own identity.", approval_id)
+            allowed = ""
+            if allow_in_thread:
+                if approval.get("perInvocationApproval"):
+                    raise InvalidArgumentValueError(
+                        f"Tool approval '{approval_id}' needs an approval for each call, so --allow-in-thread can't "
+                        "allow calls like it. Approve it without --allow-in-thread.")
+                pattern = approval.get("promotionPattern")
+                if not pattern:
+                    # In a live check the service accepted approveScope thread for such a tool call, but saved nothing
+                    # in the thread's permissions, and the record's approveScope stayed none.
+                    raise InvalidArgumentValueError(
+                        f"Tool approval '{approval_id}' has no pattern for calls like it (its promotionPattern is "
+                        "empty), so --allow-in-thread can't allow them in this thread. Approve it without "
+                        "--allow-in-thread.")
+                allowed = f" It also lets the agent make calls like it in this thread without asking: {_shown(pattern)}."
+            if not _arg_value(self.ctx.args.yes):
+                statement = (f"The agent is waiting for approval to make this tool call in thread '{thread_id}': "
+                             f"{call}.{note} Approving lets it make the call with its own identity.{allowed}")
+                _ask(f"{statement} Approve it?", f"{statement} To approve it without the question, use --yes.")
+            return {"approve_scope": "thread"} if allow_in_thread else {}
+        if allow_in_thread:
+            raise InvalidArgumentValueError(
+                f"Tool approval '{approval_id}' waits for authorization, so approving it runs the call once with your "
+                "own permissions, and --allow-in-thread doesn't apply. Approve it without --allow-in-thread.")
+        # As for an agent command, the agent-wide oboScope, when it isn't null, overrides the approval's own scope.
+        scope = (self._call(_ApprovalShowOboScope) or {}).get("scope") or approval.get("oboTokenScope")
+        if not scope:
+            raise CLIError(
+                f"The agent didn't name the permission that tool approval '{approval_id}' needs, so the CLI can't "
+                "approve it with yours. Approve it in the SRE Agent portal.")
+        self._ask_to_use_my_permissions(
+            f"Tool approval '{approval_id}' in thread '{thread_id}' would make the call with your own Azure "
+            f"permissions, for {_shown(scope)}, because the agent's own identity can't make it.",
+            f"The agent's own identity can't make this tool call in thread '{thread_id}': {call}.{note} Approving "
+            f"makes it once with your own Azure permissions, for {_shown(scope)}. Approve it?")
+        return {"decision": "Authorized", "x_sreagent_obo_scope": scope}
+
+    def _ask_to_use_my_permissions(self, why, question):
+        """Unless --use-my-permissions, ask before an approval that runs with the caller's own permissions. --yes
+        doesn't replace --use-my-permissions, and without a terminal the error says to use it."""
+        if _arg_value(self.ctx.args.use_my_permissions):
             return
-        why = (f"Agent command '{execution.get('id')}' in thread '{thread_id}' would run with your own Azure "
-               f"permissions, for {_shown(scope)}, because the agent's own identity can't run it.")
-        if yes:
+        if _arg_value(self.ctx.args.yes):
             raise RequiredArgumentMissingError(
                 f"{why} --yes alone doesn't approve that: add --use-my-permissions, or leave out --yes to be asked "
                 "first.")
-        question = (f"The agent's own identity can't run this agent command in thread '{thread_id}': {command}.{note} "
-                    f"Approving runs it once with your own Azure permissions, for {_shown(scope)}. Approve it?")
         _ask(question, f"{why} To approve it without the question, use --use-my-permissions.")
 
     def _cant_authorize(self, answer):
@@ -1598,21 +2238,56 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
         return super()._general_error(status, message, page)
 
     def _outcome(self):
-        """Wait until the approved agent command is no longer Pending or Running, and return its status: Completed,
-        Failed or Cancelled once it has finished, or PendingAuthorization when it waits for authorization.
+        """For an agent command, its status once the wait for it ends (see _command_outcome).
+
+        For a tool approval, the record once it shows the decision, as _DecidesOnCommand._outcome reads it. Approving a
+        tool call with a command field, such as an Azure CLI write, doesn't run what the field holds: the agent then
+        runs it as an agent command. So that agent command is waited for the same way, and approve exits with code 0
+        only when it completed."""
+        if self._tool_approval is None:
+            return self._command_outcome()
+        approval = super()._outcome()
+        if (self._not_received() or approval.get("status") not in ("Approved", "Authorized")
+                or not approval.get("command")):
+            return approval
+        started = self._command_started_for(approval)
+        if started is None:
+            return approval
+        self._command = started
+        return self._command_outcome()
+
+    def _command_started_for(self, approval):
+        """(message field, ID) of the agent command that the agent started for an approved tool call, from the thread's
+        messages, or None if none appears within NOT_STARTED_SECONDS after the decision's request ended (see
+        _wait_ends), as for an approved agent command to start. In the live checks it appeared within a second of the
+        decision."""
+        thread_id = _arg_value(self.ctx.args.thread_id)
+        ends = self._wait_ends(NOT_STARTED_SECONDS)
+        while True:
+            started = _started_command(self._call(ThreadListMessages, thread_id=thread_id), approval)
+            if started is not None or time.monotonic() >= ends:
+                return started
+            time.sleep(WAIT_INTERVAL_SECONDS)
+
+    def _command_outcome(self):
+        """Wait until the agent command is no longer Pending or Running, and return its status: Completed, Failed or
+        Cancelled once it has finished, or PendingAuthorization when it waits for authorization. The agent command is
+        the one approved, or the one the agent started for an approved tool call.
 
         The wait times out when the agent command is still Pending NOT_STARTED_SECONDS after the decision's request
-        ended, so it hasn't started, or once APPROVAL_TIMEOUT_SECONDS have passed since the decision was sent. A run
-        with the caller's permissions can spend most of those on the decision's request, so this wait gets what's left.
-        It then returns the last status read, and _report fails. While neither a read nor the agent's answer has
-        settled the agent command's status (see _effect_unknown), the agent command counts as not started.
+        ended, so it hasn't started, or once APPROVAL_TIMEOUT_SECONDS have passed since the decision was sent (see
+        _wait_ends). For a tool call, those count from the decision on the tool call, so the time the agent took to
+        show the decision and start the agent command counts too. A run with the caller's permissions can spend most of
+        them on the decision's request, so this wait gets what's left. It then returns the last status read, and
+        _report fails. While neither a read nor the agent's answer has settled the agent command's status (see
+        _effect_unknown), the agent command counts as not started.
 
         Unlike reject, it reads the agent command's status even after an answer. In a live check, the answer to a run
         with the caller's permissions said Running, although the run had already finished. And an answer that says
         PendingAuthorization ends the wait at once, since it shows that the agent couldn't get the caller's
         permissions."""
-        start = time.monotonic()
         deadline = self._sent_at + APPROVAL_TIMEOUT_SECONDS
+        not_started_by = self._wait_ends(NOT_STARTED_SECONDS)
         started = False
         self._gave_up_after = None
         progress = self.cli_ctx.get_progress_controller()
@@ -1628,7 +2303,7 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
                     elif status != "Pending":
                         return execution
                 now = time.monotonic()
-                if now >= (deadline if started else min(start + NOT_STARTED_SECONDS, deadline)):
+                if now >= (deadline if started else not_started_by):
                     self._gave_up_after = round(now - self._sent_at)
                     return execution
                 time.sleep(WAIT_INTERVAL_SECONDS)
@@ -1636,17 +2311,39 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
             progress.end()
 
     def _report(self, done):
-        """Fail unless the agent command completed, so that approve exits with code 0 only then. Each error names the
-        agent command's status, and adds what fits it:
+        """Fail unless the approval took effect, so that approve exits with code 0 only then. An agent command, or the
+        one the agent started for an approved tool call, must have completed. A tool approval's status must be
+        Approved, or Authorized for one that waited for authorization, and one with a command field must have started
+        an agent command. Each error names the status, and adds what fits it:
         - after a decision without an answer, when the status didn't move: _DecidesOnCommand._report's error;
+        - a tool approval with another status: how to check on it;
+        - a tool call with a command field, when no agent command for it appeared: why the CLI can't tell whether it
+          ran;
         - when the wait timed out: the last status read, and whether the agent command had started;
         - PendingAuthorization after a run with the agent's identity: how to approve it with the caller's permissions,
           as 'thread wait' says how to answer the agent;
         - PendingAuthorization after a run with the caller's permissions: why approving it again can't work;
         - any other status, such as Failed or Cancelled: the agent command's error, when it has one."""
+        super()._report(done)
+        thread_id = _arg_value(self.ctx.args.thread_id)
+        if self._tool_approval is not None:
+            if self._command is None:
+                status = self._result.get("status")
+                if status not in ("Approved", "Authorized"):
+                    raise CLIError(f"{done}, but the tool approval's status is {status}, so the approval hasn't taken "
+                                   f"effect. {self._see_status()}")
+                if self._result.get("command"):
+                    # The end of approve's whole wait can cut that wait short, so the error gives the seconds since the
+                    # decision was sent, as approve's other errors do.
+                    raise CLIError(
+                        f"{done}, but no agent command for it appeared in the thread within "
+                        f"{round(time.monotonic() - self._sent_at)} seconds, so the CLI can't tell whether the agent "
+                        f"ran it. 'az sre thread wait --thread-id {thread_id}' with the same agent options waits for "
+                        "the agent's reply.")
+                return
+            done = f"{done}, and the agent started agent command '{self._command[1]}' for it"
         execution = self._result
         status = execution.get("status")
-        super()._report(done)
         if self._gave_up_after:
             started = ", so it hasn't started" if status == "Pending" else ""
             raise CLIError(f"{done}, but the agent command was still {status} after {self._gave_up_after} "
@@ -1660,9 +2357,8 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
             raise CLIError(
                 f"{done}, but the agent's own identity couldn't run it, so it waits for authorization "
                 "(PendingAuthorization). Approving it with --use-my-permissions runs it once with your own Azure "
-                f"permissions{for_scopes}: 'az sre approval approve --thread-id {_arg_value(self.ctx.args.thread_id)} "
-                f"--approval-id {_arg_value(self.ctx.args.approval_id)} --use-my-permissions' with the same agent "
-                "options.")
+                f"permissions{for_scopes}: 'az sre approval approve --thread-id {thread_id} --approval-id "
+                f"{self._command[1]} --use-my-permissions' with the same agent options.")
         if status != "Completed":
             error = _shown_lines(str(execution.get("error") or "").strip())
             reason = f": {error}" if error else ""
@@ -1672,34 +2368,38 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
 
 @register_command("sre approval reject", is_preview=True)
 class ApprovalReject(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedApprovalApprove):
-    __doc__ = f"""Reject an agent command.
+    __doc__ = f"""Reject an agent command or a tool call.
 
-    The agent doesn't run the agent command, and goes on with the thread without it. Rejecting doesn't ask first. It exits with code 0 only when the rejection takes effect: the agent command's status is then Cancelled, so the agent won't run it. It takes that status from the agent's answer to the rejection, and prints the answer. Only when the answer has no status, or no answer comes, does it read the agent command's status, and print that instead. With any other status, it exits with an error that names the status.
+    The agent doesn't run the agent command or make the tool call, and goes on with the thread without it. Rejecting doesn't ask first. It exits with code 0 only when the rejection takes effect: the status of the agent command or tool approval is then Cancelled, so the agent won't run it. It takes that status from the agent's answer to the rejection, and prints the answer. Only when the answer has no status, or no answer comes, does it read the agent command's status or the tool approval, and print that instead. With any other status, it exits with an error that names the status.
+    {TOOL_DECISION_USER_HELP}
     {ADMIN_ROLE_HELP}
 
-    :example: Reject an agent command waiting for approval
+    :example: Reject an agent command or tool call waiting for approval
         az sre approval reject -g myrg --agent-name myagent --thread-id <thread-id> --approval-id <approval-id>
     """
 
     ACTION = "cancel"
+    DECISION = "Cancelled"
     DONE = "Rejected"
 
     def _outcome(self):
-        """The agent command's status after the rejection, from the agent's answer to it. The answer gives the new
-        status, such as Cancelled, so a later read that lags behind it can't fail a rejection that took effect.
-        Without a status in the answer, or without an answer, read the agent command's status instead."""
+        """The status after the rejection, from the agent's answer to it. For an agent command and a tool approval
+        alike, the answer gives the new status, such as Cancelled. So a later read that lags behind it can't fail a
+        rejection that took effect. Without a status in the answer, or without an answer, read the agent command's
+        status or the tool approval instead."""
         if (self._decision or {}).get("status"):
             return self._decision
         return super()._outcome()
 
     def _report(self, done):
-        """Fail unless the rejection took effect: the agent command's status is then Cancelled, so the agent won't run
-        it."""
+        """Fail unless the rejection took effect. The status of the agent command or tool approval is then Cancelled,
+        so the agent won't run it."""
         super()._report(done)
         status = self._result.get("status")
         if status != "Cancelled":
-            raise CLIError(f"{done}, but the agent command's status is {status}, not Cancelled, so the rejection "
-                           f"hasn't taken effect. {self._see_status()}")
+            what = "tool approval" if self._tool_approval is not None else "agent command"
+            raise CLIError(f"{done}, but the {what}'s status is {status}, not Cancelled, so the rejection hasn't "
+                           f"taken effect. {self._see_status()}")
 
 
 # The fields of a document in the agent's memory, as a small text file's whole document shows them.
@@ -1790,19 +2490,34 @@ class KnowledgeShowStatus(_AgentDataPlaneCommand, _GeneratedKnowledgeShowStatus)
         return {**(super()._output(*args, **kwargs) or {}), "indexer": self._indexer}
 
 
-class _KnowledgeListMemoryFiles(_AgentDataPlaneCommand, _GeneratedKnowledgeListMemoryFiles):
-    """Not registered: custom.py's 'knowledge list' runs it, through knowledge_files_by_source, for the index state of
-    its knowledge sources. It reads every page, and sends each request once, since 'knowledge list' lists the sources
-    without their files when it fails."""
+class KnowledgeReindex(_AgentDataPlaneCommand, _GeneratedKnowledgeReindex):
+
+    ROLES = WRITE_ROLES
+
+
+class KnowledgeFileList(_AgentDataPlaneCommand, _GeneratedKnowledgeFileList):
+    """Reads every page of the files in the agent's memory."""
 
     ROLES = MEMORY_READ_ROLES
+    # Whether to send a request again under agent_api's rules.
+    RETRY = True
     _files = None
+
+    @classmethod
+    def _build_arguments_schema(cls, *args, **kwargs):
+        if cls._args_schema is not None:
+            return cls._args_schema
+        schema = super()._build_arguments_schema(*args, **kwargs)
+        # The CLI command reads every page.
+        schema.page_size._registered = False
+        schema.continuation_token._registered = False
+        return schema
 
     def _execute_operations(self):
         self.pre_operations()
         self._files, tokens = [], set()
         while True:
-            self.AgentMemoryListFiles(ctx=self.ctx)(retry=False)
+            self.AgentMemoryListFiles(ctx=self.ctx)(retry=self.RETRY)
             page = self.ctx.vars.instance.to_serialized_data() or {}
             self._files.extend(file for file in page.get("files") or [] if isinstance(file, dict))
             token = page.get("continuationToken")
@@ -1815,6 +2530,15 @@ class _KnowledgeListMemoryFiles(_AgentDataPlaneCommand, _GeneratedKnowledgeListM
 
     def _output(self, *args, **kwargs):
         return self._files
+
+
+class _KnowledgeFileListOnce(KnowledgeFileList):
+    """Not registered: custom.py's 'knowledge list' runs it, through knowledge_files_by_source, for the index state of
+    its knowledge sources. It sends each request once, since 'knowledge list' lists the sources without their files
+    when it fails."""
+
+    AZ_NAME = None
+    RETRY = False
 
 
 def _knowledge_source(file_name, names):
@@ -1839,7 +2563,7 @@ def knowledge_files_by_source(cli_ctx, subscription, resource_group, agent_name,
     # Names in Azure Resource Manager ignore case.
     names = {str(name).lower() for name in names if name}
     try:
-        files = _KnowledgeListMemoryFiles(cli_ctx=cli_ctx)(command_args={
+        files = _KnowledgeFileListOnce(cli_ctx=cli_ctx)(command_args={
             "subscription": subscription, "resource_group": resource_group, "agent_name": agent_name,
             "prefix": _KNOWLEDGE_FILE_PREFIX})
         by_source = {}
@@ -1851,6 +2575,23 @@ def knowledge_files_by_source(cli_ctx, subscription, resource_group, agent_name,
     except Exception as ex:  # pylint: disable=broad-except
         logger.debug("Listing the knowledge sources without their files in the agent's memory: %s", ex)
         return None
+
+
+class KnowledgeFileDelete(_AsksFirst, _AgentDataPlaneCommand, _GeneratedKnowledgeFileDelete):
+
+    ROLES = ADMIN_ROLES
+    QUESTION_ARGS = ("name",)
+    REFUSAL = f"{KNOWLEDGE_FILE_DELETE_STATEMENT} To delete it without the question, use --yes."
+
+    def pre_operations(self):
+        _check_path_name(_arg_value(self.ctx.args.name), "file name")
+        super().pre_operations()
+
+    def _not_found(self, message):
+        # The service says "Document '<name>' not found or could not be deleted".
+        return ResourceNotFoundError(
+            f"The agent's memory has no file '{_arg_value(self.ctx.args.name)}' that it could delete. 'az sre "
+            "knowledge file list' lists the files in its memory.")
 
 
 class _ScheduledTaskListIds(_AgentDataPlaneCommand, _GeneratedScheduledTaskListIds):
@@ -2000,3 +2741,324 @@ class ConnectorShowStatus(_AgentDataPlaneCommand, _GeneratedConnectorShowStatus)
             return False
         properties = definition.get("properties") if isinstance(definition, dict) else None
         return isinstance(properties, dict) and _is_knowledge_type(properties.get("dataConnectorType"))
+
+
+# The fields of a saved response plan that aren't match criteria. The incident query refuses some of them, such as
+# incidentPlatform and isEnabled, as unknown filter properties, and ignores the others.
+_PLAN_SETTINGS = frozenset((
+    "agentMode", "azMonitorFilterSettings", "configurationWarning", "createdAt", "etag", "handlingAgent",
+    "handlingAgents", "icmFilterSettings", "incidentPlatform", "isEnabled", "maxAutomatedInvestigationAttempts",
+    "mergeEnabled", "mergeWindowHours", "name", "updatedAt"))
+# Azure Monitor's own criteria, which the incident query doesn't apply as a plan does: it refuses
+# azMonitorFilterSettings, and in a live check it ignored alertId and targetResourceType, and targetResource matched
+# no incident, not even one on that resource. The preview leaves them out, as the portal's does.
+_AZ_MONITOR_CRITERIA = ("alertId", "targetResourceType", "targetResource")
+# How the incident query's 400 for filter fields it doesn't know starts.
+_UNKNOWN_FILTER_PROPERTIES = "Unknown incident filter properties:"
+
+
+def _given(value):
+    """Whether a criterion has a value: a plan saved from the portal has "" or [] for the ones it leaves empty."""
+    return value is not None and value not in ("", [], {})
+
+
+def _plan_criteria(properties):
+    """A saved response plan's match criteria as the incident query takes them, and the names of its Azure Monitor
+    criteria that the preview leaves out: the plan's properties without its settings and its empty criteria."""
+    criteria = {key: value for key, value in properties.items()
+                if key not in _PLAN_SETTINGS and key not in _AZ_MONITOR_CRITERIA and _given(value)}
+    settings = properties.get("azMonitorFilterSettings")
+    settings = settings if isinstance(settings, dict) else {}
+    left_out = [key for key in _AZ_MONITOR_CRITERIA if _given(properties.get(key)) or _given(settings.get(key))]
+    return criteria, left_out
+
+
+def _refused_filter_fields(error, criteria):
+    """The fields of criteria that the incident query's 400 names as unknown filter properties."""
+    response = getattr(error, "response", None)
+    if getattr(response, "status_code", None) != 400:
+        return []
+    _, message, _ = agent_api.read_error(response)
+    if not message or not message.startswith(_UNKNOWN_FILTER_PROPERTIES):
+        return []
+    named = {name.strip() for name in message[len(_UNKNOWN_FILTER_PROPERTIES):].split(",")}
+    return [key for key in criteria if key in named]
+
+
+def _contains_keyword(incident, keywords):
+    """Whether the incident's title or description contains any of keywords, which are in lower case."""
+    text = " ".join(str(incident.get(field) or "") for field in ("title", "description")).lower()
+    return any(keyword in text for keyword in keywords)
+
+
+class _ResponsePlanShowFilter(_AgentDataPlaneCommand, _GeneratedResponsePlanShowFilter):
+    """Not registered: 'response-plan preview --name' runs it."""
+
+    def _not_found(self, message):
+        return ResourceNotFoundError(
+            f"Response plan '{_arg_value(self.ctx.args.name)}' wasn't found on the agent. " + self._hint(
+                "List its plans with 'az sre response-plan list'.", "Check the name with the agent's owner."))
+
+
+class ResponsePlanPreview(_AgentDataPlaneCommand, _GeneratedResponsePlanPreview):
+
+    _incidents = None
+
+    @classmethod
+    def _build_arguments_schema(cls, *args, **kwargs):
+        if cls._args_schema is not None:
+            return cls._args_schema
+        schema = super()._build_arguments_schema(*args, **kwargs)
+        schema.name = AAZStrArg(
+            options=["--name", "-n"],
+            help="A saved response plan, to preview with its criteria. It doesn't take the match options.",
+            fmt=AAZStrArgFormat(min_length=1),
+        )
+        schema.keywords = AAZListArg(
+            options=["--keywords"],
+            help="Space-separated words. Only incidents whose title or description contains at least one, ignoring "
+                 f"case. The CLI applies them to the incidents the agent returns, up to {MAX_PREVIEW_TOP + 1}, since "
+                 "the agent's incident query ignores keywords along with match criteria.",
+        )
+        schema.keywords.Element = AAZStrArg()
+        _add_response_plan_match_args(schema)
+        schema.status = AAZListArg(
+            options=["--status"],
+            help="Space-separated incident statuses, ignoring case. Default: all. The incident platform decides "
+                 "what each matches: with Azure Monitor, the alert's own state, which can differ from the status "
+                 "the list shows.",
+        )
+        schema.status.Element = AAZStrArg()
+        schema.days = AAZIntArg(
+            options=["--days"],
+            help="How many days back to look.",
+            default=PREVIEW_DAYS,
+            fmt=AAZIntArgFormat(minimum=1),
+        )
+        schema.top = AAZIntArg(
+            options=["--top"],
+            help="Maximum number of incidents to list. If more match, a warning says so.",
+            default=PREVIEW_TOP,
+            fmt=AAZIntArgFormat(minimum=1, maximum=MAX_PREVIEW_TOP),
+        )
+        return schema
+
+    class IncidentManagementQueryIncidents(_GeneratedResponsePlanPreview.IncidentManagementQueryIncidents):
+        """aaz-dev gives the query, an open-ended object, no options, so the CLI command builds it."""
+
+        @property
+        def content(self):
+            return self.ctx.sre_incident_query
+
+    def pre_operations(self):
+        name = _arg_value(self.ctx.args.name)
+        if name is not None:
+            _check_path_name(name, "response plan name")
+        super().pre_operations()
+
+    def _criteria(self):
+        """The match criteria the CLI command's options give, as 'response-plan create' saves them."""
+        criteria = {}
+        for key, attr in RESPONSE_PLAN_LIST_CRITERIA + RESPONSE_PLAN_TEXT_CRITERIA:
+            if key in _AZ_MONITOR_CRITERIA:
+                continue
+            value = _arg_value(getattr(self.ctx.args, attr))
+            if isinstance(value, list):
+                value = [item for item in value if item]
+            if value:
+                criteria[key] = value
+        return criteria
+
+    def _execute_operations(self):
+        self.pre_operations()
+        args = self.ctx.args
+        name = _arg_value(args.name)
+        criteria = self._criteria()
+        if name and criteria:
+            raise MutuallyExclusiveArgumentError(
+                "--name previews the saved plan with its own criteria, so it doesn't take the match options. Leave "
+                "out --name to preview the options, or the options to preview the plan.")
+        if name:
+            properties = (self._call(_ResponsePlanShowFilter, name=name) or {}).get("properties")
+            criteria, left_out = _plan_criteria(properties if isinstance(properties, dict) else {})
+            if left_out:
+                logger.warning(
+                    "The preview leaves out the plan's Azure Monitor criteria (%s), which the agent's incident query "
+                    "doesn't apply, so the list can include incidents the plan wouldn't take.", ", ".join(left_out))
+        top = _arg_value(args.top)
+        # In a live check, the query ignored Keywords whenever it had a Filter, and without one it matched only the
+        # first keyword against the title. So the CLI applies --keywords itself, to the largest page the query gives.
+        # Otherwise asking for one incident more than --top shows whether there are more.
+        keywords = [word.lower() for word in _arg_value(args.keywords) or [] if word]
+        page_size = MAX_PREVIEW_TOP + 1 if keywords else top + 1
+        # The query needs a filter or keywords; an empty filter matches every incident, as a plan without criteria
+        # does.
+        query = {"Filter": criteria, "DurationInDays": _arg_value(args.days), "PageSize": page_size, "PageNumber": 1}
+        statuses = [status for status in _arg_value(args.status) or [] if status]
+        if statuses:
+            query["Statuses"] = statuses
+        self.ctx.sre_incident_query = query
+        try:
+            self.IncidentManagementQueryIncidents(ctx=self.ctx)()
+        except HttpResponseError as ex:
+            refused = _refused_filter_fields(ex, criteria) if name else []
+            if not refused:
+                raise
+            logger.warning(
+                "The agent's incident query doesn't take the plan's %s, so the preview leaves %s out, and the list "
+                "can include incidents the plan wouldn't take.", ", ".join(refused),
+                "it" if len(refused) == 1 else "them")
+            for key in refused:
+                del criteria[key]
+            self.IncidentManagementQueryIncidents(ctx=self.ctx)()
+        result = self.ctx.vars.instance.to_serialized_data() or {}
+        incidents = [item for item in result.get("items") or [] if isinstance(item, dict)]
+        if keywords:
+            if len(incidents) >= page_size:
+                logger.warning(
+                    "The agent returned %s incidents from the last %s days, the most it returns at once, so "
+                    "--keywords searched only those. Narrow the preview with --days or the match options.",
+                    len(incidents), _arg_value(args.days))
+            incidents = [item for item in incidents if _contains_keyword(item, keywords)]
+        if len(incidents) > top:
+            logger.warning("More incidents match than the %s listed. Run the CLI command with a larger --top to list "
+                           "more.", top)
+        incidents.sort(key=lambda item: str(item.get("createdAt") or ""), reverse=True)
+        self._incidents = incidents[:top]
+        self.post_operations()
+
+    def _output(self, *args, **kwargs):
+        return self._incidents
+
+    def _general_error(self, status, message, page):
+        if status == 500 and message and "failed to query incidents" in message.lower():
+            # The service gave this for every well-formed query on an agent without an incident platform.
+            return AzureInternalError(
+                f"The agent couldn't query incidents (500: {message}). It answers this way when it has no incident "
+                "platform. " + self._hint(
+                    "'az sre agent show' shows properties.incidentManagementConfiguration, and 'az sre agent update "
+                    "--incident-management-configuration' connects one.",
+                    "Check with the agent's owner that it has one."))
+        return super()._general_error(status, message, page)
+
+
+# The SRE Agent portal in Azure's public cloud, for a live report's link.
+_SRE_PORTAL = "https://sre.azure.com"
+
+
+def _endpoint_agent_name(endpoint):
+    """The agent's name from its endpoint, https://<name>--<hash>.<...>.azuresre.ai, as the portal reads it when it
+    has no resource ID for the agent."""
+    label = (urlparse(endpoint).hostname or "").split(".")[0]
+    return label.rsplit("--", 1)[0] if "--" in label else label
+
+
+class _OnLiveReports:
+    """For the live-report CLI commands. The agent's API takes the agent's name in the route. The CLI command fills it
+    in from --agent-name, or else, with --agent-url, from the endpoint, as the portal does; the route ignores its
+    case. A 404 names the report.
+
+    Put it before _AgentDataPlaneCommand in the bases, so that its _not_found replaces _AgentDataPlaneCommand's. Its
+    hooks call super(), so the hooks of the classes after it still run."""
+
+    @classmethod
+    def _build_arguments_schema(cls, *args, **kwargs):
+        if cls._args_schema is not None:
+            return cls._args_schema
+        schema = super()._build_arguments_schema(*args, **kwargs)
+        schema.agent_id._registered = False
+        schema.agent_id._required = False
+        return schema
+
+    def pre_operations(self):
+        report_id = _optional_arg(self.ctx.args, "report_id")
+        if report_id is not None:
+            _check_path_name(report_id, "report ID")
+        super().pre_operations()
+        name = None if self._agent_url_given() else _arg_value(self.ctx.args.agent_name)
+        self.ctx.args.agent_id = name or _endpoint_agent_name(self.ctx.sre_agent_endpoint)
+
+    def _not_found(self, message):
+        report_id = _optional_arg(self.ctx.args, "report_id")
+        if not report_id:
+            return super()._not_found(message)
+        return ResourceNotFoundError(
+            f"Live report '{report_id}' wasn't found on the agent. 'az sre live-report list' lists its reports.")
+
+
+class LiveReportList(_OnLiveReports, _AgentDataPlaneCommand, _GeneratedLiveReportList):
+    pass
+
+
+class LiveReportShow(_OnLiveReports, _AgentDataPlaneCommand, _GeneratedLiveReportShow):
+
+    def _link(self, report_id):
+        """The report's link in the SRE Agent portal, as its Copy link to report gives it, or None outside Azure's
+        public cloud, whose portal the CLI doesn't know."""
+        if self.cli_ctx.cloud.name != "AzureCloud":
+            return None
+        report = quote(report_id, safe="")
+        endpoint = self.ctx.sre_agent_endpoint
+        if self._agent_url_given():
+            label = (urlparse(endpoint).hostname or "").split(".")[0]
+            return (f"{_SRE_PORTAL}/externalagents/{quote(label, safe='')}/?agentUrl={quote(endpoint, safe='')}"
+                    f"#/views/liveReports/{report}")
+        agent = (f"/subscriptions/{self.ctx.subscription_id}/resourceGroups/{_arg_value(self.ctx.args.resource_group)}"
+                 f"/providers/Microsoft.App/agents/{_arg_value(self.ctx.args.agent_name)}")
+        return f"{_SRE_PORTAL}/agents{agent}/views/liveReports/{report}"
+
+    def _output(self, *args, **kwargs):
+        # The service also returns the current version's HTML, which 'live-report download' saves.
+        report = (super()._output(*args, **kwargs) or {}).get("report")
+        report = report if isinstance(report, dict) else {}
+        return {**report, "link": self._link(report.get("id") or _arg_value(self.ctx.args.report_id))}
+
+
+class LiveReportListVersions(_OnLiveReports, _AgentDataPlaneCommand, _GeneratedLiveReportListVersions):
+    pass
+
+
+class LiveReportDownload(_SavesFile, _OnLiveReports, _AgentDataPlaneCommand, _GeneratedLiveReportDownload):
+
+    _result = None
+
+    @classmethod
+    def _build_arguments_schema(cls, *args, **kwargs):
+        if cls._args_schema is not None:
+            return cls._args_schema
+        schema = super()._build_arguments_schema(*args, **kwargs)
+        # Without it, the CLI command reads the report's current version.
+        schema.version._required = False
+        return schema
+
+    def pre_operations(self):
+        # Before any request, even the lookup of the agent's endpoint.
+        self._file_path()
+        super().pre_operations()
+        if _arg_value(self.ctx.args.version) is None:
+            report_id = _arg_value(self.ctx.args.report_id)
+            version = (self._call(LiveReportShow, report_id=report_id) or {}).get("currentVersionNumber")
+            if not isinstance(version, int):
+                raise CLIError(f"The agent didn't give live report '{report_id}'s current version. Name one with "
+                               "--version: 'az sre live-report list-versions' lists them.")
+            self.ctx.args.version = version
+
+    def post_operations(self):
+        super().post_operations()
+        version = self.ctx.vars.instance.to_serialized_data() or {}
+        html = version.get("html")
+        if not isinstance(html, str):
+            raise CLIError(f"The agent returned no HTML for version {_arg_value(self.ctx.args.version)} of live "
+                           f"report '{_arg_value(self.ctx.args.report_id)}'.")
+        content = html.encode("utf-8")
+        self._result = {"file": self._save(content), "size": len(content), "versionNumber": version.get("versionNumber")}
+
+    def _output(self, *args, **kwargs):
+        return self._result
+
+    def _not_found(self, message):
+        report_id = _arg_value(self.ctx.args.report_id)
+        return ResourceNotFoundError(
+            f"Live report '{report_id}' wasn't found on the agent, or it has no version "
+            f"{_arg_value(self.ctx.args.version)}. 'az sre live-report list-versions --report-id {report_id}' "
+            "lists its versions.")

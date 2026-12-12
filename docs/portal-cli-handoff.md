@@ -20,30 +20,32 @@ Each tutorial step has one of these labels:
 | --- | --- |
 | CLI | A terminal command does the whole step: `az sre`, another `az` command, or a REST call the tutorial gives. The command is shown. |
 | Portal | Only the portal can do this step. The portal page is shown. |
-| Portal, or CLI in preview | The portal can do this step, and so can the preview `az sre` CLI command shown. If the agent asks for a tool approval on the way, approve or reject it in the portal. |
+| Portal, or CLI in preview | The portal can do this step, and so can the preview `az sre` CLI command shown. If the agent waits for an approval on the way, of an agent command or a tool call, `az sre approval approve` or `reject` decides it. |
 | Portal, then CLI | Start in the portal, then finish with the commands shown. |
 | CLI, then portal | Run the command, then finish in the portal, usually to sign in or to set something the CLI can't. |
 | External | The step happens in another service, such as GitHub, PagerDuty or Azure DevOps. |
 
 Steps in the agent's chat, such as asking a question, watching an investigation or approving an
-agent command, are labeled Portal, or CLI in preview: the preview `az sre thread`, `incident` and
-`approval` CLI commands can do them from a terminal (see
-[data-plane-commands.md](data-plane-commands.md)). A chat step stays Portal when it needs
-something those CLI commands can't do yet:
+agent command or a tool call, are labeled Portal, or CLI in preview: the preview `az sre thread`,
+`incident` and `approval` CLI commands can do them from a terminal (see
+[data-plane-commands.md](data-plane-commands.md)). A tool call, such as a connector's send
+operation set to Ask, waits for a tool approval, which `az sre approval approve` decides. A chat
+step stays Portal when it needs something those CLI commands can't do yet:
 
-- a tool approval, such as for a connector's send operation set to Ask, or for a pull request the
-  agent creates;
 - a file attached in chat;
 - a chat option, such as deep investigation;
 - the portal's Team onboarding thread;
-- a result shown only in the portal, such as an answer's Sources or files to download;
+- a result shown only in the portal, such as an answer's Sources;
 - an incident platform other than Azure Monitor, the only one the incident CLI commands were
   checked with.
 
-Two kinds of step outside the chat get the same label, because preview CLI commands read them
-through the agent's own API: whether knowledge files are indexed, which `az sre knowledge list`
-shows, and a scheduled task's runs, which `az sre automation scheduled-task list-runs` lists. Such a
-step stays Portal when it also needs something only the portal does, and its row says what.
+Some steps outside the chat get the same label, because preview CLI commands do them through the
+agent's own API: whether knowledge files are indexed, which `az sre knowledge list` shows; a
+scheduled task's runs, which `az sre automation scheduled-task list-runs` lists; the incidents a
+response plan would match, which `az sre response-plan preview` lists; turning hooks on or off
+for one thread, with `az sre thread hook enable` and `disable`; and the files the agent makes in a
+thread, which `az sre thread download-file` saves. Such a step stays Portal when it also needs
+something only the portal does, and its row says what.
 
 Parts of a tutorial that only describe behavior are left out.
 
@@ -151,9 +153,10 @@ This is the worked example for
 [Set up an incident trigger](https://learn.microsoft.com/azure/sre-agent/response-plan) cover the
 same flow, and their extra fields are included here.
 
-**Summary:** with Azure Monitor, every setup step works from the CLI except previewing matching
-incidents. You follow incidents in the portal, or in preview with the `az sre incident`, `thread`
-and `approval` CLI commands. With PagerDuty or ServiceNow, connect the platform in the portal, then
+**Summary:** with Azure Monitor, every setup step works from the CLI, except that previewing
+matching incidents is in the portal, or in preview with `az sre response-plan preview`. You follow
+incidents in the portal, or in preview with the `az sre incident`, `thread` and `approval` CLI
+commands. With PagerDuty or ServiceNow, connect the platform in the portal, then
 create and manage response plans from the CLI.
 
 The commands below were tested on a new agent on 2026-11-10.
@@ -241,7 +244,7 @@ such as OAuth 2.0, are portal-only.
 | Autonomy level, Review recommended | CLI | `--mode review`. Without it the plan is autonomous, which is also the portal's default. |
 | Alert reinvestigation cooldown | CLI | `--merge-enabled true --merge-window-hours 3`. The portal allows 1 to 24 hours. |
 | Instructions for the subagent | CLI | `--instructions`, `--processing-guide` |
-| Preview matching incidents | Portal | Triggers & response plans (`/views/incidents/triggersAndResponsePlans`). The CLI has no preview. |
+| Preview matching incidents | Portal, or CLI in preview | Triggers & response plans (`/views/incidents/triggersAndResponsePlans`). In preview, `az sre response-plan preview -g "$RG" --agent-name "$AGENT"` with the plan's match options, such as `--priority Sev0 Sev1 --title-contains checkout`, lists the incidents they match, before you create the plan. It was checked with Azure Monitor only. |
 | Create | CLI | `az sre response-plan create` saves the plan. |
 
 Route Sev0 and Sev1 Azure Monitor alerts about the checkout API to the subagent, in review mode:
@@ -306,7 +309,7 @@ az sre response-plan delete -g "$RG" --agent-name "$AGENT" \
 
 | Step | Label | How |
 | --- | --- | --- |
-| Watch the agent investigate and read its findings | Portal, or CLI in preview | Incidents (`/views/incidents`), then the incident's thread. In preview, `az sre incident list -g "$RG" --agent-name "$AGENT"` and `incident show` find the incident's thread, and `az sre thread list-messages` reads it. In Review mode, `az sre approval list` lists the agent commands the agent waits to run, and `approval approve` or `reject` decides one. |
+| Watch the agent investigate and read its findings | Portal, or CLI in preview | Incidents (`/views/incidents`), then the incident's thread. In preview, `az sre incident list -g "$RG" --agent-name "$AGENT"` and `incident show` find the incident's thread, and `az sre thread list-messages` reads it. In Review mode, `az sre approval list` lists the agent commands the agent waits to run and the tool calls it waits to make, and `approval approve` or `reject` decides one. |
 
 ### Troubleshooting
 
@@ -452,7 +455,7 @@ Learn: [Automate incident response](https://learn.microsoft.com/azure/sre-agent/
 | Connect Azure Monitor | CLI | See [Connect your incident platform](#connect-your-incident-platform). |
 | Connect PagerDuty or ServiceNow instead | Portal | See [Connect your incident platform](#connect-your-incident-platform). |
 | Create a response plan: name, severity, title filters, response subagent, Review mode, reinvestigation cooldown | CLI | `az sre response-plan create`, see [Create a response plan](#create-a-response-plan). |
-| Preview matching alerts | Portal | Triggers & response plans (`/views/incidents/triggersAndResponsePlans`). |
+| Preview matching alerts | Portal, or CLI in preview | Triggers & response plans (`/views/incidents/triggersAndResponsePlans`). In preview, `az sre response-plan preview -g "$RG" --agent-name "$AGENT" --name <plan>` lists the incidents a saved plan would match. |
 | Check that the plan is On and in Review mode | CLI | `az sre response-plan list -g "$RG" --agent-name "$AGENT" -o table` |
 | Watch the investigation when an alert fires | Portal, or CLI in preview | Incidents (`/views/incidents`). In preview, `az sre incident list -g "$RG" --agent-name "$AGENT"` lists the incident once its thread appears, and `az sre thread list-messages` reads the thread. |
 
@@ -460,7 +463,8 @@ Learn: [Automate incident response](https://learn.microsoft.com/azure/sre-agent/
 
 Learn: [Automate workflows](https://learn.microsoft.com/azure/sre-agent/automate-workflows).
 **Summary:** Portal, then CLI. The Outlook connector needs the portal. The custom agent and the
-scheduled task work from the CLI.
+scheduled task work from the CLI. Running the task and approving its email work in the portal,
+or in preview with `az sre automation scheduled-task run` and `az sre approval approve`.
 
 | Step | Label | How |
 | --- | --- | --- |
@@ -468,7 +472,7 @@ scheduled task work from the CLI.
 | Create the custom agent with its instructions | CLI | `az sre subagent create`, below. |
 | Give the custom agent the connector's email tool | Portal | Agent Canvas, edit the agent > Choose tools. The tool comes from a connector the CLI can't create. |
 | Schedule a recurring task | CLI | `az sre automation scheduled-task create`, below. |
-| Run the task now and check the run | Portal | Automation (`/views/automation`). `az sre automation scheduled-task show` shows the task definition. In preview, `az sre automation scheduled-task run` starts a run and `list-runs` lists the runs, but this task's email waits for a tool approval, which only the portal decides. |
+| Run the task now and check the run | Portal, or CLI in preview | Automation (`/views/automation`). `az sre automation scheduled-task show` shows the task definition. In preview, `az sre automation scheduled-task run` starts a run and `list-runs` lists the runs. The task's email waits for a tool approval: `az sre approval list -g "$RG" --agent-name "$AGENT"` lists it, with its thread, and `az sre approval approve -g "$RG" --agent-name "$AGENT" --thread-id <thread-id> --approval-id <approval-id>` approves it. |
 | Turn off the task | Portal | Automation > Turn off. |
 | Delete the task | CLI | `az sre automation scheduled-task delete -g "$RG" --agent-name "$AGENT" --name daily-health-report --yes` |
 | Remove the connector | Portal | Connectors. |
@@ -513,8 +517,9 @@ Learn: [Add your team's knowledge](https://learn.microsoft.com/azure/sre-agent/f
 #### Connect source code
 
 Learn: [Connect source code](https://learn.microsoft.com/azure/sre-agent/connect-source-code).
-**Summary:** CLI for GitHub and Azure DevOps tokens and managed identities. GitHub Apps,
-removing repositories and pull requests from chat are in the portal.
+**Summary:** CLI for GitHub and Azure DevOps tokens and managed identities. GitHub Apps and
+removing repositories are in the portal. Pull requests from chat are in the portal, or in preview
+with `az sre thread create` and `az sre approval approve`.
 
 | Step | Label | How |
 | --- | --- | --- |
@@ -522,7 +527,7 @@ removing repositories and pull requests from chat are in the portal.
 | Add an Azure DevOps repository with your account, a managed identity or a PAT | CLI | `az sre repo connect -g "$RG" --agent-name "$AGENT" --repo-url "https://dev.azure.com/<org>/<project>/_git/<repo>"`. The PAT the CLI creates expires after 30 days. Add `--devops-auth-type managed-identity --devops-identity <identity-resource-id>` for a managed identity. |
 | Add a repository with your GitHub App | Portal | Code access (`/views/context/codeAccess`). |
 | Set a display name | CLI | `--display-name`. A separate description needs the portal. |
-| Create a pull request from chat | Portal | New chat. |
+| Create a pull request from chat | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<the change to make>"`. If the agent waits for a tool approval to create the pull request, `az sre approval list -g "$RG" --agent-name "$AGENT"` lists it, and `az sre approval approve -g "$RG" --agent-name "$AGENT" --thread-id <thread-id> --approval-id <approval-id>` approves it. |
 | Remove a repository | Portal | Code access > Delete. `az sre` can't remove repositories. |
 | Update authentication after a PAT expires | CLI | Set `GITHUB_TOKEN` to the new PAT and run `az sre repo connect` again for the same repository URL; it replaces the stored token. For Azure DevOps, run it again before the 30-day PAT expires. |
 | Use GitHub as an MCP server with a custom agent instead | CLI | See [Set up MCP connector](#set-up-mcp-connector). |
@@ -542,7 +547,8 @@ Learn: [Share files and screenshots](https://learn.microsoft.com/azure/sre-agent
 ### Set up Teams connector
 
 Learn: [Set up Teams connector](https://learn.microsoft.com/azure/sre-agent/set-up-teams-connector).
-**Summary:** Portal. The connector needs a Microsoft Teams sign-in.
+**Summary:** Portal. The connector needs a Microsoft Teams sign-in. The test message also works
+in preview with `az sre thread create` and `az sre approval approve`.
 
 | Step | Label | How |
 | --- | --- | --- |
@@ -550,7 +556,7 @@ Learn: [Set up Teams connector](https://learn.microsoft.com/azure/sre-agent/set-
 | Sign in to Microsoft Teams | Portal | Same wizard. |
 | Copy the channel link | External | Microsoft Teams: the channel's **...** > Get link to channel. |
 | Paste the channel link, choose the managed identity and add the connector | Portal | Same wizard. |
-| Post a test message | Portal | New chat. |
+| Post a test message | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<ask the agent to post a test message>"`. If the post waits for a tool approval, `az sre approval list -g "$RG" --agent-name "$AGENT"` lists it, and `az sre approval approve -g "$RG" --agent-name "$AGENT" --thread-id <thread-id> --approval-id <approval-id>` approves it. |
 | Edit the connector | Portal | Connectors, the connector's **...** > Edit connector. |
 | Delete the connector | CLI | `az sre connector delete -g "$RG" --agent-name "$AGENT" --name <connector> --yes` |
 
@@ -575,13 +581,14 @@ Learn: [Run a deep investigation](https://learn.microsoft.com/azure/sre-agent/tu
 ### Set up an incident trigger
 
 Learn: [Set up an incident trigger](https://learn.microsoft.com/azure/sre-agent/response-plan).
-**Summary:** CLI, except the incidents preview.
+**Summary:** CLI. The incidents preview is in the portal, or in preview with
+`az sre response-plan preview`.
 
 | Step | Label | How |
 | --- | --- | --- |
 | Delete the quickstart response plan if it's on | CLI | See [Remove the quickstart plan](#remove-the-quickstart-plan). |
 | Create the response plan: name, severity or priority, impacted service, incident type, title keyword, subagent, autonomy level, cooldown | CLI | See [Create a response plan](#create-a-response-plan). |
-| Preview matching incidents | Portal | Triggers & response plans (`/views/incidents/triggersAndResponsePlans`). |
+| Preview matching incidents | Portal, or CLI in preview | Triggers & response plans (`/views/incidents/triggersAndResponsePlans`). In preview, `az sre response-plan preview -g "$RG" --agent-name "$AGENT" --name <plan>` lists the incidents a saved plan would match, and with the plan's match options instead of `--name`, those a plan you haven't created yet would match. It was checked with Azure Monitor only. |
 | Turn a plan off and on | CLI | `az sre response-plan disable` and `enable`, see [Change a response plan](#change-a-response-plan). |
 | Check the plan in the grid | CLI | `az sre response-plan list -g "$RG" --agent-name "$AGENT" -o table` |
 | Edit or delete a plan | CLI | `az sre response-plan update` and `delete`, see [Change a response plan](#change-a-response-plan). |
@@ -720,8 +727,8 @@ the portal.
 ### Create and manage hooks
 
 Learn: [Create and manage hooks in the portal](https://learn.microsoft.com/azure/sre-agent/create-manage-hooks-ui).
-**Summary:** CLI for hooks on the whole agent. Hooks on one subagent and per-thread toggles are
-in the portal.
+**Summary:** CLI for hooks on the whole agent. Hooks on one subagent are in the portal. Per-thread
+toggles are in the portal, or in preview with `az sre thread hook enable` and `disable`.
 
 | Step | Label | How |
 | --- | --- | --- |
@@ -731,7 +738,7 @@ in the portal.
 | Edit a hook | CLI | Run `az sre hook create` again with `--overwrite true`. |
 | Delete a hook | CLI | `az sre hook delete -g "$RG" --agent-name "$AGENT" --name require-table-format --yes` |
 | Add a Stop hook to one subagent | Portal | Agent Canvas, the subagent > Manage Hooks. `az sre subagent create --pre-tool-use-script-file` adds only a script that runs before every tool call. |
-| Turn hooks on or off for one thread | Portal | The chat's **+** > Manage Hooks. |
+| Turn hooks on or off for one thread | Portal, or CLI in preview | The chat's **+** > Manage Hooks. In preview, `az sre thread hook list -g "$RG" --agent-name "$AGENT" --thread-id <thread-id>` lists the hooks that apply to the thread, with `isActive`, and `az sre thread hook enable` or `disable` with `--thread-id <thread-id> --name <hook>` turns one on or off. |
 
 ```bash
 cat > require-table-format.json <<'JSON'
@@ -842,12 +849,13 @@ Learn: [Install a plugin from URL](https://learn.microsoft.com/azure/sre-agent/i
 ### Use code interpreter
 
 Learn: [Use code interpreter](https://learn.microsoft.com/azure/sre-agent/use-code-interpreter).
-**Summary:** Portal.
+**Summary:** Portal. Asking and downloading the files also work in preview with
+`az sre thread create` and `az sre thread download-file`.
 
 | Step | Label | How |
 | --- | --- | --- |
 | Turn on Early access to features | Portal | Settings > General (`/views/settings/general`). |
-| Ask for computation, download files and create charts and PDF reports | Portal | New chat. |
+| Ask for computation, download files and create charts and PDF reports | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<request>"` asks, and `az sre thread download-file -g "$RG" --agent-name "$AGENT" --thread-id <thread-id> --name <the file's name or link> --file <path>` saves a file the agent made, such as a chart image or a PDF report. |
 
 ### Create a subagent
 
@@ -996,13 +1004,14 @@ Learn: [Set up Azure DevOps connector](https://learn.microsoft.com/azure/sre-age
 ### Set up Outlook connector
 
 Learn: [Set up Outlook connector](https://learn.microsoft.com/azure/sre-agent/outlook-connector).
-**Summary:** Portal. The connector needs an Outlook sign-in.
+**Summary:** Portal. The connector needs an Outlook sign-in. The test email also works in preview
+with `az sre thread create` and `az sre approval approve`.
 
 | Step | Label | How |
 | --- | --- | --- |
 | Add the Office 365 Outlook connector and sign in | Portal | Connectors (`/views/extensions/connectors`) > Add connector > Office 365 Outlook. |
 | Choose the managed identity and add the connector | Portal | Same wizard. |
-| Send a test email | Portal | New chat. |
+| Send a test email | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<ask the agent to send a test email>"`. If the email waits for a tool approval, `az sre approval list -g "$RG" --agent-name "$AGENT"` lists it, and `az sre approval approve -g "$RG" --agent-name "$AGENT" --thread-id <thread-id> --approval-id <approval-id>` approves it. |
 | Edit or delete the connector | Portal | Connectors, the connector's **...** menu. |
 
 `az sre connector create` doesn't create Outlook connectors and points to the portal. The
@@ -1040,13 +1049,15 @@ Learn: [Set up SRE Agent MCP server](https://learn.microsoft.com/azure/sre-agent
 
 Learn: [Set up a managed connector](https://learn.microsoft.com/azure/sre-agent/setup-managed-connector).
 **Summary:** Portal, or the tutorial's REST calls with a portal sign-in for OAuth connectors.
+Using the connector in chat also works in preview with `az sre thread create` and
+`az sre approval approve`.
 
 | Step | Label | How |
 | --- | --- | --- |
 | Pick a connector and sign in | Portal | Connectors (`/views/extensions/connectors`) > Add connector. |
 | Set up tools: choose operations, lock parameters, set Allow or Ask | Portal | Same wizard. |
 | Review and create | Portal | Same wizard. |
-| Use the connector in chat | Portal | New chat. |
+| Use the connector in chat | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<a request that uses the connector>"`. An operation set to Ask waits for a tool approval: `az sre approval list -g "$RG" --agent-name "$AGENT"` lists it, and `az sre approval approve -g "$RG" --agent-name "$AGENT" --thread-id <thread-id> --approval-id <approval-id>` approves it. |
 | Edit or delete the connector | Portal | Connectors. |
 | Use the REST API instead | CLI, then portal | The tutorial's `curl` calls, with a token from `az account get-access-token --resource https://azuresre.dev`. OAuth connectors still need the portal to sign in. |
 
@@ -1071,14 +1082,15 @@ GitLab are in the portal.
 
 Learn: [Connect a notification service](https://learn.microsoft.com/azure/sre-agent/connect-notification-service).
 **Summary:** Portal. Outlook, Teams, Gmail and Viva Engage connect through managed connectors,
-which `az sre` doesn't create.
+which `az sre` doesn't create. Sending and approving a message also works in preview with
+`az sre thread create` and `az sre approval approve`.
 
 | Step | Label | How |
 | --- | --- | --- |
 | Add the connector from the Notification tab | Portal | Connectors (`/views/extensions/connectors`) > Add connector > Notification. |
 | Sign in | Portal | Same wizard. |
 | Enable the send or post operation, set it to Ask and lock the destination | Portal | Same wizard. |
-| Ask the agent to send a message, then approve it | Portal | New chat. |
+| Ask the agent to send a message, then approve it | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<ask the agent to send a message>"`. The send waits for a tool approval: `az sre approval list -g "$RG" --agent-name "$AGENT"` lists it, and `az sre approval approve -g "$RG" --agent-name "$AGENT" --thread-id <thread-id> --approval-id <approval-id>` approves it. |
 
 ### Connect a telemetry source
 

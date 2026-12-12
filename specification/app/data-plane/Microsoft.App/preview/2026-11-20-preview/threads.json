@@ -53,6 +53,48 @@
   },
   "tags": [],
   "paths": {
+    "/api/files/{threadId}/{filePath}": {
+      "get": {
+        "operationId": "ThreadFiles_Get",
+        "description": "Download a file the agent made in a thread, such as a chart or a draft. A missing file or thread returns 404.",
+        "produces": [
+          "application/octet-stream",
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "threadId",
+            "in": "path",
+            "description": "The thread's ID, a GUID.",
+            "required": true,
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "name": "filePath",
+            "in": "path",
+            "description": "The file's name, or its path in the thread, such as tmp/ThreadFiles/<thread-id>/<file>.",
+            "required": true,
+            "type": "string",
+            "x-ms-skip-url-encoding": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file's content.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
     "/api/v1/{executionType}/{threadId}/{executionId}/action": {
       "post": {
         "operationId": "Executions_Act",
@@ -198,6 +240,35 @@
         }
       }
     },
+    "/api/v1/agentmemory/document/{fileName}": {
+      "delete": {
+        "operationId": "AgentMemory_DeleteFile",
+        "description": "Delete a file from the agent's memory, such as one uploaded with POST /api/v1/agentmemory/upload. A file that isn't there returns 404 with {\"error\": \"...\"}.",
+        "parameters": [
+          {
+            "name": "fileName",
+            "in": "path",
+            "description": "The file's name, as the list of files gives it.",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the service did.",
+            "schema": {
+              "$ref": "#/definitions/ServiceMessage"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
     "/api/v1/agentmemory/documents": {
       "get": {
         "operationId": "AgentMemory_Search",
@@ -293,6 +364,27 @@
         }
       }
     },
+    "/api/v1/agentmemory/rebuildIndex": {
+      "post": {
+        "operationId": "AgentMemory_RebuildIndex",
+        "description": "Index the documents in the agent's memory again. Any body is ignored.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "What the service did.",
+            "schema": {
+              "$ref": "#/definitions/ServiceMessage"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
     "/api/v1/agentmemory/status": {
       "get": {
         "operationId": "AgentMemory_GetStatus",
@@ -303,6 +395,214 @@
             "description": "The memory's settings.",
             "schema": {
               "$ref": "#/definitions/MemoryStatus"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agents/{agentId}/reports": {
+      "get": {
+        "operationId": "LiveReports_List",
+        "description": "List the agent's live reports. The list isn't wrapped in an object.",
+        "parameters": [
+          {
+            "name": "agentId",
+            "in": "path",
+            "description": "The agent's name.",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The reports.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/LiveReport"
+              }
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agents/{agentId}/reports/{reportId}": {
+      "get": {
+        "operationId": "LiveReports_Get",
+        "description": "Get a live report, with its current version's HTML. An unknown report returns 404.",
+        "parameters": [
+          {
+            "name": "agentId",
+            "in": "path",
+            "description": "The agent's name.",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "reportId",
+            "in": "path",
+            "description": "The report's ID, such as livereport-<GUID>.",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The report.",
+            "schema": {
+              "$ref": "#/definitions/LiveReportWithHtml"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agents/{agentId}/reports/{reportId}/versions": {
+      "get": {
+        "operationId": "LiveReports_ListVersions",
+        "description": "List a live report's versions, without their HTML. The list isn't wrapped in an object.",
+        "parameters": [
+          {
+            "name": "agentId",
+            "in": "path",
+            "description": "The agent's name.",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "reportId",
+            "in": "path",
+            "description": "The report's ID, such as livereport-<GUID>.",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The versions.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/LiveReportVersion"
+              }
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agents/{agentId}/reports/{reportId}/versions/{versionNumber}": {
+      "get": {
+        "operationId": "LiveReports_GetVersion",
+        "description": "Get a version of a live report, with its HTML. A version the report doesn't have returns 404.",
+        "parameters": [
+          {
+            "name": "agentId",
+            "in": "path",
+            "description": "The agent's name.",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "reportId",
+            "in": "path",
+            "description": "The report's ID, such as livereport-<GUID>.",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "versionNumber",
+            "in": "path",
+            "description": "The version's number, from 1.",
+            "required": true,
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version.",
+            "schema": {
+              "$ref": "#/definitions/LiveReportVersionWithHtml"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/approvals/{threadId}/{approvalId}/decision": {
+      "post": {
+        "operationId": "Approvals_Decide",
+        "description": "Decide a tool approval: {\"status\", \"user\", \"scope\", \"approveScope\"}. For a Pending approval, status Approved or Cancelled returned 200, Authorized returned 500, and Rejected and other words returned 400. The SRE Agent portal sends Authorized for an approval waiting for authorization, with the x-sreagent-obo-scope header; no such approval was seen live. scope must be the approval's oboTokenScope (400 otherwise). approveScope is none, or thread, which added the approval's promotionPattern to the thread's permissions; for an approval without one, thread returned 200 and saved nothing. The service stored user as both decisionUser.userId and decisionUser.displayName in the record. A decided approval returned 409, and an unknown one 404.",
+        "parameters": [
+          {
+            "name": "threadId",
+            "in": "path",
+            "description": "The thread's ID, a GUID.",
+            "required": true,
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "name": "approvalId",
+            "in": "path",
+            "description": "The approval's ID, a GUID.",
+            "required": true,
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "name": "x-sreagent-obo-scope",
+            "in": "header",
+            "description": "The scope of the caller's permissions, which the SRE Agent portal sends for an approval waiting for authorization. Not seen live.",
+            "required": false,
+            "type": "string",
+            "x-ms-client-name": "oboScope"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "description": "The decision.",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The decision.",
+            "schema": {
+              "$ref": "#/definitions/ToolApprovalDecision"
             }
           },
           "default": {
@@ -543,6 +843,44 @@
         }
       }
     },
+    "/api/v1/threads/{threadId}/agentMode": {
+      "post": {
+        "operationId": "Threads_SetMode",
+        "description": "Change the mode the agent works in on a thread, from its next message on. On an agent in review mode, Autonomous returns 400. A missing thread returns 404.",
+        "parameters": [
+          {
+            "name": "threadId",
+            "in": "path",
+            "description": "The thread's ID, a GUID.",
+            "required": true,
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SetThreadModeRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The thread.",
+            "schema": {
+              "$ref": "#/definitions/Thread"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
     "/api/v1/threads/{threadId}/cancel": {
       "post": {
         "operationId": "Threads_Cancel",
@@ -566,6 +904,110 @@
             "description": "\"Cancellation in progress\".",
             "schema": {
               "type": "string"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/threads/{threadId}/hooks": {
+      "get": {
+        "operationId": "ThreadHookRoutes_List",
+        "description": "List the hooks that apply to a thread: the agent's hooks and its required system hooks, each with whether it runs in the thread. The list is wrapped in hooks, not value. A missing thread returns 404.",
+        "parameters": [
+          {
+            "name": "threadId",
+            "in": "path",
+            "description": "The thread's ID, a GUID.",
+            "required": true,
+            "type": "string",
+            "format": "uuid"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The thread's hooks.",
+            "schema": {
+              "$ref": "#/definitions/ThreadHooks"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/threads/{threadId}/hooks/{hookName}/activate": {
+      "post": {
+        "operationId": "ThreadHookRoutes_Activate",
+        "description": "Turn a hook on for one thread: an on-demand hook, or an always-on hook turned off before. Turning on a required hook changes nothing. The name ignores case. An unknown hook returns 404 with {\"error\": \"...\"}.",
+        "parameters": [
+          {
+            "name": "threadId",
+            "in": "path",
+            "description": "The thread's ID, a GUID.",
+            "required": true,
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "name": "hookName",
+            "in": "path",
+            "description": "The hook's name.",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the service did.",
+            "schema": {
+              "$ref": "#/definitions/ServiceMessage"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/threads/{threadId}/hooks/{hookName}/deactivate": {
+      "post": {
+        "operationId": "ThreadHookRoutes_Deactivate",
+        "description": "Turn a hook off for one thread: an always-on hook, or an on-demand hook turned on before. A required hook returns 400. The name ignores case. An unknown hook returns 404 with {\"error\": \"...\"}.",
+        "parameters": [
+          {
+            "name": "threadId",
+            "in": "path",
+            "description": "The thread's ID, a GUID.",
+            "required": true,
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "name": "hookName",
+            "in": "path",
+            "description": "The hook's name.",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the service did.",
+            "schema": {
+              "$ref": "#/definitions/ServiceMessage"
             }
           },
           "default": {
@@ -945,6 +1387,67 @@
           }
         }
       }
+    },
+    "/api/v2/incidentManagement/incidentFilters/{filterName}": {
+      "get": {
+        "operationId": "IncidentManagement_GetIncidentFilter",
+        "description": "Get a response plan's filter. An unknown name returns 404.",
+        "parameters": [
+          {
+            "name": "filterName",
+            "in": "path",
+            "description": "The response plan's name.",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The filter.",
+            "schema": {
+              "$ref": "#/definitions/IncidentFilter"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/incidentManagement/incidents/query": {
+      "post": {
+        "operationId": "IncidentManagement_QueryIncidents",
+        "description": "List the incidents on the agent's incident platform that a filter or keywords match. {\"Filter\": {...}} takes a response plan's match criteria, such as priorities, titleContains and titleNotContains, and an empty filter matched every incident. With a Filter, even an empty one, Keywords was ignored; without one, {\"Keywords\": [...]} matched only the first keyword, against the title, ignoring case. Neither Keywords nor Filter returns 400 \"Invalid query request\", and a null Filter 400 \"Invalid incident filter document\"; an unknown filter field, such as azMonitorFilterSettings, returns 400 \"Unknown incident filter properties: <fields>\"; Keywords as a string returns 500. Other fields: DurationInDays, Statuses, PageNumber and PageSize. PageSize 5000 worked, PageSize 0 or a PageNumber below 1 got the default, and totalCount counted the incidents up to the end of the page asked for. Without an incident platform, a query with either returns 500 \"Failed to query incidents\". With Azure Monitor as the platform, alertId and targetResourceType were ignored, targetResource matched no incident, and Statuses [\"closed\"] returned the incidents whose status read acknowledged.",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "description": "The query.",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of incidents, newest first in every live check, from one page to the next too.",
+            "schema": {
+              "$ref": "#/definitions/IncidentQueryResult"
+            }
+          },
+          "default": {
+            "description": "An error. See the service description for the shapes the service really returns.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        }
+      }
     }
   },
   "definitions": {
@@ -1221,6 +1724,44 @@
       },
       "additionalProperties": {}
     },
+    "IncidentFilter": {
+      "type": "object",
+      "description": "A response plan's filter, as the agent's API returns it.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "properties": {
+          "type": "object",
+          "description": "The plan's match criteria and settings.",
+          "additionalProperties": {}
+        }
+      },
+      "additionalProperties": {}
+    },
+    "IncidentQueryResult": {
+      "type": "object",
+      "description": "Incidents on the agent's incident platform.",
+      "properties": {
+        "items": {
+          "type": "array",
+          "description": "The incidents as the platform gives them, such as Azure Monitor alerts with id, title, status, priority and createdAt.",
+          "items": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "totalCount": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Not the number of matching incidents: it counted the incidents up to the end of the page asked for."
+        }
+      },
+      "additionalProperties": {}
+    },
     "IndexerStatus": {
       "type": "object",
       "description": "The indexer that adds documents to the agent's memory.",
@@ -1233,6 +1774,112 @@
           "type": "object",
           "description": "The last indexing run: its status, start and end times, and the documents it processed and failed.",
           "additionalProperties": {}
+        }
+      },
+      "additionalProperties": {}
+    },
+    "LiveReport": {
+      "type": "object",
+      "description": "A live report: a web page the agent wrote, which can query the agent's connectors each time it's opened.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "livereport-<GUID>."
+        },
+        "agentId": {
+          "type": "string",
+          "description": "The agent's name."
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "currentVersionNumber": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "authoringThreadId": {
+          "type": "string",
+          "description": "The thread where the agent wrote the report."
+        },
+        "hasThumbnail": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": {}
+    },
+    "LiveReportVersion": {
+      "type": "object",
+      "description": "A version of a live report, as the agent saved it.",
+      "properties": {
+        "versionNumber": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdByUserId": {
+          "type": "string",
+          "description": "agent for a version the agent saved."
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": {}
+    },
+    "LiveReportVersionWithHtml": {
+      "type": "object",
+      "description": "A version of a live report, with its HTML.",
+      "properties": {
+        "versionNumber": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdByUserId": {
+          "type": "string",
+          "description": "agent for a version the agent saved."
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "html": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": {}
+    },
+    "LiveReportWithHtml": {
+      "type": "object",
+      "description": "A live report, with its current version's HTML.",
+      "properties": {
+        "report": {
+          "$ref": "#/definitions/LiveReport"
+        },
+        "currentHtml": {
+          "type": "string"
         }
       },
       "additionalProperties": {}
@@ -1311,7 +1958,7 @@
     },
     "Message": {
       "type": "object",
-      "description": "A message in a thread. Besides text, a message has one field per kind of content, such as approval, azCliExecution, kubectlExecution, psqlExecution, mcpToolExecution, hookExecution, terminalResult, skillReadResult and userQuestion (a question the agent asked, with its options and status).",
+      "description": "A message in a thread. Besides text, a message has one field per kind of content, such as approval (a tool approval), azCliExecution, kubectlExecution, psqlExecution, mcpToolExecution, hookExecution, terminalResult, skillReadResult, fileWriteResult (a file the agent wrote, with its path) and userQuestion (a question the agent asked, with its options and status).",
       "properties": {
         "id": {
           "type": "string",
@@ -1418,6 +2065,28 @@
       },
       "required": [
         "text"
+      ]
+    },
+    "ServiceMessage": {
+      "type": "object",
+      "description": "What the service says it did.",
+      "properties": {
+        "message": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": {}
+    },
+    "SetThreadModeRequest": {
+      "type": "object",
+      "properties": {
+        "agentMode": {
+          "$ref": "#/definitions/ThreadMode",
+          "description": "The thread's new mode."
+        }
+      },
+      "required": [
+        "agentMode"
       ]
     },
     "StartMessage": {
@@ -1543,6 +2212,51 @@
       },
       "additionalProperties": {}
     },
+    "ThreadHook": {
+      "type": "object",
+      "description": "A hook as it applies to one thread.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "eventType": {
+          "type": "string",
+          "description": "For example PreToolUse, PostToolUse or Stop."
+        },
+        "activationMode": {
+          "type": "string",
+          "description": "required, always or ondemand. A required hook, such as the five system__ hooks, can't be turned off."
+        },
+        "description": {
+          "type": "string"
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether the hook runs in this thread."
+        },
+        "isSystemHook": {
+          "type": "boolean"
+        },
+        "canModify": {
+          "type": "boolean",
+          "description": "Whether the hook can be turned on or off."
+        }
+      },
+      "additionalProperties": {}
+    },
+    "ThreadHooks": {
+      "type": "object",
+      "description": "A thread's hooks. The list isn't paged.",
+      "properties": {
+        "hooks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ThreadHook"
+          }
+        }
+      },
+      "additionalProperties": {}
+    },
     "ThreadList": {
       "type": "object",
       "properties": {
@@ -1553,6 +2267,82 @@
           }
         }
       }
+    },
+    "ThreadMode": {
+      "type": "string",
+      "description": "How the agent works on a thread: Review waits for approval before actions such as Azure CLI writes, Autonomous acts without asking, and ReadOnly only reads.",
+      "enum": [
+        "Review",
+        "Autonomous",
+        "ReadOnly"
+      ],
+      "x-ms-enum": {
+        "name": "ThreadMode",
+        "modelAsString": false
+      }
+    },
+    "ToolApproval": {
+      "type": "object",
+      "description": "A tool approval, as a message's approval field holds it: a tool call the agent waits to make, such as an Azure CLI write under a permission rule that says ask, or one already decided. The message's record shows the decision.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "threadId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "description": "Pending while the agent waits, then Approved or Cancelled. A record with the all-zero ID and status Authorized notes that a command ran with someone's permissions."
+        },
+        "description": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string",
+          "description": "The command, for a tool that runs an Azure CLI command."
+        },
+        "display": {
+          "type": "object",
+          "description": "The tool (toolName) and its parameters, each with name, value and whether it's redacted or truncated.",
+          "additionalProperties": {}
+        },
+        "oboTokenScope": {
+          "type": "string",
+          "description": "The scope a decision must name."
+        },
+        "promotionPattern": {
+          "type": "string",
+          "description": "What approving it for the thread allows from then on, such as RunAzCliWriteCommands(*az tag *)."
+        },
+        "perInvocationApproval": {
+          "type": "boolean",
+          "description": "Whether each call needs its own approval, so it can't be allowed for the thread."
+        },
+        "createdTimestamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "decisionTimestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "additionalProperties": {}
+    },
+    "ToolApprovalDecision": {
+      "type": "object",
+      "description": "The decision, with who made it. Its decisionTimestamp isn't when the decision was made; the thread's approval records have that.",
+      "properties": {
+        "status": {
+          "type": "string"
+        },
+        "decisionMakerName": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": {}
     }
   },
   "parameters": {}

@@ -83,6 +83,19 @@ model RenameThreadRequest {
   title: string;
 }
 
+/** How the agent works on a thread: Review waits for approval before actions such as Azure CLI writes, Autonomous acts without asking, and ReadOnly only reads. */
+union ThreadMode {
+  "Review",
+  "Autonomous",
+  "ReadOnly",
+}
+
+// On an agent in review mode, Review or ReadOnly; Autonomous returned 400. The service ignores case.
+model SetThreadModeRequest {
+  /** The thread's new mode. */
+  agentMode: ThreadMode;
+}
+
 /** An incident to open as a thread. */
 model CreateIncidentRequest {
   /** The incident's title. */
@@ -147,7 +160,7 @@ model AttentionItemList {
   value?: AttentionItem[];
 }
 
-/** A message in a thread. Besides text, a message has one field per kind of content, such as approval, azCliExecution, kubectlExecution, psqlExecution, mcpToolExecution, hookExecution, terminalResult, skillReadResult and userQuestion (a question the agent asked, with its options and status). */
+/** A message in a thread. Besides text, a message has one field per kind of content, such as approval (a tool approval), azCliExecution, kubectlExecution, psqlExecution, mcpToolExecution, hookExecution, terminalResult, skillReadResult, fileWriteResult (a file the agent wrote, with its path) and userQuestion (a question the agent asked, with its options and status). */
 model Message {
   @format("uuid") id?: string;
   timeStamp?: utcDateTime;
@@ -378,6 +391,151 @@ model ConnectorStatus {
   ...Record<unknown>;
 }
 
+/** A hook as it applies to one thread. */
+model ThreadHook {
+  name?: string;
+
+  /** For example PreToolUse, PostToolUse or Stop. */
+  eventType?: string;
+
+  /** required, always or ondemand. A required hook, such as the five system__ hooks, can't be turned off. */
+  activationMode?: string;
+
+  description?: string;
+
+  /** Whether the hook runs in this thread. */
+  isActive?: boolean;
+
+  isSystemHook?: boolean;
+
+  /** Whether the hook can be turned on or off. */
+  canModify?: boolean;
+
+  ...Record<unknown>;
+}
+
+/** A thread's hooks. The list isn't paged. */
+model ThreadHooks {
+  hooks?: ThreadHook[];
+  ...Record<unknown>;
+}
+
+/** What the service says it did. */
+model ServiceMessage {
+  message?: string;
+  ...Record<unknown>;
+}
+
+// Seen live on 2026-12-09: a permission rule that says ask for RunAzCliWriteCommands made each Azure CLI write a
+// record like this, and a decision with the scope the record names worked. GET /api/v1/approvals/{threadId} lists a
+// thread's records too, with a record for each attempt to run a command with someone's permissions (all-zero ID,
+// status Authorized).
+/** A tool approval, as a message's approval field holds it: a tool call the agent waits to make, such as an Azure CLI write under a permission rule that says ask, or one already decided. The message's record shows the decision. */
+model ToolApproval {
+  @format("uuid") id?: string;
+  threadId?: string;
+
+  /** Pending while the agent waits, then Approved or Cancelled. A record with the all-zero ID and status Authorized notes that a command ran with someone's permissions. */
+  status?: string;
+
+  description?: string;
+
+  /** The command, for a tool that runs an Azure CLI command. */
+  command?: string;
+
+  /** The tool (toolName) and its parameters, each with name, value and whether it's redacted or truncated. */
+  display?: Record<unknown>;
+
+  /** The scope a decision must name. */
+  oboTokenScope?: string;
+
+  /** What approving it for the thread allows from then on, such as RunAzCliWriteCommands(*az tag *). */
+  promotionPattern?: string;
+
+  /** Whether each call needs its own approval, so it can't be allowed for the thread. */
+  perInvocationApproval?: boolean;
+
+  createdTimestamp?: utcDateTime;
+  decisionTimestamp?: utcDateTime;
+  ...Record<unknown>;
+}
+
+/** The decision, with who made it. Its decisionTimestamp isn't when the decision was made; the thread's approval records have that. */
+model ToolApprovalDecision {
+  status?: string;
+  decisionMakerName?: string;
+  ...Record<unknown>;
+}
+
+/** Incidents on the agent's incident platform. */
+model IncidentQueryResult {
+  /** The incidents as the platform gives them, such as Azure Monitor alerts with id, title, status, priority and createdAt. */
+  items?: Record<unknown>[];
+
+  /** Not the number of matching incidents: it counted the incidents up to the end of the page asked for. */
+  totalCount?: int32;
+
+  ...Record<unknown>;
+}
+
+/** A response plan's filter, as the agent's API returns it. */
+model IncidentFilter {
+  name?: string;
+  type?: string;
+
+  /** The plan's match criteria and settings. */
+  properties?: Record<unknown>;
+
+  ...Record<unknown>;
+}
+
+/** A live report: a web page the agent wrote, which can query the agent's connectors each time it's opened. */
+model LiveReport {
+  /** livereport-<GUID>. */
+  id?: string;
+
+  /** The agent's name. */
+  agentId?: string;
+
+  name?: string;
+  description?: string;
+  createdAt?: utcDateTime;
+  updatedAt?: utcDateTime;
+  currentVersionNumber?: int32;
+
+  /** The thread where the agent wrote the report. */
+  authoringThreadId?: string;
+
+  hasThumbnail?: boolean;
+  ...Record<unknown>;
+}
+
+/** A live report, with its current version's HTML. */
+model LiveReportWithHtml {
+  report?: LiveReport;
+  currentHtml?: string;
+  ...Record<unknown>;
+}
+
+/** A version of a live report, as the agent saved it. */
+model LiveReportVersion {
+  versionNumber?: int32;
+  createdAt?: utcDateTime;
+
+  /** agent for a version the agent saved. */
+  createdByUserId?: string;
+
+  name?: string;
+  description?: string;
+  ...Record<unknown>;
+}
+
+/** A version of a live report, with its HTML. */
+model LiveReportVersionWithHtml {
+  ...LiveReportVersion;
+  html?: string;
+}
+
 @route("/api/v1/threads")
 interface Threads {
   /**
@@ -500,6 +658,23 @@ interface Threads {
     @body body: RenameThreadRequest,
   ): Thread | NoContentResponse | ErrorResponse;
 
+  // Live on 2026-12-09: a new conversation thread's agentMode was null, the agent's own mode. Setting the agent's own
+  // mode left it null; setting another one stored it. A mode set right after create came too late for the first
+  // message, and the create request ignored an agentMode in its body.
+  /**
+   * Change the mode the agent works in on a thread, from its next message on. On an agent in review mode, Autonomous returns 400. A missing thread returns 404.
+   * @returns The thread.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/{threadId}/agentMode")
+  @post
+  setMode(
+    /** The thread's ID, a GUID. */
+    @path @format("uuid") threadId: string,
+
+    @body body: SetThreadModeRequest,
+  ): Thread | ErrorResponse;
+
   /**
    * Open an incident as a thread with source Incident. It opens with the agent's message giving the title, the description and any incident ID, and the agent starts on it. A missing title or description returns 400 with problem details. The Location header holds an internal address; use the body's id.
    * @returns The new thread.
@@ -549,6 +724,78 @@ interface ThreadMessages {
     @statusCode statusCode: 201;
     @body body: Message;
   } | ErrorResponse;
+}
+
+// Checked against a running agent on 2026-12-09, with an on-demand hook, an always-on hook and the system hooks.
+@route("/api/v1/threads/{threadId}/hooks")
+interface ThreadHookRoutes {
+  /**
+   * List the hooks that apply to a thread: the agent's hooks and its required system hooks, each with whether it runs in the thread. The list is wrapped in hooks, not value. A missing thread returns 404.
+   * @returns The thread's hooks.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @get
+  list(
+    /** The thread's ID, a GUID. */
+    @path @format("uuid") threadId: string,
+  ): ThreadHooks | ErrorResponse;
+
+  /**
+   * Turn a hook on for one thread: an on-demand hook, or an always-on hook turned off before. Turning on a required hook changes nothing. The name ignores case. An unknown hook returns 404 with {"error": "..."}.
+   * @returns What the service did.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/{hookName}/activate")
+  @post
+  activate(
+    /** The thread's ID, a GUID. */
+    @path @format("uuid") threadId: string,
+
+    /** The hook's name. */
+    @path hookName: string,
+  ): ServiceMessage | ErrorResponse;
+
+  /**
+   * Turn a hook off for one thread: an always-on hook, or an on-demand hook turned on before. A required hook returns 400. The name ignores case. An unknown hook returns 404 with {"error": "..."}.
+   * @returns What the service did.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/{hookName}/deactivate")
+  @post
+  deactivate(
+    /** The thread's ID, a GUID. */
+    @path @format("uuid") threadId: string,
+
+    /** The hook's name. */
+    @path hookName: string,
+  ): ServiceMessage | ErrorResponse;
+}
+
+// Checked against a running agent on 2026-12-09, 2026-12-10 and 2026-12-11: the agent's Azure CLI writes under a
+// permission rule that says ask, approved, rejected and approved for the thread, and the route's errors.
+@route("/api/v1/approvals/{threadId}")
+interface Approvals {
+  /**
+   * Decide a tool approval: {"status", "user", "scope", "approveScope"}. For a Pending approval, status Approved or Cancelled returned 200, Authorized returned 500, and Rejected and other words returned 400. The SRE Agent portal sends Authorized for an approval waiting for authorization, with the x-sreagent-obo-scope header; no such approval was seen live. scope must be the approval's oboTokenScope (400 otherwise). approveScope is none, or thread, which added the approval's promotionPattern to the thread's permissions; for an approval without one, thread returned 200 and saved nothing. The service stored user as both decisionUser.userId and decisionUser.displayName in the record. A decided approval returned 409, and an unknown one 404.
+   * @returns The decision.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/{approvalId}/decision")
+  @post
+  decide(
+    /** The thread's ID, a GUID. */
+    @path @format("uuid") threadId: string,
+
+    /** The approval's ID, a GUID. */
+    @path @format("uuid") approvalId: string,
+
+    /** The scope of the caller's permissions, which the SRE Agent portal sends for an approval waiting for authorization. Not seen live. */
+    @header("x-sreagent-obo-scope") oboScope?: string,
+
+    // Declared open-ended. {} returned 400 naming status, user and scope; approveScope is optional.
+    /** The decision. */
+    @body body: Record<unknown>,
+  ): ToolApprovalDecision | ErrorResponse;
 }
 
 // The bodies, the x-sreagent-obo-scope header, the status codes and the response shapes were checked against a
@@ -674,6 +921,27 @@ interface AgentMemory {
     /** Only files whose names start with this, such as knowledge_ for the files of knowledge sources. */
     @query prefix?: string,
   ): MemoryFiles | ErrorResponse;
+
+  /**
+   * Index the documents in the agent's memory again. Any body is ignored.
+   * @returns What the service did.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/rebuildIndex")
+  @post
+  rebuildIndex(): ServiceMessage | ErrorResponse;
+
+  /**
+   * Delete a file from the agent's memory, such as one uploaded with POST /api/v1/agentmemory/upload. A file that isn't there returns 404 with {"error": "..."}.
+   * @returns What the service did.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/document/{fileName}")
+  @delete
+  deleteFile(
+    /** The file's name, as the list of files gives it. */
+    @path fileName: string,
+  ): ServiceMessage | ErrorResponse;
 }
 
 @route("/api/v1/scheduledtasks")
@@ -751,4 +1019,122 @@ interface Connectors {
     /** The connector's name. */
     @path connectorName: string,
   ): ConnectorStatus | ErrorResponse;
+}
+
+// Checked against a running agent on 2026-12-09. The agent's replies link a file as /api/files/<path>, which returns
+// 400 as written; the path after /api/files/ works after the thread's ID, with its slashes unescaped (an escaped one
+// returns 400), and so does the file's name alone.
+@route("/api/files/{threadId}/{+filePath}")
+interface ThreadFiles {
+  /**
+   * Download a file the agent made in a thread, such as a chart or a draft. A missing file or thread returns 404.
+   * @returns The file's content.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @get
+  get(
+    /** The thread's ID, a GUID. */
+    @path @format("uuid") threadId: string,
+
+    /** The file's name, or its path in the thread, such as tmp/ThreadFiles/<thread-id>/<file>. */
+    @path filePath: string,
+  ): {
+    // The service sent a file's bytes with its own content type, such as image/png. aaz-dev refuses a bytes body
+    // (Swagger type file), so the response is declared as a string.
+    @header contentType: "application/octet-stream";
+    @body body: string;
+  } | ErrorResponse;
+}
+
+// Checked against a running agent with Azure Monitor as its incident platform on 2026-12-09 and 2026-12-11.
+@route("/api/v2/incidentManagement")
+interface IncidentManagement {
+  /**
+   * List the incidents on the agent's incident platform that a filter or keywords match. {"Filter": {...}} takes a response plan's match criteria, such as priorities, titleContains and titleNotContains, and an empty filter matched every incident. With a Filter, even an empty one, Keywords was ignored; without one, {"Keywords": [...]} matched only the first keyword, against the title, ignoring case. Neither Keywords nor Filter returns 400 "Invalid query request", and a null Filter 400 "Invalid incident filter document"; an unknown filter field, such as azMonitorFilterSettings, returns 400 "Unknown incident filter properties: <fields>"; Keywords as a string returns 500. Other fields: DurationInDays, Statuses, PageNumber and PageSize. PageSize 5000 worked, PageSize 0 or a PageNumber below 1 got the default, and totalCount counted the incidents up to the end of the page asked for. Without an incident platform, a query with either returns 500 "Failed to query incidents". With Azure Monitor as the platform, alertId and targetResourceType were ignored, targetResource matched no incident, and Statuses ["closed"] returned the incidents whose status read acknowledged.
+   * @returns A page of incidents, newest first in every live check, from one page to the next too.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/incidents/query")
+  @post
+  queryIncidents(
+    // Declared open-ended: Filter holds a response plan's match criteria.
+    /** The query. */
+    @body body: Record<unknown>,
+  ): IncidentQueryResult | ErrorResponse;
+
+  /**
+   * Get a response plan's filter. An unknown name returns 404.
+   * @returns The filter.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/incidentFilters/{filterName}")
+  @get
+  getIncidentFilter(
+    /** The response plan's name. */
+    @path filterName: string,
+  ): IncidentFilter | ErrorResponse;
+}
+
+// Checked against a running agent on 2026-12-09, with a report the agent saved from a thread. The route takes the
+// agent's resource name, ignoring case. Another agent's name listed no reports.
+@route("/api/v1/agents/{agentId}/reports")
+interface LiveReports {
+  /**
+   * List the agent's live reports. The list isn't wrapped in an object.
+   * @returns The reports.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @get
+  list(
+    /** The agent's name. */
+    @path agentId: string,
+  ): LiveReport[] | ErrorResponse;
+
+  /**
+   * Get a live report, with its current version's HTML. An unknown report returns 404.
+   * @returns The report.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/{reportId}")
+  @get
+  get(
+    /** The agent's name. */
+    @path agentId: string,
+
+    /** The report's ID, such as livereport-<GUID>. */
+    @path reportId: string,
+  ): LiveReportWithHtml | ErrorResponse;
+
+  /**
+   * List a live report's versions, without their HTML. The list isn't wrapped in an object.
+   * @returns The versions.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/{reportId}/versions")
+  @get
+  listVersions(
+    /** The agent's name. */
+    @path agentId: string,
+
+    /** The report's ID, such as livereport-<GUID>. */
+    @path reportId: string,
+  ): LiveReportVersion[] | ErrorResponse;
+
+  /**
+   * Get a version of a live report, with its HTML. A version the report doesn't have returns 404.
+   * @returns The version.
+   * @errors An error. See the service description for the shapes the service really returns.
+   */
+  @route("/{reportId}/versions/{versionNumber}")
+  @get
+  getVersion(
+    /** The agent's name. */
+    @path agentId: string,
+
+    /** The report's ID, such as livereport-<GUID>. */
+    @path reportId: string,
+
+    /** The version's number, from 1. */
+    @path @minValue(1) versionNumber: int32,
+  ): LiveReportVersionWithHtml | ErrorResponse;
 }

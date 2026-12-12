@@ -9,7 +9,7 @@
 # flake8: noqa
 
 from .__cmd_group import *
-from ._list_memory_files import *
+from ._reindex import *
 from ._search import *
 from ._show_indexer_status import *
 from ._show_status import *

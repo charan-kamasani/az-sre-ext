@@ -108,6 +108,8 @@ class FakeArm:
         # connections but never replies; it raises the timeout.
         self.agent_api_no_reply = None
         self.usage_pages = {}
+        # The query of each usage request, without api-version.
+        self.usage_queries = []
 
     # ---- setup helpers -------------------------------------------------------------------
     def add_identity(self, name):
@@ -197,7 +199,8 @@ class FakeArm:
             if connector is None:
                 return 404, _error("ResourceNotFound", f"The Resource '{path}' was not found."), None
             return 200, copy.deepcopy(connector), None
-        if method == "GET" and child in ("/usages", "/dailyusages"):
+        if method == "GET" and child in ("/usages", "/dailyusages", "/dailyusagedetails"):
+            self.usage_queries.append({key: value for key, value in query.items() if key != "api-version"})
             token = (query.get("$skiptoken") or ["0"])[0]
             pages = self.usage_pages.get(child, [[]])
             page = int(token)
@@ -917,6 +920,15 @@ class AgentLifecycleTests(AgentCliTestCase):
                     code, _, errors = self.invoke(*example, "-o", "none")
                     self.assertEqual(code, 0, errors)
 
+    def test_usage_list_help_keeps_each_paragraph_on_one_line(self):
+        # Azure CLI wraps a long summary's paragraphs itself, so a line break inside one makes -h wrap raggedly.
+        from azext_sre.custom import ListUsage
+
+        paragraphs = [line for line in ListUsage.AZ_HELP["long-summary"].split("\n") if line.strip()]
+        self.assertTrue(paragraphs)
+        for paragraph in paragraphs:
+            self.assertTrue(paragraph.rstrip().endswith("."), paragraph)
+
     def test_usage_list_returns_every_item_across_pages(self):
         self.arm.add_agent()
         self.arm.usage_pages["/usages"] = [
@@ -932,6 +944,31 @@ class AgentLifecycleTests(AgentCliTestCase):
         code, _, errors = self.invoke("sre", "usage", "list", "-g", "rg", "-n", "ghost")
         self.assertEqual(code, 3, errors)
         self.assertIn("Agent 'ghost' not found in resource group 'rg'.", errors)
+
+    def test_usage_list_by_thread_sums_each_threads_days(self):
+        self.arm.add_agent()
+        units = {"localizedValue": "Agent Units", "value": "AgentUnits"}
+        rows = [{"date": "2026-12-09", "name": units, "source": "Thread", "threadId": "t1", "value": 2.2},
+                {"date": "2026-12-08", "name": units, "source": "Incident", "threadId": "t2", "value": 5},
+                {"date": "2026-12-08", "name": units, "source": "Thread", "threadId": "t1", "value": 1.1}]
+        self.arm.usage_pages["/dailyusagedetails"] = [rows[:2], rows[2:]]
+        by_thread = ("sre", "usage", "list", "-g", "rg", "-n", "myagent", "--by-thread")
+        code, output, errors = self.invoke(*by_thread)
+        self.assertEqual(code, 0, errors)
+        # Most first, with each thread's days, and without the noise summing leaves.
+        self.assertEqual(json.loads(output), [
+            {"threadId": "t2", "source": "Incident", "name": units, "value": 5, "dates": ["2026-12-08"]},
+            {"threadId": "t1", "source": "Thread", "name": units, "value": 3.3, "dates": ["2026-12-08", "2026-12-09"]}])
+        self.assertEqual(self.arm.usage_queries, [{}, {"$skiptoken": ["1"]}])
+        # --daily lists the rows as the service gives them; the days go to the service.
+        self.arm.usage_queries.clear()
+        code, output, errors = self.invoke(*by_thread, "--daily", "--start-time", "2026-12-01", "--end-time",
+                                           "2026-12-09")
+        self.assertEqual((code, json.loads(output)), (0, rows), errors)
+        self.assertEqual(self.arm.usage_queries[0], {"startTime": ["2026-12-01"], "endTime": ["2026-12-09"]})
+        code, _, errors = self.invoke("sre", "usage", "list", "-g", "rg", "-n", "myagent", "--start-time", "2026-12-01")
+        self.assertNotEqual(code, 0)
+        self.assertIn("--start-time and --end-time apply only with --by-thread.", errors)
 
     def test_show_and_update_output_include_the_unit_limit_and_feature_flags(self):
         self.arm.add_agent(properties={

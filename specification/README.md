@@ -19,9 +19,10 @@ regenerate (see [CONTRIBUTING.md](../CONTRIBUTING.md#regenerating-the-generated-
 ## Agent data plane (provisional)
 
 The agent's own API has no published contract yet. The preview
-`az sre thread`, `incident` and `approval` CLI commands, and some `knowledge`,
-`automation scheduled-task` and `connector` CLI commands, are generated from a
-provisional description of it, written in TypeSpec. It's based on the public
+`az sre thread`, `incident`, `approval` and `live-report` CLI commands, and some
+`knowledge`, `automation scheduled-task`, `connector` and `response-plan`
+CLI commands, are generated from a provisional description of it, written in
+TypeSpec. It's based on the public
 [API reference](https://sre.azure.com/docs/reference/api-reference) and
 checked against a running agent.
 
@@ -64,19 +65,22 @@ Deliberate choices:
   don't need it. The files in the agent's memory come a page at a time,
   with a `continuationToken` to send for the next one, which
   `x-ms-pageable` can't express, since it follows a next link.
-  `data_plane.py` follows the token for `az sre knowledge list`.
+  `data_plane.py` follows the token for `az sre knowledge list` and
+  `knowledge file list`.
 - Thread list: `orderby` and `top` are optional, with no default, as in
   the service. The service returns threads oldest first by default. So the
   generator gives `az sre thread list` its defaults: `--orderby` is
   `modifiedTimestamp desc`, and `--top` is 25.
 - Message list: no `orderby` is declared. The service returns messages oldest
   first, which is the order the CLI wants.
-- `Thread`, `Message`, `AttentionItem`, `Subagent`, `IncidentCounts`,
-  `StatusCount`, `Execution`, `ExecutionActionResult` and `OboScope` spread
+- Service models, such as `Thread`, `Message` and `AttentionItem`, spread
   `Record<unknown>`, so fields the service adds to them are kept. The list
   wrappers, `ThreadList`, `AttentionItemList` and `MessageList`, and the
   error body, `ErrorResponse` and `ErrorDetail`, don't, so a field the
   service adds at their top level isn't kept.
+- A file the agent made comes as its bytes, which aaz-dev can't declare
+  (`type: file`), so the file route declares a string, and `data_plane.py`
+  reads the response as a stream. Its path parameter keeps its slashes.
 - Every operation declares one error shape,
   `{"error": {"code", "message"}}`, because it's the only one aaz-dev
   accepts. The service returns other shapes too.
