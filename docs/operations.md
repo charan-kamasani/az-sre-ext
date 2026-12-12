@@ -197,7 +197,8 @@ the service does with it was checked live on 2026-12-11:
   `--scope` on a single resource is saved but not shown there.
 - A change is a 202 operation that took 30 to 95 seconds, and the agent
   refuses other changes (`OperationConflict`) until it ends, so grant and
-  revoke wait for it.
+  revoke wait for it, for up to 10 minutes in all, and fail if it hasn't
+  ended by then.
 
 How grant and revoke decide when to change the list has run offline only:
 
