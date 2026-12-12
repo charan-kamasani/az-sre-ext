@@ -738,6 +738,7 @@ class ApprovalCommandTests(AgentApiTestCase):
         for allow in (False, True):
             with self.subTest(allow_in_thread=allow):
                 self.requests.clear()
+                self.timeouts.clear()
                 self._route("GET", MESSAGES, _tool_call_messages(_tool_record("Pending")),
                             _tool_call_messages(_tool_record("Approved"), state="Processing", then=[_started()]))
                 self._route("POST", DECISION, (200, {"status": "Approved", "decisionMakerName": "someone"}))
@@ -756,6 +757,9 @@ class ApprovalCommandTests(AgentApiTestCase):
                 self.assertEqual(json.loads(post.body), {"status": "Approved", "user": CALLER, "scope": ARM,
                                                          "approveScope": "thread" if allow else "none"})
                 self.assertNotIn("x-sreagent-obo-scope", post.headers)
+                # The agent answers such a decision at once, so it keeps azure-core's read timeout.
+                post_timeout, before = self._read_timeouts()
+                self.assertEqual(post_timeout, before)
         # A tool call that needs an approval each time can't be allowed for the thread.
         self.requests.clear()
         self._route("GET", MESSAGES, _tool_call_messages(_tool_record("Pending", perInvocationApproval=True)))
@@ -796,6 +800,8 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertEqual(json.loads(post.body), {"status": "Authorized", "user": CALLER, "scope": ARM,
                                                  "approveScope": "none"})
         self.assertEqual(post.headers["x-sreagent-obo-scope"], ARM)
+        # As for an agent command, a run with your permissions may take all of approve's wait.
+        self.assertEqual(self._read_timeouts()[0], 600)
 
     def test_approve_doesnt_wait_when_the_answer_keeps_the_tool_approvals_status(self):
         # As for an agent command, an answer that gives the status from before the decision shows that it hasn't moved,
@@ -878,6 +884,9 @@ class ApprovalCommandTests(AgentApiTestCase):
         self._route("GET", MESSAGES, _tool_call_messages(_tool_record("Pending")))
         self.assertEqual(self._invoke(*reject, group="approval"), answer)
         self.assertEqual(json.loads(self._post().body)["status"], "Cancelled")
+        # The agent answers a rejection at once, so it keeps azure-core's read timeout.
+        post_timeout, before = self._read_timeouts()
+        self.assertEqual(post_timeout, before)
         # The messages are read once, to find the tool approval, and not again after the answer.
         self.assertEqual([call[:2] for call in self._calls()], [("GET", MESSAGES), ("POST", DECISION)])
 

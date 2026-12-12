@@ -1093,7 +1093,10 @@ noted):
   its `command` then waited as an agent command with status `PendingAuthorization`, which
   `approve --use-my-permissions` ran with the caller's permissions. A tool approval that waits for
   authorization itself wasn't seen, so the `Authorized` decision the portal sends is to confirm
-  live.
+  live. The CLI gives that decision a read timeout of 10 minutes, all of approve's wait, as it does
+  for an agent command run with the caller's permissions, since the service may answer it only once
+  the call has run. `Approved` and `Cancelled` were answered at once, so they keep azure-core's read
+  timeout.
 - A decision that gets no answer or a gateway error is checked as an agent command's is: the CLI
   says so in a warning and reads the record, and fails, saying the agent may not have received the
   decision, only if the record still shows the status it had before after 30 seconds. When the

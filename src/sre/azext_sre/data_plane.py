@@ -1803,9 +1803,12 @@ class _ApprovalDecide(_AgentDataPlaneCommand, _GeneratedApprovalDecide):
 
     def _execute_operations(self):
         self.pre_operations()
-        # A tool call approved with the caller's permissions may run before the service answers, as an agent command
-        # does.
-        self.ApprovalsDecide(ctx=self.ctx)(read_timeout=APPROVAL_TIMEOUT_SECONDS)
+        # A decision that sends the scope header, Authorized, runs the tool call with the caller's permissions. The
+        # service may answer it only once the call has run, as it does for an agent command, so its read timeout is all
+        # of approve's wait. No live check has seen such a tool approval. The service answered the other decisions at
+        # once, so they keep azure-core's read timeout.
+        options = {"read_timeout": APPROVAL_TIMEOUT_SECONDS} if _arg_value(self.ctx.args.x_sreagent_obo_scope) else {}
+        self.ApprovalsDecide(ctx=self.ctx)(**options)
         self.post_operations()
 
     def _general_error(self, status, message, page):
