@@ -23,14 +23,18 @@ THREAD_FILTER_FIELDS = "source, title, id, incidentId, incidentStatus, threadOri
 # with the caller's permissions only after it had run the agent command, or with an answer that it hadn't, and for an
 # agent command that ran longer than about 100 seconds, a gateway answered 504 while it ran on. So that request's read
 # timeout is the same, and the wait for the agent command's status after it gets what's left. A decision that runs a
-# tool call with the caller's permissions (Authorized) gets the same read timeout.
+# tool call with the caller's permissions (Authorized) gets the same read timeout. For a tool call, the waits for its
+# record to show the decision, and for the agent command the agent starts for it to appear, start and run, get what's
+# left too.
 APPROVAL_TIMEOUT_SECONDS = 600
 
 # How long, in seconds, the CLI commands wait for something that usually happens within seconds:
 # - 'thread wait', for the agent to start on the last message, counted from the wait's start or from its last check
 #   that saw an approved agent command run;
 # - 'thread wait' and 'thread send', for a thread that reads PendingApproval with nothing waiting or running to go on;
-# - 'approval approve', for the approved agent command to start running;
+# - 'approval approve', for the approved agent command to start running, counted from the end of the decision's
+#   request. For a tool call, that includes the waits for its record to show the decision and for the agent command
+#   the agent starts for it to appear;
 # - 'approval approve' and 'reject', for the agent command's status to move from the one before the decision, when the
 #   agent's answer doesn't settle it.
 # The help of 'thread wait', 'thread send' and 'approval approve' gives it.
