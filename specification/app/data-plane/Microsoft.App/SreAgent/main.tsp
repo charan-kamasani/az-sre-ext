@@ -147,7 +147,7 @@ model AttentionItemList {
   value?: AttentionItem[];
 }
 
-/** A message in a thread. Besides text, a message has one field per kind of content, such as approval, azCliExecution, kubectlExecution, psqlExecution, mcpToolExecution, hookExecution and userQuestion (a question the agent asked, with its options and status). */
+/** A message in a thread. Besides text, a message has one field per kind of content, such as approval, azCliExecution, kubectlExecution, psqlExecution, mcpToolExecution, hookExecution, terminalResult, skillReadResult and userQuestion (a question the agent asked, with its options and status). */
 model Message {
   @format("uuid") id?: string;
   timeStamp?: utcDateTime;
@@ -157,6 +157,10 @@ model Message {
 
   text?: string;
   isComplete?: boolean;
+
+  /** Null on a plain message. Seen on the agent's messages: Reasoning for a reasoning summary, IntermediateUpdate for a note on its way, TrajectoryInsight for an insight it records about the run, and SkillRead for a skill it read. */
+  messageType?: string;
+
   ...Record<unknown>;
 }
 
@@ -277,7 +281,7 @@ model MemoryFiles {
 
 /** A file in the agent's memory. */
 model MemoryFile {
-  /** The file's name. 'knowledge create' names a knowledge source's file knowledge_<name>.<extension>. */
+  /** The file's name. A knowledge source's file was named knowledge_, the source's name and an extension, such as .md for a Markdown file, .txt for text and .html for a web page; a name with a dot got one too, as in knowledge_lfdoc.md.bin for a source named lfdoc.md. */
   name?: string;
 
   /** Whether the indexer has added the file. A new file took about a minute. */
@@ -304,8 +308,7 @@ model IndexerStatus {
 model ScheduledTask {
   @format("uuid") id?: string;
 
-  // A task created through Azure Resource Manager has its resource's name here, so the CLI finds a task's ID by that
-  // name.
+  /** The task's name. A task created through Azure Resource Manager has its resource's name here. */
   name?: string;
 
   /** For example Active or Paused. */
@@ -341,7 +344,10 @@ model ConnectorDefinition {
   name?: string;
   type?: string;
   tags?: Record<string>;
+
+  /** The connector's settings. Its dataConnectorType is the connector's type, such as KnowledgeFile for a knowledge source made from a file. */
   properties?: Record<unknown>;
+
   ...Record<unknown>;
 }
 
@@ -729,8 +735,7 @@ interface Connectors {
     /** The connector's name. */
     @path connectorName: string,
 
-    // An open-ended object rather than ConnectorDefinition: aaz-dev would make each of its fields an option, and
-    // the CLI sends the definition the agent returns, whatever its fields.
+    // An open-ended object rather than ConnectorDefinition, since aaz-dev would make each of its fields an option.
     /** The definition to test, as getting the connector returns it. */
     @body body: Record<unknown>,
   ): ConnectionTestResult | ErrorResponse;

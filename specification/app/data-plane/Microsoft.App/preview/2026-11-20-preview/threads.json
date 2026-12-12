@@ -1034,6 +1034,7 @@
         },
         "properties": {
           "type": "object",
+          "description": "The connector's settings. Its dataConnectorType is the connector's type, such as KnowledgeFile for a knowledge source made from a file.",
           "additionalProperties": {}
         }
       },
@@ -1242,7 +1243,7 @@
       "properties": {
         "name": {
           "type": "string",
-          "description": "The file's name. 'knowledge create' names a knowledge source's file knowledge_<name>.<extension>."
+          "description": "The file's name. A knowledge source's file was named knowledge_, the source's name and an extension, such as .md for a Markdown file, .txt for text and .html for a web page; a name with a dot got one too, as in knowledge_lfdoc.md.bin for a source named lfdoc.md."
         },
         "isIndexed": {
           "type": "boolean",
@@ -1310,7 +1311,7 @@
     },
     "Message": {
       "type": "object",
-      "description": "A message in a thread. Besides text, a message has one field per kind of content, such as approval, azCliExecution, kubectlExecution, psqlExecution, mcpToolExecution, hookExecution and userQuestion (a question the agent asked, with its options and status).",
+      "description": "A message in a thread. Besides text, a message has one field per kind of content, such as approval, azCliExecution, kubectlExecution, psqlExecution, mcpToolExecution, hookExecution, terminalResult, skillReadResult and userQuestion (a question the agent asked, with its options and status).",
       "properties": {
         "id": {
           "type": "string",
@@ -1330,6 +1331,10 @@
         },
         "isComplete": {
           "type": "boolean"
+        },
+        "messageType": {
+          "type": "string",
+          "description": "Null on a plain message. Seen on the agent's messages: Reasoning for a reasoning summary, IntermediateUpdate for a note on its way, TrajectoryInsight for an insight it records about the run, and SkillRead for a skill it read."
         }
       },
       "additionalProperties": {}
@@ -1384,7 +1389,8 @@
           "format": "uuid"
         },
         "name": {
-          "type": "string"
+          "type": "string",
+          "description": "The task's name. A task created through Azure Resource Manager has its resource's name here."
         },
         "status": {
           "type": "string",
