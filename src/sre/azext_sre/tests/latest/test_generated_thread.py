@@ -857,7 +857,8 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertEqual(self._invoke("list-messages", "-t", THREAD), messages)
 
     def test_reply_keeps_only_the_agents_answer(self):
-        # The kinds of message the labs' threads had: the agent's prose, which stays, and the rest, which is marked.
+        # The kinds of message the labs' threads had, apart from the prompts that start a thread, which other tests
+        # cover: the agent's prose, which stays, and the rest, which is marked.
         def step(number, text, field):
             return _live_message(number, "SREAgent", text, **{field: {"status": "Completed"}})
         messages = [

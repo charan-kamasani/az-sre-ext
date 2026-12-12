@@ -20,9 +20,11 @@
 #   - 'thread list --title-contains', paging in 'thread list-messages', the
 #     subagent check in 'thread create' and 'send', the question
 #     'thread send' asks before it cancels pending approvals, 'thread wait',
-#     which 'thread create' and 'send' run unless --no-wait, the state check
-#     after 'thread cancel', and the 204 'thread rename' gets for a missing
-#     thread;
+#     which 'thread create' and 'send' run unless --no-wait, and its reply,
+#     only the agent's answer, the message 'thread send --no-wait' prints,
+#     the state check after 'thread cancel', the 204 'thread rename' gets for
+#     a missing thread, and stdin at its end taken as no terminal by the
+#     question 'thread delete' asks;
 #   - the warning that 'thread list' and 'incident list' give when there are
 #     more items than --top;
 #   - 'incident list', 'show' and 'count' on the thread routes, with
@@ -38,9 +40,10 @@
 #     'knowledge show-status', the files in the agent's memory, every page
 #     of them, that custom.py's 'knowledge list' adds to its knowledge
 #     sources, the scheduled task's ID that 'run' and 'list-runs' look up by
-#     --name, the connector definition 'connector test' sends and the
-#     failed test it reports, and the knowledge source 'connector
-#     show-status' finds no status for.
+#     --name, the connector names 'connector test' and 'show-status' refuse
+#     before anything is sent, the connector definition 'connector test'
+#     sends and the failed test it reports, and the knowledge source
+#     'connector show-status' finds no status for.
 # Classes without @register_command keep the generated CLI command's name,
 # help, examples and preview flag, which scripts/generate_sre_extension.py
 # sets. commands.py registers the CLI commands defined here like those in
@@ -115,9 +118,11 @@ WAIT_INTERVAL_SECONDS = 1
 MESSAGES_PAGE_SIZE = 100
 # The largest --top and --skip, since the API description declares them as 32-bit integers.
 MAX_PAGING_VALUE = 2147483647
-# The service returns its own number of search results, so the CLI keeps the first --top.
+# The default of 'knowledge search --top', the most matches it prints. The service returns its own number of search
+# results, so the CLI keeps the first --top.
 SEARCH_TOP = 10
-# 'knowledge create' names a knowledge source's file in the agent's memory knowledge_<name>.<extension>.
+# How the name of a knowledge source's file in the agent's memory starts; the source's name and an extension follow.
+# knowledge_files_by_source lists the files with this prefix.
 _KNOWLEDGE_FILE_PREFIX = "knowledge_"
 # The markers around a message the service writes as the agent's, for the agent to answer, with which a scheduled
 # task's run, an HTTP trigger's call and an incident's alert start their threads.
