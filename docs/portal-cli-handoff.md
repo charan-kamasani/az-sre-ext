@@ -40,6 +40,11 @@ something those CLI commands can't do yet:
 - an incident platform other than Azure Monitor, the only one the incident CLI commands were
   checked with.
 
+Two kinds of step outside the chat get the same label, because preview CLI commands read them
+through the agent's own API: whether knowledge files are indexed, which `az sre knowledge list`
+shows, and a scheduled task's runs, which `az sre automation scheduled-task list-runs` lists. Such a
+step stays Portal when it also needs something only the portal does, and its row says what.
+
 Parts of a tutorial that only describe behavior are left out.
 
 Set these variables once. The commands below use them:
@@ -128,10 +133,12 @@ the labels below.
   `--knowledge-graph-configuration` and `--action-configuration`. An `--action-configuration`
   without `identity` gets the user-assigned identity the command creates.
 - **Azure resource access.** When you add a subscription, resource group or management group,
-  the portal assigns roles to the agent's identity and also adds the scope to the agent's
-  managed resources (`properties.knowledgeGraphConfiguration.managedResources`).
-  `az sre managed-resource grant` assigns Reader and Monitoring Contributor but doesn't add the
-  scope, so the scope doesn't appear on the portal's Managed resources page.
+  the portal assigns roles to the agent's knowledge-graph identity and also adds the scope to the
+  agent's managed resources (`properties.knowledgeGraphConfiguration.managedResources`).
+  `az sre managed-resource grant` does both as the knowledge-graph identity. It gives the roles to
+  the system-assigned identity unless you pass `--identity`, and when the knowledge graph reads as
+  another identity, it warns and leaves the managed resources alone. Adding the scope edits the
+  agent, so it needs write access to the agent; without it, grant assigns the roles and warns.
 - **Response plans.** A plan's match rules are saved through Azure Resource Manager and its
   instructions through the agent's own API, so you need access to the agent resource and an SRE
   Agent role.
@@ -354,7 +361,7 @@ connections, and resource-group permission levels.
 | Logs: Log Analytics Workspace or Application Insights | Portal | Connectors (`/views/extensions/connectors`). The wizard also assigns Log Analytics Reader and Monitoring Reader on the resource group and adds it to managed resources. |
 | Logs: other providers, such as Datadog or Splunk | Portal | Connectors. |
 | Ask "Check for any errors in the last 24 hours" | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "Check for any errors in the last 24 hours"`. |
-| Azure resources: a subscription or management group | CLI | `az sre managed-resource grant -g "$RG" --agent-name "$AGENT" --target-subscription "$SUBSCRIPTION_ID"`, or `--management-group <group>`. It assigns the same roles as the portal, but the scope isn't listed on the Managed resources page. |
+| Azure resources: a subscription or management group | CLI | `az sre managed-resource grant -g "$RG" --agent-name "$AGENT" --target-subscription "$SUBSCRIPTION_ID"`, or `--management-group <group>`. It assigns the same roles as the portal, and lists the scope on the Managed resources page when it runs as the knowledge-graph identity: pass that identity as `--identity` when it's a user-assigned one. |
 | Azure resources: a resource group with Reader or Privileged permissions | Portal | Managed resources (`/views/context/managedResourcesGroups`). The portal assigns roles based on the resource types in the group; `--target-resource-group` assigns only Reader and Monitoring Contributor. |
 | Done and go to agent | Portal | Agent home (`$PORTAL`). |
 
@@ -421,7 +428,7 @@ works in the portal, or in preview with `az sre thread create`.
 | Connect incidents | Portal, then CLI | See [Step 4](#step-4-set-up-incident-response). |
 | Add knowledge files | CLI | `az sre knowledge create -g "$RG" --agent-name "$AGENT" --name runbook --type file --file-path ./runbook.md` |
 | Confirm connectors, knowledge files and Azure resources | CLI | `az sre connector list -g "$RG" --agent-name "$AGENT"`, `az sre knowledge list -g "$RG" --agent-name "$AGENT"`, `az sre managed-resource list -g "$RG" --agent-name "$AGENT"` |
-| Confirm code repositories and the Indexed status of knowledge files | Portal | Code access and Knowledge sources. `az sre` can't list repositories. |
+| Confirm code repositories and the Indexed status of knowledge files | Portal | Code access and Knowledge sources. `az sre` can't list repositories. In preview, `az sre knowledge list -g "$RG" --agent-name "$AGENT"` shows whether each knowledge file is indexed. |
 | Ask a question only the new source can answer | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<question>"`. |
 | Return to the Team onboarding thread | Portal | Favorites > Team onboarding. |
 
@@ -461,7 +468,7 @@ scheduled task work from the CLI.
 | Create the custom agent with its instructions | CLI | `az sre subagent create`, below. |
 | Give the custom agent the connector's email tool | Portal | Agent Canvas, edit the agent > Choose tools. The tool comes from a connector the CLI can't create. |
 | Schedule a recurring task | CLI | `az sre automation scheduled-task create`, below. |
-| Run the task now and check the run | Portal | Automation (`/views/automation`). `az sre automation scheduled-task show` shows the task definition. |
+| Run the task now and check the run | Portal | Automation (`/views/automation`). `az sre automation scheduled-task show` shows the task definition. In preview, `az sre automation scheduled-task run` starts a run and `list-runs` lists the runs, but this task's email waits for a tool approval, which only the portal decides. |
 | Turn off the task | Portal | Automation > Turn off. |
 | Delete the task | CLI | `az sre automation scheduled-task delete -g "$RG" --agent-name "$AGENT" --name daily-health-report --yes` |
 | Remove the connector | Portal | Connectors. |
@@ -493,13 +500,14 @@ The Step 4 incident response tutorial still links to these earlier steps.
 #### Add your team's knowledge
 
 Learn: [Add your team's knowledge](https://learn.microsoft.com/azure/sre-agent/first-value).
-**Summary:** CLI for uploads. Indexing status and the chat check are in the portal.
+**Summary:** CLI for uploads. The indexing status is in the portal, or in preview with
+`az sre knowledge list`. The chat check is in the portal.
 
 | Step | Label | How |
 | --- | --- | --- |
 | Open Knowledge sources and upload Markdown or text files | CLI | `az sre knowledge create -g "$RG" --agent-name "$AGENT" --name runbook --type file --file-path ./runbook.md`, once per file. |
 | Upload a folder | Portal | Knowledge sources (`/views/context/knowledgeSources`) > Add file. |
-| Wait for indexing | Portal | Knowledge sources shows the status. |
+| Wait for indexing | Portal, or CLI in preview | Knowledge sources shows the status. In preview, `az sre knowledge list -g "$RG" --agent-name "$AGENT"` shows each source's file under `memoryFiles`, with `isIndexed`. |
 | Ask what runbooks the agent has and check Sources | Portal | New chat. |
 
 #### Connect source code
@@ -555,14 +563,14 @@ post anything.
 ### Run a deep investigation
 
 Learn: [Run a deep investigation](https://learn.microsoft.com/azure/sre-agent/tutorial-deep-investigation).
-**Summary:** Portal.
+**Summary:** Portal. Cancelling also works in preview with `az sre thread cancel`.
 
 | Step | Label | How |
 | --- | --- | --- |
 | Turn on deep investigation in chat, ask, approve, watch and turn it off | Portal | New chat > **+** > Deep investigation. |
 | Turn on deep investigation in a response plan | Portal | Triggers & response plans (`/views/incidents/triggersAndResponsePlans`). `az sre response-plan` has no option for it. |
 | Define the response plan as YAML | Portal | `az sre response-plan` can't set `deepInvestigationEnabled` or `maxAutomatedInvestigationAttempts`. |
-| Cancel a deep investigation | Portal | The chat thread. |
+| Cancel a deep investigation | Portal, or CLI in preview | The chat thread. In preview, `az sre thread cancel -g "$RG" --agent-name "$AGENT" --thread-id <thread-id>` stops the agent's current run on the thread. |
 
 ### Set up an incident trigger
 
@@ -618,14 +626,16 @@ Learn: [Manage permissions](https://learn.microsoft.com/azure/sre-agent/manage-p
 
 | Step | Label | How |
 | --- | --- | --- |
-| Add or remove managed resource groups | Portal | Managed resources (`/views/context/managedResourcesGroups`). `az sre managed-resource grant --target-resource-group` assigns only Reader and Monitoring Contributor, and the group isn't listed on this page. |
+| Add or remove managed resource groups | Portal | Managed resources (`/views/context/managedResourcesGroups`). `az sre managed-resource grant --target-rg`, as the knowledge-graph identity, lists the group on this page too, but assigns only Reader and Monitoring Contributor. |
 | Set the permission level to Reader or Privileged | Portal | Managed resources. |
 | Grant subscription-level Reader access | CLI | Command below. |
 | Ask "What Azure resources can you see?" | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "What Azure resources can you see?"`. To list the agent identity's role assignments: `az sre managed-resource list -g "$RG" --agent-name "$AGENT"` |
 
 `managed-resource grant` assigns Reader and Monitoring Contributor, one more role than the
-tutorial's Reader. It targets the agent's system-assigned identity; pass `--identity` with a
-user-assigned identity's resource ID to target that one instead:
+tutorial's Reader, and, as the knowledge-graph identity, lists the scope on the Managed resources
+page. It targets the agent's system-assigned identity; pass `--identity` with a user-assigned
+identity's resource ID to target that one instead, such as the knowledge-graph identity the
+portal gives an agent it creates. As another identity, it leaves the Managed resources page alone:
 
 ```bash
 az sre managed-resource grant -g "$RG" --agent-name "$AGENT" \
@@ -642,7 +652,8 @@ See the worked example, [Step 4: Set up incident response](#step-4-set-up-incide
 ### Create scheduled tasks
 
 Learn: [Create scheduled tasks](https://learn.microsoft.com/azure/sre-agent/create-scheduled-task).
-**Summary:** CLI, except message grouping, run history and Refine with AI.
+**Summary:** CLI, except message grouping and Refine with AI. The run history is in the portal, or
+in preview with `az sre automation scheduled-task list-runs`.
 
 | Step | Label | How |
 | --- | --- | --- |
@@ -652,7 +663,7 @@ Learn: [Create scheduled tasks](https://learn.microsoft.com/azure/sre-agent/crea
 | Weekly, monthly or custom cron schedules | CLI | `cronExpression`, always in UTC. |
 | Limit how long it runs with Repeat until or a run limit | CLI | `endTime` (an ISO 8601 date-time) or `maxExecutions`. |
 | Check that the task exists | CLI | `az sre automation scheduled-task show -g "$RG" --agent-name "$AGENT" --name daily-health-check` |
-| Review the run history and threads | Portal | Automation (`/views/automation`) > the task name. |
+| Review the run history and threads | Portal, or CLI in preview | Automation (`/views/automation`) > the task name. In preview, `az sre automation scheduled-task list-runs -g "$RG" --agent-name "$AGENT" --name daily-health-check` lists the runs, each with its `threadId`, and `az sre thread list-messages -g "$RG" --agent-name "$AGENT" --thread-id <thread-id>` shows a run's thread. |
 | Edit a task | CLI | Run the `create` command again with `--overwrite true`. |
 | Refine the task details with AI | Portal | Automation > Edit > Refine with AI. |
 | Create the task from Agent Canvas for a custom agent | CLI | The same command with `"agent"` set to the custom agent. |
@@ -956,7 +967,7 @@ Explorer, and the connection test is in the portal.
 | Add the Azure Data Explorer connector with a cluster group | CLI | Commands below. Each cluster group becomes its own `Kusto` connector; add one connector per cluster. |
 | Make the connector's query tools visible to the main agent | CLI | `--tool-access true` |
 | Use a different managed identity for a cluster group | CLI | `--identity <identity-resource-id>` on that group's connector. |
-| Test the connection | Portal | Connectors (`/views/extensions/connectors`), the connector. |
+| Test the connection | Portal | Connectors (`/views/extensions/connectors`), the connector. In preview, `az sre connector test` can't test a Kusto connector made with `--data-source`, as below: the agent's test needs `extendedProperties.kustoConnectors`, which that doesn't set. |
 | Ask the agent to list the tables | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<question>"`. |
 
 ```bash
@@ -1198,12 +1209,13 @@ works in preview with `az sre thread create`.
 ### Add a web page knowledge source
 
 Learn: [Add a web page knowledge source](https://learn.microsoft.com/azure/sre-agent/add-web-page).
-**Summary:** CLI. The optional description and indexing status are in the portal.
+**Summary:** CLI. The optional description is in the portal. The indexing status is too, or in
+preview with `az sre knowledge list`.
 
 | Step | Label | How |
 | --- | --- | --- |
 | Add the web page with its URL and a name | CLI | `az sre knowledge create -g "$RG" --agent-name "$AGENT" --name azure-monitor-overview --type webpage --url "https://learn.microsoft.com/azure/azure-monitor/overview"` |
 | Add a description | Portal | Knowledge sources (`/views/context/knowledgeSources`) > Add web page. The CLI has no description option. |
-| Check the knowledge source | CLI | `az sre knowledge show -g "$RG" --agent-name "$AGENT" --name azure-monitor-overview`. The indexing status is on the Knowledge sources page. |
+| Check the knowledge source | CLI | `az sre knowledge show -g "$RG" --agent-name "$AGENT" --name azure-monitor-overview`. The indexing status is on the Knowledge sources page, and in preview under `memoryFiles` in `az sre knowledge list -g "$RG" --agent-name "$AGENT"`. |
 | Ask a question the page answers | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "<question>"`. |
 | Refresh the page's content | CLI | Run `az sre knowledge create` again with `--overwrite true`. |

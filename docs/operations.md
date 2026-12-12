@@ -102,11 +102,11 @@ inspection). Status:
 | `--mi-user-assigned` (create only) | Live-verified | Not accepted on `agent update` (service only exposes it on the create/PUT recipe) -- use `az sre identity assign --user-assigned <id>` to add one to an existing agent instead. |
 | `--tags` | Live-verified | Plain pass-through. |
 | `--upgrade-channel` | Live-verified | `Preview`/`Stable` both accepted. |
-| `--action-configuration` | Live-verified; one real enum/server mismatch found, now rejected client-side | `identity` must be the literal string `"system"` (not a resource ID) to reference the agent's own system-assigned identity, or a user-assigned identity's resource ID. **The generated `mode` enum (from Swagger) lists `Autonomous`/`ReadOnly`/`Review`, but the live service only accepts `Autonomous`/`Review` -- `ReadOnly` is rejected with `(InvalidActionMode)`.** `agent create`/`agent update` drop `ReadOnly` from the `mode` choices (`_ActionModeArgMixin` in `custom.py`; generated code untouched), so it fails while arguments are parsed, with an error naming the supported values -- before `agent create` auto-creates a managed identity or anything is sent. Raw generic updates (`--set properties.actionConfiguration.mode=...`) are not checked client-side. Remove the mixin if the service starts accepting `ReadOnly`. |
+| `--action-configuration` | Live-verified; one real enum/server mismatch found, now rejected client-side | `identity` must be the literal string `"system"` (not a resource ID) to reference the agent's own system-assigned identity, or a user-assigned identity's resource ID. **The generated `mode` enum (from Swagger) lists `Autonomous`/`ReadOnly`/`Review`, but the live service only accepts `Autonomous`/`Review` -- `ReadOnly` is rejected with `(InvalidActionMode)`.** `agent create`/`agent update` drop `ReadOnly` from the `mode` choices (`_ActionModeArgMixin` in `custom.py`; generated code untouched), so it fails while arguments are parsed, with an error naming the supported values -- before `agent create` auto-creates a managed identity or anything is sent. Raw generic updates (`--set properties.actionConfiguration.mode=...`) are not checked client-side. Remove the mixin if the service starts accepting `ReadOnly`. `--action-configuration` replaces the whole object, and the service rejects one without an `identity` (`InvalidIdentity`), so on `agent update` the identity and access level it leaves out are the agent's current ones: `--action-configuration "{mode:Review}"` changes only the mode. An agent without an action configuration, as `agent create` leaves one made without `--action-configuration`, gets the identity `agent create` gives one: its only user-assigned identity, or `system` when it has only a system-assigned identity. The service accepts an action configuration without an access level. In a live check on 2026-12-10, a PUT whose action configuration had only a mode failed with `InvalidIdentity`, as had the CLI's PATCH on an agent linked to Application Insights in a lab. With the fix, `{mode:Review}` changed only the mode on such a linked agent, and on an agent without an action configuration, both through a PUT and through a PATCH, it used the agent's only user-assigned identity. |
 | `--knowledge-graph-configuration` | Live-verified | Same `identity: "system"` convention as `--action-configuration`. |
 | `--log-configuration` | Live-verified, with a real identity-assign interaction bug found | `applicationInsightsConfiguration.connectionString` is write-only (never echoed back on `agent show`), same pattern as connector `extendedProperties`/`dataSource`. `agent update` and `network update` handle this: when the agent already has an App Insights link and you don't pass `--log-configuration`, they send a PATCH without `logConfiguration`, so the existing link is kept (a PUT that omits it would clear the link). Because a PATCH merges, `agent update` adds `null` for whatever the update removed (a property set to `null`, a `--remove`d property, a field missing from a replaced object), so it removes what a PUT would, and `--tags null` sends an empty tag map. Whether the service's PATCH merges or replaces `tags` hasn't been checked live. `sre identity assign`/`sre identity remove` used to fail on such an agent with `(InvalidApplicationInsightsConfiguration) The AppId and ConnectionString fields must be provided together` (live-recorded): they were generated GET-merge-PUT commands, and the GET can never recover the write-only `connectionString`, so the merged PUT re-submitted `appId` alone. They now PATCH only the `identity` block (see the identity section above), so the link isn't sent at all; no workaround is needed. A plain `agent update` PUT (an agent without App Insights) still re-sends `incidentManagementConfiguration` without the write-only `connection-key`; whether the service then clears the key hasn't been checked live. The connection string and the connection key are kept out of `--debug` output and `az.log`: the `agent create`/`agent update` write is sent with HTTP trace logging off, including retries. Typed on the command line, they still show up in the `--debug` argument echo and shell history, so the commands warn; pass the configuration as `@file` instead. |
 | `--incident-management-configuration` | Live-verified, with a real validation message found | `connection-url` must be omitted for production IcM connections (it's auto-wired via the Agent Space proxy); if set for testing it must be an `https://*.microsofticm.com` URL -- any other host is rejected with `(InvalidIcmConnectionUrl)` and a clear, actionable error message. |
-| `--experimental-settings` | Live-verified | Preview feature flags (`properties.experimentalSettings`), e.g. `{"EnableWorkspaceTools": true}`. Not in the generated schema, so the CLI applies it with a PATCH (after provisioning on `create`, which therefore rejects `--no-wait`, and waits for that PATCH to finish, since the agent refuses other changes with `OperationConflict` until it does). PATCH merges keys into the existing map; a PUT carrying the property would replace it and drop service-set flags such as `EnableConnectorsV2`. `agent show` and `agent update` add `experimentalSettings` and `monthlyAgentUnitLimit` to their output from the service's response, since the generated schema would drop them. |
+| `--experimental-settings` | Live-verified | Preview feature flags (`properties.experimentalSettings`), e.g. `{"EnableWorkspaceTools": true}`. Not in the generated schema, so the CLI applies it with a PATCH (after provisioning on `create`, which therefore rejects `--no-wait`, and waits for that PATCH to finish, since the agent refuses other changes with `OperationConflict` until it does). PATCH merges keys into the existing map; a PUT carrying the property would replace it and drop service-set flags such as `EnableConnectorsV2`. The generated schema doesn't have it, so an `agent update` sent as a PUT, on an agent without an App Insights link, adds the agent's current flags back, as it does its `monthlyAgentUnitLimit`; in the labs such an update had turned them off, and in a live check on 2026-12-10 it kept them. `agent show`, `agent create` and `agent update` add `experimentalSettings` and `monthlyAgentUnitLimit` to their output from the service's response, since the generated schema would drop them; for `agent create`, that has run offline only. |
 | `--agent-identity` | Not independently tested | Requires `initial-sponsor-group-id`, a real tenant-specific AAD "sponsor group" GUID used for agent-identity/Teams-user provisioning -- out of scope without guidance from the SRE Agent team on which group is valid to use in this tenant. |
 
 ## RBAC
@@ -165,11 +165,12 @@ clear `CLIError` instead of silently never granting access.
 The mirror image is `az sre managed-resource grant/revoke/list` — instead of
 granting a person access *to* the agent, it grants the agent's own managed
 identity Reader + Monitoring Contributor *on* an external subscription,
-resource group, or management group. This is the role-assignment half of the
-portal's Build + setup > Context > Managed resources page: the portal also
-adds the scope to `properties.knowledgeGraphConfiguration.managedResources`,
-and this command doesn't, so the scope isn't listed on that page (see the
-[portal and CLI handoff guide](portal-cli-handoff.md#what-the-cli-does-differently)):
+resource group, or management group. Like the portal's Build + setup >
+Context > Managed resources page, grant, as the agent's knowledge-graph
+identity, also adds the scope to the agent's managed resources
+(`properties.knowledgeGraphConfiguration.managedResources`), which that page
+lists and the agent's knowledge graph reads, and revoke takes it off once that
+identity has no roles left there:
 
 ```bash
 az sre managed-resource grant -g myrg --agent-name myagent \
@@ -179,9 +180,54 @@ az sre managed-resource revoke -g myrg --agent-name myagent \
   --target-subscription <sub-id> --target-rg monitored-rg
 ```
 
+The managed resources live in the agent's `knowledgeGraphConfiguration`. What
+the service does with it was checked live on 2026-12-11:
+
+- The service replaces the whole object, and refuses it (`InvalidIdentity`)
+  without an `identity` that's `system` or a user-assigned identity assigned to
+  the agent. So grant and revoke read the agent first and send its identity
+  with the whole list. An agent without a knowledge-graph identity, as
+  `az sre agent create` leaves one, gets the identity grant gave the roles to.
+- The knowledge graph reads the managed resources as that identity, and the
+  portal gives it the roles. When grant, revoke or list target another
+  identity, they warn and name the identity to pass as `--identity`.
+- The service doesn't check the scopes, and drops ones that differ only in
+  case. Grant adds a scope only if it isn't there in any case, and the portal
+  lists only management groups, subscriptions and resource groups, so a
+  `--scope` on a single resource is saved but not shown there.
+- A change is a 202 operation that took 30 to 95 seconds, and the agent
+  refuses other changes (`OperationConflict`) until it ends, so grant and
+  revoke wait for it, for up to 10 minutes in all, and fail if it hasn't
+  ended by then.
+
+How grant and revoke decide when to change the list has run offline only:
+
+- Grant and revoke as another identity leave the list alone, since they don't
+  change the knowledge-graph identity's access, and their warning says so.
+- Changing the list edits the agent, so it needs write access to the agent
+  (`Microsoft.App/agents/write`), on top of permission to assign roles on the
+  scope and read access to the agent. Without write access, Azure refuses the
+  change with 403. Grant and revoke then still change the roles and succeed,
+  but warn that the list wasn't changed, and that someone with write access
+  can change it on the portal's Managed resources page. Running them again
+  with the same account doesn't help.
+- Grant adds the scope after the roles. When saving the list fails for
+  another reason, such as a failed update, running grant again adds it, since
+  the roles it finds are kept.
+- Revoke also removes the roles first, then takes the scope off only if the
+  identity has no roles left on that exact scope, which it works out from one
+  read of the identity's role assignments there before it starts. A `--roles`
+  revoke that leaves other roles keeps the scope listed and says so. The
+  portal takes the scope off first; removing the roles first means a failure
+  part-way leaves the scope listed while the identity still has roles there,
+  never unlisted with roles in place. If taking the scope off fails after the
+  roles are gone, remove it on the portal's Managed resources page.
+
 All three commands default to the agent's **system-assigned managed identity
 (SAMI)**, even when its knowledge graph, action configuration, or a connector
-uses a user-assigned managed identity (UAMI). To target a UAMI, pass its full
+uses a user-assigned managed identity (UAMI). An agent without a SAMI
+defaults to its only UAMI; when it has several, grant, revoke and list fail
+and name them. To target a UAMI, pass its full
 assigned ARM resource ID as `--identity` on **grant, list, and revoke**:
 
 ```bash
@@ -202,8 +248,9 @@ and identities without principal metadata are rejected. Selection uses the
 attached identity's `principalId`, with no additional directory lookup.
 The selected identity and principal ID are logged on stderr (unless
 `--only-show-errors` suppresses warnings), including when a list is empty.
-These commands do not attach identities, change runtime identity settings,
-restart the agent, or select the first attached UAMI automatically.
+These CLI commands do not attach identities, restart the agent, or select the
+first attached UAMI automatically, and grant changes the agent's
+knowledge-graph identity only on an agent that has none.
 
 Grant and revoke operate on Reader + Monitoring Contributor as a pair by
 default, matching the portal. Pass `--roles` to use a different set, e.g. the
@@ -219,7 +266,11 @@ az sre managed-resource grant -g myrg --agent-name myagent \
 role you want. Revoke is limited to the chosen identity and exact requested scope, preserving
 other principals, other roles, and assignments on parent or child scopes.
 List retains `az role assignment list --all`'s current-subscription scope and
-returns every role, not just the managed pair, for the chosen identity.
+returns every role, not just the managed pair, for the chosen identity. Each
+assignment gets `managedResource`: whether its scope is one of the agent's
+managed resources. Managed resources that no listed assignment is on follow,
+as `{"scope": ..., "managedResource": true}`; a scope in another subscription
+shows up that way too, since its assignments aren't listed.
 
 `access list` and `managed-resource list` both return a raw
 `az role assignment list` object (a dozen-plus flat top-level fields —
@@ -231,7 +282,8 @@ terminal width. Both commands register a custom `table_transformer`
 (`_transformers.py`) that curates the columns actually useful for each: a
 `Principal`/`Type`/`Role`/`GrantedOn` view for `access list` (the scope is
 always the agent itself, so it's omitted), and a
-`Scope`/`Role`/`PrincipalType`/`GrantedOn` view for `managed-resource list`
+`Scope`/`Role`/`ManagedResource`/`PrincipalType`/`GrantedOn` view for
+`managed-resource list`
 (the principal is the selected agent identity, reported separately on stderr).
 `-o json`/`-o jsonc`/`-o yaml`/etc. are unaffected and
 still return every field.
@@ -265,7 +317,10 @@ commands only show, replace or delete connectors that are knowledge sources.
 Connector names must be 2 to 32 letters, digits and hyphens, starting with a
 letter and ending with a letter or digit. The CLI checks this before it sends
 anything, and refuses `.`, `..` and names with `/` or `\` on every connector
-command, because they would change which resource the request reaches.
+CLI command, because they would change which resource the request reaches. An
+agent can still have a connector whose name breaks the rule, such as a
+knowledge source named `runbook.md`: the other CLI commands take its name, and
+`--overwrite` on `connector create` or `knowledge create` replaces it.
 
 `list-secret` prints secrets in plain text. It disables HTTP tracing for its
 own request, so `--debug` doesn't log them, but anything you pipe or save is
@@ -1283,6 +1338,12 @@ Noun-specific commands include:
   is refused, and a redirect fails the command instead of being followed. If
   the trigger answers with something other than JSON, `invoke` prints the
   status code and body instead of failing, because the trigger has already run.
+  A trigger created through the agent's own API, as some labs' setup scripts
+  do, has its ID as its resource name and the name it was created with only
+  in `properties.value.name`. So when no trigger's resource has the `--name`
+  given, `show` and `invoke` look for it there, ignoring case, and fail when
+  two triggers have it; a live check found such a trigger both ways. `delete`
+  takes only the resource name.
 - `az sre response-plan create/show/list/delete/enable/disable` -- match
   incoming incidents (by platform/title/team/etc.) and route matches to
   a handling agent (portal: Incidents > "Triggers & response plans", a
@@ -1327,7 +1388,10 @@ plan and keep the handler's other fields, such as `tools` set in the portal.
 `create --overwrite` does the same. A plan without instructions gets a new
 handler whose `id` is the plan name. If a handler with that `id` belongs to
 another plan, or the agent has no handler API (it answers with a web page),
-`create` and `update` fail before anything is saved. If a handler with that
+`create` and `update` fail before anything is saved. Without `--instructions`
+or `--processing-guide`, `create`, `show` and `delete` work on an agent
+without the handler API and leave out the instructions; only `--debug` output
+mentions it. If a handler with that
 `id` isn't linked to any plan (its `incidentFilterId` is missing, null or
 empty), `create --overwrite` and `update` take it over: they link it to the
 plan, apply the new fields, keep its other fields and warn. `create` without
@@ -1461,21 +1525,22 @@ az sre agent list-models -l eastus2
 `-o table` shows them. Its `usages` and `dailyusages` routes aren't in the
 2026-01-01 API specification, and their item shape hasn't been checked live.
 
-`endpoint show` saves the endpoint to `~/.azure/sreAgentConnections.json` for
-data-plane tools, keyed `<subscription-id>/<resource-group>/<agent-name>`, so
-same-named agents in different subscriptions get separate entries. Entries
-that older versions saved as `<resource-group>/<agent-name>` are kept as they
-are. The new file replaces the old one in a single step, so a failed write
-leaves the previous file intact, and a file saved with a UTF-8 byte order mark
-is read normally. The file stays in `~/.azure` even when `AZURE_CONFIG_DIR`
-points somewhere else.
+`endpoint show` saves the endpoint for data-plane tools to
+`sreAgentConnections.json` in Azure CLI's configuration folder:
+`AZURE_CONFIG_DIR` when it's set, and `~/.azure` otherwise. A tool that reads
+the file has to look in the same place. Entries are keyed
+`<subscription-id>/<resource-group>/<agent-name>`, so same-named agents in
+different subscriptions get separate entries. Entries that older versions
+saved as `<resource-group>/<agent-name>` are kept as they are. The new file
+replaces the old one in a single step, so a failed write leaves the previous
+file intact, and a file saved with a UTF-8 byte order mark is read normally.
 
 `endpoint show` (renamed from `connection show`)/`access grant`/`access revoke`/
 `agent delete --no-wait` live-verification (all pass):
 
 | Command | Status | Notes |
 |---|---|---|
-| `endpoint show` (was `connection show`) | Fixed real bug | Was rendering `dataPlaneAudience` as `{"isDefault": true}` instead of the actual URL string whenever `--data-plane-audience` was left at its default. Root cause: an unset `AAZStrArg` with a declared `default=` resolves to a `knack.validators.DefaultStr` (a `str` subclass used to flag "still at default"); az's own output formatter introspects that subclass via `vars()` instead of treating it as a plain string. Fixed by coercing with `str(...)` before returning. The on-disk `~/.azure/sreAgentConnections.json` file was never affected (stdlib `json.dump()` already handles `str` subclasses correctly) — only the console JSON output was wrong. Renamed to `endpoint show` per live naming feedback (`connection` read too similar to `connector`). |
+| `endpoint show` (was `connection show`) | Fixed real bug | Was rendering `dataPlaneAudience` as `{"isDefault": true}` instead of the actual URL string whenever `--data-plane-audience` was left at its default. Root cause: an unset `AAZStrArg` with a declared `default=` resolves to a `knack.validators.DefaultStr` (a `str` subclass used to flag "still at default"); az's own output formatter introspects that subclass via `vars()` instead of treating it as a plain string. Fixed by coercing with `str(...)` before returning. The on-disk `sreAgentConnections.json` file was never affected (stdlib `json.dump()` already handles `str` subclasses correctly) — only the console JSON output was wrong. Renamed to `endpoint show` per live naming feedback (`connection` read too similar to `connector`). |
 | `access grant`/`revoke --assignee-me` | Works | Live-verified: granting `reader` while already holding `admin` correctly adds a second role assignment; revoking removes only the targeted one, leaving `admin` intact. |
 | `agent delete --no-wait` | Works | Live-verified: returns in ~2.6s, agent transitions through `Deleting` provisioningState, and is confirmed gone (`ResourceNotFound`) ~20-40s later. |
 

@@ -19,7 +19,8 @@ regenerate (see [CONTRIBUTING.md](../CONTRIBUTING.md#regenerating-the-generated-
 ## Agent data plane (provisional)
 
 The agent's own API has no published contract yet. The preview
-`az sre thread`, `incident` and `approval` CLI commands are generated from a
+`az sre thread`, `incident` and `approval` CLI commands, and some `knowledge`,
+`automation scheduled-task` and `connector` CLI commands, are generated from a
 provisional description of it, written in TypeSpec. It's based on the public
 [API reference](https://sre.azure.com/docs/reference/api-reference) and
 checked against a running agent.
@@ -56,9 +57,14 @@ Deliberate choices:
 
 - The server is the agent's endpoint, which the commands read from the
   agent's ARM resource. The token scope is `https://azuresre.dev/.default`.
-- The API's lists have no next link, so the emitter wouldn't mark them as
-  pageable. Each list operation sets `x-ms-pageable` itself, with
-  `nextLinkName: null`, so the commands print a plain array.
+- The API's lists in `{"value": [...]}` have no next link, so the emitter
+  wouldn't mark them as pageable. Each of those list operations sets
+  `x-ms-pageable` itself, with `nextLinkName: null`, so the CLI commands
+  print a plain array. The scheduled-task routes return bare arrays, so they
+  don't need it. The files in the agent's memory come a page at a time,
+  with a `continuationToken` to send for the next one, which
+  `x-ms-pageable` can't express, since it follows a next link.
+  `data_plane.py` follows the token for `az sre knowledge list`.
 - Thread list: `orderby` and `top` are optional, with no default, as in
   the service. The service returns threads oldest first by default. So the
   generator gives `az sre thread list` its defaults: `--orderby` is

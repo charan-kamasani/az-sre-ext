@@ -43,6 +43,7 @@ EMPTY_ID = "00000000-0000-0000-0000-000000000000"
 THREADS = "/api/v1/threads"
 MESSAGES = f"/api/v1/threads/{THREAD}/messages"
 TARGET = ("-g", "myrg", "--agent-name", "myagent")
+AGENT_ID = f"/subscriptions/{SUBSCRIPTION}/resourceGroups/myrg/providers/Microsoft.App/agents/myagent"
 NOT_FOUND = {"type": "https://tools.ietf.org/html/rfc9110#section-15.5.5", "title": "Not Found", "status": 404}
 
 
@@ -134,6 +135,19 @@ class _Credential:
         return AccessToken(token, int(time.time()) + 3600)
 
 
+class EndOfInput(io.StringIO):
+    """Stdin from NUL on Windows: Python reports it as a terminal, so knack asks its question, and reading the answer
+    gives the end of input."""
+
+    def isatty(self):
+        return True
+
+
+def no_answer():
+    """Ways a question gets no answer: no terminal, and stdin at its end."""
+    return (patch("knack.prompting.prompt_y_n", side_effect=NoTTYException), patch("sys.stdin", EndOfInput()))
+
+
 class AgentApiTestCase(unittest.TestCase):
     """Runs 'az sre ...' CLI commands through the real Azure CLI against a fake ARM and a fake agent API."""
 
@@ -177,6 +191,8 @@ class AgentApiTestCase(unittest.TestCase):
         self.endpoint = ENDPOINT
         # What the ARM lookup of the agent answers: (status, body).
         self.arm = None
+        # What ARM answers for its other paths, such as the agent's connectors: path -> (status, body).
+        self.arm_routes = {}
         # (method, path) -> responses, each (status, body[, content type[, headers]]), an exception to raise, or a
         # function that returns one from the request's query; the last one repeats.
         self.routes = {}
@@ -201,9 +217,12 @@ class AgentApiTestCase(unittest.TestCase):
         if url.hostname == "management.azure.com":
             self.assertEqual(request.method, "GET")
             self.assertEqual(request.headers["Authorization"], "Bearer arm-token")
-            self.assertEqual(
-                url.path, f"/subscriptions/{SUBSCRIPTION}/resourceGroups/myrg/providers/Microsoft.App/agents/myagent")
-            status, body = self.arm or (200, {"location": "eastus2", "properties": {"agentEndpoint": self.endpoint}})
+            if url.path in self.arm_routes:
+                status, body = self.arm_routes[url.path]
+            else:
+                self.assertEqual(url.path, AGENT_ID)
+                status, body = self.arm or (
+                    200, {"location": "eastus2", "properties": {"agentEndpoint": self.endpoint}})
         else:
             self.assertEqual(f"https://{url.hostname}", ENDPOINT)
             self.assertEqual(request.headers["Authorization"], f"Bearer {DATA_PLANE_TOKEN}")
@@ -250,6 +269,19 @@ class AgentApiTestCase(unittest.TestCase):
         code, output, errors = self._run(*arguments, **kwargs)
         self.assertEqual(code, 0, errors)
         return json.loads(output) if output.strip() else None
+
+    def _table(self, *arguments, **kwargs):
+        """The header's column names, in order, and the rows a CLI command prints with -o table, each by its
+        column's name. The dashes under the header mark the columns."""
+        code, output, errors = self._run(*arguments, "-o", "table", **kwargs)
+        self.assertEqual(code, 0, errors)
+        header, dashes, *rows = output.splitlines()
+        starts = [match.start() for match in re.finditer(r"-+", dashes)]
+
+        def cells(line):
+            return [line[start:end].strip() for start, end in zip(starts, [*starts[1:], None])]
+        columns = cells(header)
+        return columns, [dict(zip(columns, cells(row))) for row in rows]
 
     def _calls(self):
         """(method, path, query) of each agent API request."""
@@ -328,6 +360,33 @@ class ThreadCommandTests(AgentApiTestCase):
         self._route("GET", f"{THREADS}/needsAttention", (200, {"value": items}))
         self.assertEqual(self._invoke("list-needs-attention"), items)
         self.assertEqual(self._calls(), [("GET", f"{THREADS}/needsAttention", {})])
+
+    def test_list_tables_show_the_ids_the_other_commands_take(self):
+        # Azure CLI's default table leaves out a field named id, and these timestamps read 0001-01-01 on every thread
+        # seen.
+        thread = {"id": THREAD, "title": "Checkout latency", "source": "Conversation", "type": "Prod",
+                  "createdTimestamp": "2026-12-07T22:41:31.1151441Z",
+                  "modifiedTimestamp": "2026-12-07T22:47:50.0081525Z", "evaluatedTimestamp": "0001-01-01T00:00:00",
+                  "trajectoryGeneratedTimestamp": "0001-01-01T00:00:00", "startHookExecuted": True,
+                  "threadOrigin": "UserInitiated"}
+        self._route("GET", THREADS, (200, {"value": [thread]}))
+        self.assertEqual(self._table("list"), (["ThreadId", "Source", "Modified", "Title"], [{
+            "ThreadId": THREAD, "Source": "Conversation", "Modified": "2026-12-07T22:47:50Z",
+            "Title": "Checkout latency"}]))
+
+        approval = "00000000-0000-4000-8000-0000000000e1"
+        # A question has no agent command, so no approval ID. Azure CLI's table leaves out an empty cell, and would
+        # take the column from the next row, at the end.
+        self._route("GET", f"{THREADS}/needsAttention", (200, {"value": [
+            {"threadId": _numbered_id(2), "title": "Pick a color", "source": "Conversation", "pendingOn": "Question",
+             "pendingSince": "2026-12-07T22:49:02.1849154Z"},
+            {"threadId": THREAD, "title": "Tag update", "source": "Conversation", "pendingOn": "Approval, CliExecution",
+             "pendingSince": "2026-12-07T22:48:30.2817066Z", "executionId": approval,
+             "executionType": "azCliExecution"}]}))
+        self.assertEqual(self._table("list-needs-attention"), (["ThreadId", "ApprovalId", "PendingOn", "Title"], [
+            {"ThreadId": _numbered_id(2), "ApprovalId": "", "PendingOn": "Question", "Title": "Pick a color"},
+            {"ThreadId": THREAD, "ApprovalId": approval, "PendingOn": "Approval, CliExecution",
+             "Title": "Tag update"}]))
 
     def test_bad_paging_values_are_rejected_before_sending(self):
         # The service answers these with 500 and a web page.
@@ -639,6 +698,23 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertEqual(self._invoke("create", "--message", "Why?", "--no-wait"), {"id": THREAD, "title": "Why"})
         self.assertEqual([call[:2] for call in self._calls()], [("POST", THREADS)])
 
+    def test_create_table_shows_the_new_threads_id(self):
+        # With --no-wait the CLI command prints the new thread, which Azure CLI's default table shows without its ID.
+        self._route("POST", THREADS, (201, {
+            "id": THREAD, "title": "Why", "source": "Conversation", "type": "Prod", "threadOrigin": "UserInitiated",
+            "createdTimestamp": "2026-12-02T23:39:26.3043063Z", "modifiedTimestamp": "2026-12-02T23:39:26.3043064Z",
+            "evaluatedTimestamp": "0001-01-01T00:00:00", "trajectoryGeneratedTimestamp": "0001-01-01T00:00:00"}))
+        self.assertEqual(self._table("create", "--message", "Why?", "--no-wait"), (
+            ["ThreadId", "Source", "Modified", "Title"],
+            [{"ThreadId": THREAD, "Source": "Conversation", "Modified": "2026-12-02T23:39:26Z", "Title": "Why"}]))
+        # Otherwise it prints the agent's reply with the thread's ID, in the columns 'thread wait' shows it in.
+        self._route("GET", MESSAGES,
+                    (200, {"value": [], "state": "Processing"}),
+                    (200, {"value": [], "state": "Idle"}),
+                    (200, {"value": [_message("User", "Why?"), _message("SREAgent", "Because.")], "state": "Idle"}))
+        self.assertEqual(self._table("create", "--message", "Why?"), (
+            ["Reply", "State", "ThreadId"], [{"Reply": "Because.", "State": "Idle", "ThreadId": THREAD}]))
+
     def test_create_fails_without_the_new_threads_id(self):
         self._route("POST", THREADS, (201, {"title": "Why"}))
         code, _, errors = self._run("create", "--message", "Why?")
@@ -701,15 +777,18 @@ class ThreadCommandTests(AgentApiTestCase):
                       "the pending approvals and the agent commands waiting on them", prompt.call_args.args[0])
         self.assertNotIn("POST", [call[0] for call in self._calls()])
 
-        with patch("knack.prompting.prompt_y_n", side_effect=NoTTYException):
-            code, _, errors = self._run(*send)
-        self.assertNotEqual(code, 0)
         # Without a terminal, the error names what the message would cancel, and that --yes cancels it.
-        self.assertIn(f"Unable to prompt for confirmation as no tty available. The agent is waiting for an approval on "
-                      f"thread '{THREAD}' before it runs: az group update -n rg. Sending a message cancels the pending "
-                      "approvals and the agent commands waiting on them, and the agent works on your message instead. To "
-                      "send it anyway, which cancels them, use --yes.", errors)
-        self.assertNotIn("POST", [call[0] for call in self._calls()])
+        for unanswered in no_answer():
+            with self.subTest(unanswered=unanswered.attribute):
+                with unanswered:
+                    code, _, errors = self._run(*send)
+                self.assertNotEqual(code, 0)
+                self.assertIn(f"Unable to prompt for confirmation as no tty available. The agent is waiting for "
+                              f"an approval on thread '{THREAD}' before it runs: az group update -n rg. Sending "
+                              "a message cancels the pending approvals and the agent commands waiting on them, and "
+                              "the agent works on your message instead. To send it anyway, which cancels them, use "
+                              "--yes.", errors)
+                self.assertNotIn("POST", [call[0] for call in self._calls()])
 
         with patch("knack.prompting.prompt_y_n", return_value=True):
             self._invoke(*send)
@@ -750,6 +829,19 @@ class ThreadCommandTests(AgentApiTestCase):
                          {"threadId": THREAD, "state": "Idle", "reply": "That's all."})
         self.assertEqual(json.loads(next(r for r in self.requests if r.method == "POST").body), {"text": "And?"})
 
+    def test_send_no_wait_returns_the_message_with_its_thread(self):
+        # As in the labs, the service answers with the message it was sent, with an ID of zeros and no thread ID.
+        sent = {**_live_message(1, "User", "And?"), "id": EMPTY_ID}
+        without_id = {key: value for key, value in sent.items() if key != "id"}
+        stored_id = _numbered_id(7)
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "Idle"}))
+        for answer, printed in ((sent, {"threadId": THREAD, **without_id}),
+                                # An ID the service gave the message would be kept.
+                                ({**sent, "id": stored_id}, {"threadId": THREAD, **without_id, "id": stored_id})):
+            with self.subTest(id=answer["id"]):
+                self._route("POST", MESSAGES, (201, answer))
+                self.assertEqual(self._invoke("send", "-t", THREAD, "--message", "And?", "--no-wait"), printed)
+
     def test_reply_leaves_out_the_agents_reasoning(self):
         # A live run's thread after the message 'yes': the agent's reasoning summary, then its answer.
         messages = [
@@ -762,6 +854,49 @@ class ThreadCommandTests(AgentApiTestCase):
         self._route("GET", MESSAGES, (200, {"value": messages, "state": "Idle"}))
         self.assertEqual(self._invoke("send", "-t", THREAD, "--message", "'yes'"),
                          {"threadId": THREAD, "state": "Idle", "reply": "What would you like me to do?"})
+        self.assertEqual(self._invoke("list-messages", "-t", THREAD), messages)
+
+    def test_reply_keeps_only_the_agents_answer(self):
+        # The kinds of message the labs' threads had, apart from the prompts that start a thread, which other tests
+        # cover: the agent's prose, which stays, and the rest, which is marked.
+        def step(number, text, field):
+            return _live_message(number, "SREAgent", text, **{field: {"status": "Completed"}})
+        messages = [
+            _live_message(1, "User", "Why is checkout slow?"),
+            _live_message(2, "SREAgent", "**Planning**\n\nI should check the metrics.", messageType="Reasoning"),
+            _live_message(3, "SREAgent", "I'll check the metrics first."),
+            _live_message(4, "SREAgent", "Skill: performance-incidents (SKILL.md)", messageType="SkillRead",
+                          skillReadResult={"name": "performance-incidents"}),
+            step(5, "MCP Tool: Monitor Workspace Log Query (Completed)", "mcpToolExecution"),
+            step(6, "Terminal: python3 - <<'PY'\nprint(1)\nPY (exit 0)", "terminalResult"),
+            step(7, "Read file: memory: checkout.md", "readFileResult"),
+            step(8, "Created file: tmp/report.html (52 lines)", "fileWriteResult"),
+            step(9, "Hook: compliance-check (Completed)", "hookExecution"),
+            step(10, 'Tool Search: "cost" (2 tools)', "toolSearchToolResult"),
+            step(11, "Parallel subagent execution: 1 completed, 0 failed (Check claims)", "taskToolExecutionGroup"),
+            step(12, "Memory Search: Found 0 relevant results", "memorySearchResult"),
+            step(13, 'Web Search: "checkout latency" (18 results)', "webSearchToolResult"),
+            step(14, "Grep Search: Found 3 matches in 1 files for query 'latency'", "grepSearchResult"),
+            step(15, "Live report created: Checkout health", "liveReportCard"),
+            _live_message(16, "SREAgent", "Find VM performance specialist agent (Completed)",
+                          messageType="RemoteAgentTool", remoteAgentToolExecution={"status": "Completed"}),
+            _live_message(17, "SREAgent", "Analyzing the metric: Percentage CPU", messageType="IntermediateUpdate"),
+            _live_message(18, "SREAgent", "## Summary\nCPU was low.", messageType="IntermediateUpdate"),
+            _live_message(19, "SREAgent", '```chart-data\n{"type":"line","title":"CPU"}\n```\n'),
+            _live_message(20, "SREAgent", '```chart-data\n{"type":"areaCorrelation"}\n```\n\nRequests rose with '
+                                          "latency."),
+            _live_message(21, "SREAgent", '[SCHEDULED_TASK_CREATED]{"taskId":"1","taskName":"Weekly review"}'
+                                          "[/SCHEDULED_TASK_CREATED]"),
+            _live_message(22, "SREAgent", "Question: Which environment?",
+                          userQuestion={"question": "Which environment?", "status": "Answered"}),
+            _live_message(23, "SREAgent", "The database is the bottleneck."),
+            _live_message(24, "SREAgent", "# Session Insights\n\n## TIMELINE", messageType="TrajectoryInsight"),
+        ]
+        self._route("POST", MESSAGES, (201, {"id": EMPTY_ID, "text": "Why is checkout slow?"}))
+        self._route("GET", MESSAGES, (200, {"value": messages, "state": "Idle"}))
+        self.assertEqual(self._invoke("send", "-t", THREAD, "--message", "Why is checkout slow?")["reply"],
+                         "I'll check the metrics first.\n\nRequests rose with latency.\n\nQuestion: Which environment?"
+                         "\n\nThe database is the bottleneck.")
         self.assertEqual(self._invoke("list-messages", "-t", THREAD), messages)
 
     def test_list_messages_pages_until_a_short_page(self):
@@ -1098,6 +1233,156 @@ class ThreadCommandTests(AgentApiTestCase):
         code, _, errors = self._run("show", "-t", THREAD)
         self.assertEqual(code, 3)
         self.assertIn(f"Thread '{THREAD}' wasn't found", errors)
+
+    def test_cancel_checks_that_the_agent_stopped(self):
+        # The service accepts a cancel before the run stops.
+        self._route("POST", f"{THREADS}/{THREAD}/cancel", (202, "Cancellation in progress"))
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "Processing"}), (200, {"value": [], "state": "Idle"}))
+        self.assertEqual(self._invoke("cancel", "-t", THREAD), {"threadId": THREAD, "state": "Idle"})
+        self.assertEqual([call[:2] for call in self._calls()],
+                         [("POST", f"{THREADS}/{THREAD}/cancel"), ("GET", MESSAGES), ("GET", MESSAGES)])
+        self.assertEqual(self._arm_lookups(), 1)
+
+        # It also accepts one that doesn't stop the run.
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "Processing"}))
+        self._use_a_fake_clock()
+        self.sleep.reset_mock()
+        code, _, errors = self._run("cancel", "-t", THREAD)
+        self.assertEqual(code, 1)
+        self.assertIn(f"still working on thread '{THREAD}' 60 seconds after the service accepted the cancel", errors)
+        self.assertEqual(sum(call.args[0] for call in self.sleep.call_args_list), 60)
+
+    def test_cancel_counts_an_approved_agent_command_that_runs_as_the_agent_working(self):
+        # While an approved agent command runs, the thread reads PendingApproval with nothing waiting for a decision.
+        running = _message("SREAgent", "", azCliExecution={"status": "Running", "command": "az group update -n rg"})
+        self._route("POST", f"{THREADS}/{THREAD}/cancel", (202, "Cancellation in progress"))
+        self._route("GET", MESSAGES, _thread_states(("PendingApproval", [running]), ("Idle", [])))
+        self.assertEqual(self._invoke("cancel", "-t", THREAD), {"threadId": THREAD, "state": "Idle"})
+
+        self._route("GET", MESSAGES, _thread_states(("PendingApproval", [running])))
+        self._use_a_fake_clock()
+        code, _, errors = self._run("cancel", "-t", THREAD)
+        self.assertEqual(code, 1)
+        self.assertIn(f"still working on thread '{THREAD}' 60 seconds after the service accepted the cancel", errors)
+
+    def test_cancel_checks_again_a_thread_that_reads_pending_approval_with_nothing_waiting(self):
+        # The agent can go on within about a second, as after an approved agent command has run.
+        ran = _message("SREAgent", "", azCliExecution={"status": "Completed", "command": "az group update -n rg"})
+        self._route("POST", f"{THREADS}/{THREAD}/cancel", (202, "Cancellation in progress"))
+        self._route("GET", MESSAGES, _thread_states(("PendingApproval", [ran]), ("Processing", []), ("Idle", [])))
+        self.assertEqual(self._invoke("cancel", "-t", THREAD), {"threadId": THREAD, "state": "Idle"})
+
+        # A thread that still reads that way after 60 seconds counts as stopped.
+        self._route("GET", MESSAGES, _thread_states(("PendingApproval", [ran])))
+        self._use_a_fake_clock()
+        self.sleep.reset_mock()
+        self.assertEqual(self._invoke("cancel", "-t", THREAD), {"threadId": THREAD, "state": "PendingApproval"})
+        self.assertEqual(sum(call.args[0] for call in self.sleep.call_args_list), 60)
+
+    def test_rename_sends_the_title_and_fails_for_a_missing_thread(self):
+        self._route("POST", f"{THREADS}/{THREAD}/title", (200, {"id": THREAD, "title": "Checkout latency"}))
+        self.assertEqual(self._invoke("rename", "-t", THREAD, "--title", "Checkout latency"),
+                         {"id": THREAD, "title": "Checkout latency"})
+        self.assertEqual(json.loads(self.requests[-1].body), {"title": "Checkout latency"})
+
+        # The service answers a rename of a thread that doesn't exist with 204, and changes nothing.
+        self._route("POST", f"{THREADS}/{THREAD}/title", (204, None))
+        code, _, errors = self._run("rename", "-t", THREAD, "--title", "New")
+        self.assertEqual(code, 3)
+        self.assertIn(f"Thread '{THREAD}' wasn't found", errors)
+
+    def test_delete_asks_before_deleting_the_thread(self):
+        self._route("DELETE", f"{THREADS}/{THREAD}", (204, None))
+        with patch("knack.commands.prompt_y_n", return_value=False) as prompt:
+            code, _, errors = self._run("delete", "-t", THREAD)
+        self.assertNotEqual(code, 0)
+        self.assertIn("Operation cancelled", errors)
+        self.assertIn("scheduled tasks", prompt.call_args.args[0])
+        self.assertEqual(self.requests, [])
+
+        # knack asks this question itself, so it imports its own prompt_y_n.
+        for unanswered in (patch("knack.commands.prompt_y_n", side_effect=NoTTYException),
+                           patch("sys.stdin", EndOfInput())):
+            with self.subTest(unanswered=unanswered.attribute):
+                with unanswered:
+                    code, _, errors = self._run("delete", "-t", THREAD)
+                self.assertNotEqual(code, 0)
+                self.assertIn("Unable to prompt for confirmation as no tty available. Use --yes.", errors)
+                self.assertIn("Operation cancelled", errors)
+                self.assertEqual(self.requests, [])
+
+        self.assertIsNone(self._invoke("delete", "-t", THREAD, "--yes"))
+        self.assertEqual([call[:2] for call in self._calls()], [("DELETE", f"{THREADS}/{THREAD}")])
+
+    def test_send_checks_the_subagent_before_anything_else(self):
+        self._route("GET", "/api/v2/extendedAgent/agents/triage", (404, NOT_FOUND))
+        code, _, errors = self._run("send", "-t", THREAD, "--message", "And?", "--subagent", "triage")
+        self.assertNotEqual(code, 0)
+        self.assertIn("Subagent 'triage' doesn't exist", errors)
+        self.assertEqual([call[:2] for call in self._calls()], [("GET", "/api/v2/extendedAgent/agents/triage")])
+
+        self.requests.clear()
+        self._route("GET", "/api/v2/extendedAgent/agents/triage", (200, {"name": "triage"}))
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "Idle"}))
+        self._route("POST", MESSAGES, (201, {"id": EMPTY_ID}))
+        self._invoke("send", "-t", THREAD, "--message", "And?", "--subagent", "triage", "--no-wait")
+        self.assertEqual(json.loads(self.requests[-1].body), {"text": "And?", "agent": "triage"})
+        self.assertEqual(self._arm_lookups(), 1)
+
+    def test_subagent_is_named_as_the_agent_spells_it(self):
+        # The check found the subagent by a name in another case. Whether the service matches the message's name
+        # ignoring case isn't known, so the message names the subagent as the agent does.
+        self._route("GET", "/api/v2/extendedAgent/agents/Triage", (200, {"name": "triage"}))
+        self._route("GET", MESSAGES, (200, {"value": [], "state": "Idle"}))
+        self._route("POST", MESSAGES, (201, {"id": EMPTY_ID}))
+        self._invoke("send", "-t", THREAD, "--message", "And?", "--subagent", "Triage", "--no-wait")
+        self.assertEqual(json.loads(self.requests[-1].body), {"text": "And?", "agent": "triage"})
+
+    def test_cancel_rename_and_delete_name_the_roles_that_can_run_them(self):
+        two_roles = "needs one of these roles on the agent: SRE Agent Standard User or SRE Agent Administrator."
+        for arguments, refused, needs, grant in (
+                (("cancel", "-t", THREAD), ("POST", f"{THREADS}/{THREAD}/cancel"), two_roles, "user"),
+                (("rename", "-t", THREAD, "--title", "New"), ("POST", f"{THREADS}/{THREAD}/title"), two_roles, "user"),
+                (("delete", "-t", THREAD, "--yes"), ("DELETE", f"{THREADS}/{THREAD}"),
+                 "needs the SRE Agent Administrator role on the agent. Someone who can assign roles on the agent can "
+                 "grant it", "admin")):
+            with self.subTest(command=arguments[0]):
+                self._route(*refused, (403, None))
+                code, _, errors = self._run(*arguments)
+                self.assertNotEqual(code, 0)
+                self.assertIn(f"This CLI command {needs}", errors)
+                self.assertIn(f"--role {grant}", errors)
+
+    def test_wait_leaves_a_scheduled_tasks_prompt_out_of_the_reply(self):
+        # A scheduled task's run starts its thread with the task's prompt, written as the agent's message, as in a
+        # live run. Until the agent starts, the thread reads Idle with only that message.
+        prompt = _live_message(1, "SREAgent", '[SCHEDULED_TASK_EXECUTION]{"taskName":"daily-digest","agentPrompt":'
+                               '"Reply with exactly the word TASKOK."}[/SCHEDULED_TASK_EXECUTION]')
+        answer = _live_message(2, "SREAgent", "TASKOK")
+        self._route("GET", MESSAGES,
+                    (200, {"value": [], "state": "Idle"}),
+                    (200, {"value": [prompt], "state": "Idle"}),
+                    (200, {"value": [], "state": "Processing"}),
+                    (200, {"value": [], "state": "Idle"}),
+                    (200, {"value": [prompt, answer], "state": "Idle"}))
+        self.assertEqual(self._invoke("wait", "-t", THREAD), {"threadId": THREAD, "state": "Idle", "reply": "TASKOK"})
+        self.assertEqual(self._invoke("list-messages", "-t", THREAD), [prompt, answer])
+
+    def test_wait_leaves_an_alert_or_an_http_triggers_call_out_of_the_reply(self):
+        # As in the labs: an incident platform's thread opens with the alert, and an HTTP trigger's with its call,
+        # each written as the agent's message.
+        alert = _live_message(1, "SREAgent", '```incident-alert\n{"alertId":"a1b2","alertRule":"cpu-high"}\n```\n')
+        call = _live_message(1, "SREAgent", '[HTTP_TRIGGER_EXECUTION]{"taskName":"triage","payload":{}}'
+                                            "[/HTTP_TRIGGER_EXECUTION]")
+        opener = _live_message(2, "SREAgent", "Alert received.\n\nInitiating investigation.")
+        answer = _live_message(3, "SREAgent", "CPU is back to normal.")
+        for messages, reply in (([alert, opener, answer], "Alert received.\n\nInitiating investigation.\n\nCPU is back "
+                                                          "to normal."),
+                                ([call, answer], "CPU is back to normal.")):
+            with self.subTest(first=messages[0]["text"][:20]):
+                self._route("GET", MESSAGES, (200, {"value": messages, "state": "Idle"}))
+                self.assertEqual(self._invoke("wait", "-t", THREAD),
+                                 {"threadId": THREAD, "state": "Idle", "reply": reply})
 
 
 if __name__ == "__main__":

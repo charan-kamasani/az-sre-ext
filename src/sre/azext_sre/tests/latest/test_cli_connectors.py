@@ -295,6 +295,21 @@ class ConnectorCliTests(unittest.TestCase):
                 self.assertEqual(code, 0, logs.errors)
                 self.assertEqual("--type text" in logs.warnings, warned, logs.warnings)
 
+    def test_knowledge_file_path_expands_home(self):
+        # A quoted path, such as one with a space, or --file-path=~/... reaches the CLI with its ~.
+        os.makedirs(os.path.join(self.files, "my kb"))
+        self._file(os.path.join("my kb", "notes.md"), "# Notes\n")
+        with patch.dict(os.environ, {"HOME": self.files, "USERPROFILE": self.files}):
+            for name, file_path in (("notes", ["--file-path", "~/my kb/notes.md"]),
+                                    ("notes2", ["--file-path=~/my kb/notes.md"])):
+                with self.subTest(file_path):
+                    code, _, logs = self._run(
+                        "sre", "knowledge", "create", "-g", "rg", "--agent-name", "myagent", "-n", name,
+                        "--type", "text", *file_path)
+                    self.assertEqual(code, 0, logs.errors)
+                    self.assertEqual(self.arm.connector(name)["properties"]["extendedProperties"],
+                                     {"content": "# Notes\n"})
+
     def test_connector_table_shows_app_insights_by_its_portal_name(self):
         for name, wire_type in (("appi", "AppInsights"), ("appi2", "ApplicationInsights")):
             self.arm.add_connector(name, dataConnectorType=wire_type, dataSource="https://api.applicationinsights.io")
@@ -343,6 +358,26 @@ class ConnectorCliTests(unittest.TestCase):
         code, _, logs = self._run("sre", "knowledge", "delete", *target, "-n", "docs", "--yes")
         self.assertEqual(code, 0, logs.errors)
         self.assertIsNone(self.arm.connector("docs"))
+
+    def test_overwrite_keeps_the_name_of_a_connector_the_agent_has(self):
+        # An agent can have a knowledge source whose name breaks the service's naming rule.
+        self.arm.add_connector("runbook.md", dataConnectorType="KnowledgeFile",
+                               extendedProperties={"displayName": "runbook.md"})
+        arguments = ["-g", "rg", "--agent-name", "myagent", "--overwrite",
+                     "--file-path", self._file("runbook.md", "# Runbook\n")]
+        code, _, logs = self._run("sre", "knowledge", "create", *arguments, "--type", "file", "-n", "runbook.md")
+        self.assertEqual(code, 0, logs.errors)
+        self.assertEqual([path for path, _ in self.arm.sent("PUT")], [f"{AGENT_ID}/connectors/runbook.md"])
+
+        # A name the agent doesn't have must still follow the rule.
+        for command in (["knowledge", "create", "--type", "file"],
+                        ["connector", "create", "--data-connector-type", "KnowledgeFile"]):
+            with self.subTest(command=command[:2]):
+                self.arm.requests.clear()
+                code, _, logs = self._run("sre", *command, *arguments, "-n", "notes.md")
+                self.assertNotEqual(code, 0)
+                self.assertIn("'notes.md' is not a valid connector name", logs.errors)
+                self.assertEqual(self.arm.sent("PUT"), [])
 
     def test_knowledge_data_source_stays_out_of_output_and_logs(self):
         secret = "PAT-3c1d-not-for-logs"

@@ -12,6 +12,7 @@ ALERT = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d"
 ALERT_RESOURCE_ID = (f"/subscriptions/{SUBSCRIPTION}/resourcegroups/myrg/providers/microsoft.app/containerapps/web"
                      f"/providers/Microsoft.AlertsManagement/alerts/{ALERT}")
 COUNTS = f"{THREADS}/threadsCountByStatus"
+INCIDENTS = f"{THREADS}/incidents"
 
 
 def _incident(thread_id, incident_id, status=""):
@@ -43,6 +44,46 @@ class IncidentCommandTests(AgentApiTestCase):
                 self.assertEqual(self._invoke("list", *options, group="incident"), [_incident(THREAD, "12345")])
                 self.assertEqual(self._calls(), [("GET", THREADS, {
                     "orderby": ["modifiedTimestamp desc"], "top": ["26"], "filter": [expected]})])
+
+    def test_list_table_shows_the_thread_and_the_incident_ids(self):
+        # Azure CLI's default table leaves out a field named id, so it showed no thread ID. Status is the status that
+        # --status matches, which in a lab read resolved where status.incidentStatus.status read closed.
+        incident = {**_incident(THREAD, "INC0012345", "closed"), "incidentDetails": {"incidentStatus": "resolved"},
+                    "modifiedTimestamp": "2026-12-07T22:47:05.5570971Z", "evaluatedTimestamp": "0001-01-01T00:00:00",
+                    "trajectoryGeneratedTimestamp": "0001-01-01T00:00:00"}
+        # An incident from 'incident create' without --incident-id has neither an ID nor a status.
+        created = {**_incident(OTHER_THREAD, ""), "title": "Checkout latency", "incidentDetails": None,
+                   "modifiedTimestamp": "2026-12-07T22:47:03.0355949Z"}
+        self._route("GET", THREADS, (200, {"value": [incident, created]}))
+        self.assertEqual(self._table("list", group="incident"), (
+            ["ThreadId", "IncidentId", "Status", "Modified", "Title"], [
+                {"ThreadId": THREAD, "IncidentId": "INC0012345", "Status": "resolved",
+                 "Modified": "2026-12-07T22:47:05Z", "Title": "Disk full on web-1"},
+                {"ThreadId": OTHER_THREAD, "IncidentId": "", "Status": "", "Modified": "2026-12-07T22:47:03Z",
+                 "Title": "Checkout latency"}]))
+
+    def test_create_and_show_tables_show_the_thread_and_the_incident_ids(self):
+        # Each prints one incident's thread, which Azure CLI's default table shows without its ID.
+        placeholders = {"evaluatedTimestamp": "0001-01-01T00:00:00",
+                        "trajectoryGeneratedTimestamp": "0001-01-01T00:00:00"}
+        # Without --incident-id, the new incident's thread has no status.
+        created = {"id": THREAD, "title": "Checkout latency", "source": "Incident", "status": None, "type": "Prod",
+                   "modifiedTimestamp": "2026-12-03T21:05:10.0582709Z", **placeholders}
+        self._route("POST", INCIDENTS, (201, created))
+        self.assertEqual(self._table("create", "--title", "Checkout latency", "--description", "p95 doubled",
+                                     group="incident"), (
+            ["ThreadId", "IncidentId", "Status", "Modified", "Title"], [
+                {"ThreadId": THREAD, "IncidentId": "", "Status": "", "Modified": "2026-12-03T21:05:10Z",
+                 "Title": "Checkout latency"}]))
+        # A new incident, as in the labs: its status under incidentDetails stays empty until the agent acknowledges it.
+        found = {**_incident(OTHER_THREAD, "INC0012345", "new"), **placeholders,
+                 "incidentDetails": {"incidentStatus": None, "investigationStatus": "InProgress"},
+                 "modifiedTimestamp": "2026-12-07T22:47:05.5570971Z"}
+        self._route("GET", THREADS, (200, {"value": [found]}))
+        self.assertEqual(self._table("show", "--incident-id", "INC0012345", group="incident"), (
+            ["ThreadId", "IncidentId", "Status", "Modified", "Title"], [
+                {"ThreadId": OTHER_THREAD, "IncidentId": "INC0012345", "Status": "",
+                 "Modified": "2026-12-07T22:47:05Z", "Title": "Disk full on web-1"}]))
 
     def test_list_warns_when_there_are_more_incidents_than_top(self):
         # As thread list does, it asks for one incident more than --top, since the API gives no nextLink or total.
@@ -77,6 +118,16 @@ class IncidentCommandTests(AgentApiTestCase):
         self.assertEqual(self._calls(), [("GET", COUNTS, {"filter": [
             "source eq 'Incident' and (tolower(incidentStatus) eq 'active' or incidentStatus eq '') "
             "and contains(tolower(title),'disk')"]})])
+
+    def test_count_table_has_a_row_per_count(self):
+        # Both counts are lists, which Azure CLI's default table leaves out, so it showed nothing.
+        self._route("GET", COUNTS, (200, {
+            "incidentStatusCounts": [{"status": "active", "count": 2}, {"status": "", "count": 1}],
+            "investigationStatusCounts": [{"status": "InProgress", "count": 3}]}))
+        self.assertEqual(self._table("count", group="incident"), (["CountedBy", "Status", "Count"], [
+            {"CountedBy": "Incident status", "Status": "active", "Count": "2"},
+            {"CountedBy": "Incident status", "Status": "", "Count": "1"},
+            {"CountedBy": "Investigation status", "Status": "InProgress", "Count": "3"}]))
 
     def test_show_finds_the_incident_by_its_id(self):
         self._route("GET", THREADS, (200, {"value": [_incident(THREAD, "O'Neil-7")]}))
@@ -139,6 +190,32 @@ class IncidentCommandTests(AgentApiTestCase):
         self.assertEqual(code, 3)
         self.assertIn("Incident 'INC0012345' wasn't found on the agent.", errors)
         self.assertEqual([call[:2] for call in self._calls()], [("GET", THREADS)])
+
+    def test_create_sends_the_title_and_description(self):
+        # Without an incident ID, the service keeps the title and gives the thread no status.
+        created = {"id": THREAD, "title": "Checkout latency", "source": "Incident", "status": None}
+        self._route("POST", INCIDENTS, (201, created))
+        self.assertEqual(self._invoke("create", "--title", "Checkout latency", "--description",
+                                      "p95 latency of checkout-api doubled", group="incident"), created)
+        self.assertEqual([call[:2] for call in self._calls()], [("POST", INCIDENTS)])
+        self.assertEqual(json.loads(self.requests[-1].body),
+                         {"title": "Checkout latency", "description": "p95 latency of checkout-api doubled"})
+
+    def test_create_sends_the_incident_id(self):
+        # The service keeps it as status.incidentStatus.incidentId, which 'incident show' filters on.
+        self._route("POST", INCIDENTS, (201, _incident(THREAD, "INC0012345")))
+        self._invoke("create", "--title", "Disk full", "--description", "web-1", "--incident-id", "INC0012345",
+                     group="incident")
+        self.assertEqual(json.loads(self.requests[-1].body),
+                         {"title": "Disk full", "description": "web-1", "incidentId": "INC0012345"})
+
+    def test_create_names_the_roles_that_can_open_an_incident(self):
+        self._route("POST", INCIDENTS, (403, None))
+        code, _, errors = self._run("create", "--title", "Disk full", "--description", "web-1", group="incident")
+        self.assertNotEqual(code, 0)
+        self.assertIn("SRE Agent Standard User or SRE Agent Administrator", errors)
+        self.assertNotIn("SRE Agent Reader", errors)
+        self.assertIn("--role user", errors)
 
 
 if __name__ == "__main__":

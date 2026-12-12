@@ -79,7 +79,7 @@ from azure.cli.core.aaz import (
 from azure.cli.core.aaz._operation import AAZHttpOperation
 from azure.cli.core.aaz.exceptions import AAZInvalidArgValueError, AAZUnknownFieldError
 from azure.cli.core.azclierror import (
-    CLIError, InvalidArgumentValueError, MutuallyExclusiveArgumentError, RequiredArgumentMissingError,
+    CLIError, HTTPError, InvalidArgumentValueError, MutuallyExclusiveArgumentError, RequiredArgumentMissingError,
     ResourceNotFoundError)
 from azure.core.exceptions import ResourceExistsError
 from azure.core.polling.base_polling import OperationFailed
@@ -109,7 +109,9 @@ from .aaz.latest.sre.identity import Show as _GeneratedIdentityShow
 from .aaz.latest.sre.identity import Wait as _GeneratedIdentityWait
 from . import agent_api
 from .agent_api import DataPlaneRouteUnavailableError
-from .roles import ROLES as _AGENT_ROLES
+from .data_plane_text import (
+    AUTOMATION_GROUP_HELP, CONNECTOR_GROUP_HELP, KNOWLEDGE_GROUP_HELP, SCHEDULED_TASK_GROUP_HELP)
+from .roles import MEMORY_READ_ROLES, ROLES as _AGENT_ROLES, role_names
 
 logger = get_logger(__name__)
 
@@ -399,8 +401,12 @@ def _command_words(args):
 
 
 def _cli_invoke(cli_ctx, *args, allow_missing=False):
-    """Run another public `az sre ...` command in-process and return its
+    """Run another public `az` CLI command in-process and return its
     parsed result.
+
+    When the CLI command fails, its own error is raised instead of printed, so
+    Azure CLI shows it once, as the caller's error. With allow_missing, a
+    failure returns None after the CLI command has printed its error.
     """
     import io
 
@@ -417,6 +423,14 @@ def _cli_invoke(cli_ctx, *args, allow_missing=False):
 
     cli = get_default_cli()
     cli.out_file = io.StringIO()
+    errors = []
+    if not allow_missing:
+        def keep_error(error):
+            # Raised again below as the caller's own error, so Azure CLI shows it once.
+            errors.append(error)
+            return 1
+
+        cli.exception_handler = keep_error
     try:
         exit_code = cli.invoke(list(args), out_file=io.StringIO())
     except (ResourceNotFoundError, SystemExit) as ex:
@@ -440,6 +454,8 @@ def _cli_invoke(cli_ctx, *args, allow_missing=False):
     if exit_code not in (0, None):
         if allow_missing:
             return None
+        if errors:
+            raise errors[0]
         raise CLIError(f"'{command}' exited with code {exit_code}.")
     result = cli.result.result if cli.result else None
     if result is None and allow_missing:
@@ -525,10 +541,16 @@ def _warn_if_secret_typed(flag, safer):
 # extension -- see running notes section 1) is expected to read from, the
 # same way `az aks get-credentials` writes kubeconfig for kubectl to pick
 # up. Keeping the bridge file format here (not duplicated at the data-plane
-# side) means this is the only place the on-disk schema is defined.
-_CONNECTIONS_FILE = os.path.join(
-    os.path.expanduser("~"), ".azure", "sreAgentConnections.json"
-)
+# side) means this is the only place the on-disk schema is defined. It's in
+# Azure CLI's configuration folder: AZURE_CONFIG_DIR when that's set, and
+# ~/.azure otherwise, so a reader has to look in the same place.
+_CONNECTIONS_FILE_NAME = "sreAgentConnections.json"
+
+
+def _connections_file():
+    from azure.cli.core._environment import get_config_dir
+
+    return os.path.join(get_config_dir(), _CONNECTIONS_FILE_NAME)
 
 
 def _write_json_file_atomically(path, data):
@@ -1229,6 +1251,14 @@ class _ExperimentalSettingsOnCreateMixin:
         def content(self):
             return {"properties": _extra_agent_properties(self.ctx.args)}
 
+        def on_200_201(self, session):
+            _remember_unmodeled_properties(self, session)
+            super().on_200_201(session)
+
+    def _output(self, *args, **kwargs):
+        # The generated model drops the properties the PATCH set, as 'agent update' shows them.
+        return _with_unmodeled_properties(self.ctx, super()._output(*args, **kwargs))
+
 
 class _ActionModeEnum(AAZArgEnum):
     """The generated --action-configuration mode enum without 'ReadOnly'."""
@@ -1361,6 +1391,41 @@ def _add_removals(after, before):
             _add_removals(new, old)
 
 
+def _keep_action_identity(args, agent):
+    """Fills in the identity and access level that --action-configuration leaves
+    out with the agent's current ones.
+
+    --action-configuration replaces the whole object, and the service rejects
+    one without an identity, so '{mode:Review}' alone would otherwise fail. An
+    agent without an action configuration gets the identity 'agent create'
+    gives one: see _agent_action_identity.
+    """
+    if not isinstance(_arg_value(args.action_configuration), dict):
+        return
+    current = (agent.get("properties") or {}).get("actionConfiguration") or {}
+    for arg_name, key in (("identity", "identity"), ("access_level", "accessLevel")):
+        if not has_value(getattr(args.action_configuration, arg_name)) and current.get(key) is not None:
+            setattr(args.action_configuration, arg_name, current[key])
+    if not has_value(args.action_configuration.identity):
+        args.action_configuration.identity = _agent_action_identity(agent.get("identity") or {})
+
+
+def _agent_action_identity(identity):
+    """The agent's only user-assigned identity, or "system" when it has only a
+    system-assigned one, as 'agent create' fills in an action configuration's
+    identity."""
+    user_assigned = [key for key in identity.get("userAssignedIdentities") or {} if isinstance(key, str)]
+    if len(user_assigned) == 1:
+        return user_assigned[0]
+    if not user_assigned and "systemassigned" in str(identity.get("type") or "").replace(" ", "").lower():
+        return "system"
+    raise InvalidArgumentValueError(
+        "--action-configuration has no identity, and the agent has "
+        + ("more than one user-assigned identity" if user_assigned else "no managed identity")
+        + ". Add the one its actions run as, for example --action-configuration "
+        "\"{identity:RESOURCE_ID,access-level:Low,mode:Review}\".")
+
+
 def _remember_unmodeled_properties(operation, session):
     data = operation.deserialize_http_content(session)
     properties = data.get("properties") if isinstance(data, dict) else None
@@ -1488,6 +1553,11 @@ class Update(_IcmIncidentPlatformGateMixin, _ModelProviderArgMixin, _ActionModeA
         if cls._args_schema is not None:
             return cls._args_schema
         schema = super()._build_arguments_schema(*args, **kwargs)
+        schema.action_configuration._help["short-summary"] = (
+            "What the agent may do and how. Without identity or access-level, the agent's current ones are kept. "
+            "On an agent without an action configuration, actions then run as its only user-assigned identity, or "
+            "as \"system\" when it has only a system-assigned identity."
+        )
         _add_experimental_settings_arg(schema)
         cls._args_schema = schema
         return cls._args_schema
@@ -1497,6 +1567,7 @@ class Update(_IcmIncidentPlatformGateMixin, _ModelProviderArgMixin, _ActionModeA
         # The agent as a request body before the update, to find what a PATCH
         # has to remove explicitly.
         self.ctx.sre_body_before = _arg_value(instance) or {}
+        _keep_action_identity(self.ctx.args, self.ctx.sre_body_before)
 
     def post_instance_update(self, instance):
         super().post_instance_update(instance)
@@ -1521,12 +1592,14 @@ class Update(_IcmIncidentPlatformGateMixin, _ModelProviderArgMixin, _ActionModeA
     class AgentsGet(_GeneratedUpdate.AgentsGet):
 
         def on_200(self, session):
-            # The generated model has no monthlyAgentUnitLimit, and a PUT that
-            # leaves it out resets the agent to the default limit.
+            # The generated model has neither monthlyAgentUnitLimit nor
+            # experimentalSettings, and a PUT that leaves them out resets the
+            # agent to the default limit and turns its feature flags off.
             data = self.deserialize_http_content(session)
             properties = data.get("properties") if isinstance(data, dict) else None
             if isinstance(properties, dict):
-                self.ctx.sre_monthly_unit_limit = properties.get("monthlyAgentUnitLimit")
+                self.ctx.sre_unmodeled_before = {
+                    key: properties[key] for key in _UNMODELED_AGENT_PROPERTIES if properties.get(key) is not None}
             super().on_200(session)
 
     class AgentsCreateOrUpdate(_SecretAgentWriteMixin, _GeneratedUpdate.AgentsCreateOrUpdate):
@@ -1539,9 +1612,9 @@ class Update(_IcmIncidentPlatformGateMixin, _ModelProviderArgMixin, _ActionModeA
         def content(self):
             body = super().content
             extra = _extra_agent_properties(self.ctx.args)
-            current_limit = getattr(self.ctx, "sre_monthly_unit_limit", None)
-            if current_limit is not None and self.method == "PUT":
-                extra.setdefault("monthlyAgentUnitLimit", current_limit)
+            if self.method == "PUT":
+                for key, value in (getattr(self.ctx, "sre_unmodeled_before", None) or {}).items():
+                    extra.setdefault(key, value)
             if self.method == "PATCH":
                 # A PATCH merges, so what the update removed (a property set to
                 # null or --remove'd, a field of a replaced object) is sent as
@@ -1912,7 +1985,7 @@ def _normalize_data_connector_type(value):
 
 @register_command_group("sre connector")
 class _ConnectorGroup(AAZCommandGroup):
-    """Connect an SRE Agent to an external data source it can query or act on."""
+    __doc__ = CONNECTOR_GROUP_HELP
 
 
 # The service's connector name rule, from the generated --name format.
@@ -1931,6 +2004,18 @@ def _check_connector_name(name, new=False):
         raise InvalidArgumentValueError(
             f"'{name}' is not a valid connector name. Use 2 to 32 letters, digits and hyphens, "
             "starting with a letter and ending with a letter or digit.")
+
+
+def _check_replaced_connector_name(cli_ctx, ctx, name):
+    """Check the name of a connector that --overwrite replaces.
+
+    An agent can have a connector whose name breaks the service's rule, such as
+    'runbook.md', and --overwrite replaces it under that name. Any other name
+    must follow the rule.
+    """
+    _check_connector_name(name)
+    if not CONNECTOR_NAME_PATTERN.match(name) and _get_connector(cli_ctx, ctx, name) is None:
+        _check_connector_name(name, new=True)
 
 
 class _ConnectorNameCheckMixin:
@@ -2301,6 +2386,7 @@ class _ConnectorConvenienceArgsMixin:
                     "--file-path is only supported for --data-connector-type "
                     "KnowledgeFile or KnowledgeText."
                 )
+            file_path = os.path.expanduser(file_path)
             if not os.path.isfile(file_path):
                 raise CLIError(f"--file-path '{file_path}' does not exist.")
             if connector_type == "KnowledgeFile":
@@ -2638,7 +2724,11 @@ class ConnectorCreate(
     def pre_operations(self):
         # Not through _ConnectorNameCheckMixin, which would give this class more
         # ancestors than the lint allows. New names must also follow the service's rule.
-        _check_connector_name(_arg_value(self.ctx.args.connector_name), new=True)
+        name = _arg_value(self.ctx.args.connector_name)
+        if _arg_value(getattr(self.ctx.args, "overwrite", None)):
+            _check_replaced_connector_name(self.cli_ctx, self.ctx, name)
+        else:
+            _check_connector_name(name, new=True)
         super().pre_operations()
 
     def _output(self, *args, **kwargs):
@@ -3484,20 +3574,27 @@ def _resolve_managed_resource_scope(cli_ctx, scope, target_subscription, target_
     )
 
 
-def _resolve_agent_principal_id(cli_ctx, agent_name, resource_group, identity="system"):
-    """Resolve a selected identity from the agent's attached ARM metadata.
+def _resolve_agent_principal_id(cli_ctx, agent_name, resource_group, identity=None):
+    """The principal ID of the identity _resolve_agent_identity selects."""
+    return _resolve_agent_identity(cli_ctx, agent_name, resource_group, identity)[1]
 
-    The default remains system-assigned, regardless of the identities
-    selected in the agent's runtime configuration.
+
+def _resolve_agent_identity(cli_ctx, agent_name, resource_group, identity=None):
+    """Resolve a selected identity from the agent's attached ARM metadata, as
+    ('system' or the attached user-assigned identity's resource ID, principal ID).
+
+    Without a selection it's the system-assigned identity, regardless of the
+    identities selected in the agent's runtime configuration, or, on an agent
+    without one, its only user-assigned identity.
     """
-    if not isinstance(identity, str) or not identity.strip():
+    if identity is not None and (not isinstance(identity, str) or not identity.strip()):
         raise CLIError(
             "--identity must be 'system' or the full ARM resource ID of a "
             "user-assigned identity assigned to the agent."
         )
-    selector = identity.strip()
-    is_system = selector.casefold() == "system"
-    if not is_system and not re.fullmatch(
+    selector = identity.strip() if identity is not None else None
+    is_system = selector is not None and selector.casefold() == "system"
+    if selector is not None and not is_system and not re.fullmatch(
         r"/subscriptions/[^/\s?#]+/resourceGroups/[^/\s?#]+/providers/"
         r"Microsoft\.ManagedIdentity/userAssignedIdentities/[^/\s?#]+",
         selector, re.IGNORECASE,
@@ -3513,8 +3610,12 @@ def _resolve_agent_principal_id(cli_ctx, agent_name, resource_group, identity="s
         raise CLIError(
             f"Could not read managed identities for agent '{agent_name}' via 'az sre identity show'."
         )
+    if selector is None:
+        selector = _default_agent_identity(agent_name, assigned)
+        is_system = selector == "system"
     if is_system:
         selected = assigned
+        selection = "system"
         description = "system-assigned identity"
     else:
         user_assigned = assigned.get("userAssignedIdentities", {})
@@ -3531,6 +3632,7 @@ def _resolve_agent_principal_id(cli_ctx, agent_name, resource_group, identity="s
                 "Use 'az sre identity show' to find an assigned identity."
             )
         selected = user_assigned[assigned_id]
+        selection = assigned_id
         description = f"user-assigned identity '{assigned_id}'"
 
     principal_id = selected.get("principalId") if isinstance(selected, dict) else None
@@ -3546,7 +3648,27 @@ def _resolve_agent_principal_id(cli_ctx, agent_name, resource_group, identity="s
             "in 'az sre identity show'."
         )
     logger.warning("Using agent '%s' %s (principal ID: %s).", agent_name, description, principal_id)
-    return principal_id
+    return selection, principal_id
+
+
+def _default_agent_identity(agent_name, assigned):
+    """'system' when the agent has a system-assigned identity, or else the
+    resource ID of its only user-assigned identity."""
+    principal_id = assigned.get("principalId")
+    if isinstance(principal_id, str) and principal_id.strip():
+        return "system"
+    user_assigned = assigned.get("userAssignedIdentities")
+    identities = [key for key in user_assigned if isinstance(key, str)] if isinstance(user_assigned, dict) else []
+    if len(identities) == 1:
+        return identities[0]
+    if identities:
+        raise CLIError(
+            f"Agent '{agent_name}' has no system-assigned identity and has {len(identities)} user-assigned "
+            f"identities, so select one with --identity <ARM resource ID>: {', '.join(identities)}.")
+    raise CLIError(
+        f"Agent '{agent_name}' has no system-assigned managed identity principal ID. Run "
+        "'az sre identity assign --agent-name ... --resource-group ... --system-assigned' first, or "
+        "assign a user-assigned identity and select it with --identity <ARM resource ID>.")
 
 
 def _resolve_agent_resource_id(cli_ctx, agent_name, resource_group):
@@ -3565,31 +3687,186 @@ def _resolve_agent_resource_id(cli_ctx, agent_name, resource_group):
     return resource_id
 
 
+# How long, in seconds, 'managed-resource grant' and 'revoke' wait for the agent to save a change to its managed
+# resources, which took 30 to 95 seconds in a live check; their help gives it in minutes.
+AGENT_UPDATE_TIMEOUT_SECONDS = 10 * 60
+
+
+def _knowledge_graph_configuration(agent):
+    """The agent's knowledge-graph identity ('' when it has none) and managed resources.
+
+    The managed resources (properties.knowledgeGraphConfiguration.managedResources) are the scopes the portal lists on
+    its Managed resources page and the agent's knowledge graph reads, as the identity knowledgeGraphConfiguration
+    names."""
+    properties = agent.get("properties") if isinstance(agent, dict) else None
+    configuration = properties.get("knowledgeGraphConfiguration") if isinstance(properties, dict) else None
+    configuration = configuration if isinstance(configuration, dict) else {}
+    identity = configuration.get("identity")
+    scopes = configuration.get("managedResources")
+    return (identity if isinstance(identity, str) else "",
+            [scope for scope in scopes if isinstance(scope, str)] if isinstance(scopes, list) else [])
+
+
+def _same_scope(first, second):
+    return first.rstrip("/").casefold() == second.rstrip("/").casefold()
+
+
+def _identity_description(selection):
+    if selection.casefold() == "system":
+        return "the system-assigned identity"
+    return f"user-assigned identity '{selection}'"
+
+
+def _managed_resources_agent(cli_ctx, agent_name, resource_group):
+    """The agent as 'sre agent show' reads it now, so a change keeps the latest managed resources."""
+    agent = _cli_invoke(cli_ctx, "sre", "agent", "show", "--name", agent_name, "--resource-group", resource_group)
+    if not isinstance(agent, dict) or not agent.get("id"):
+        raise CLIError(f"Could not read agent '{agent_name}' via 'az sre agent show'.")
+    return agent
+
+
+def _read_as_another_identity(knowledge_identity, identity):
+    """Whether the agent's knowledge graph reads its managed resources as another identity than this one."""
+    return bool(knowledge_identity) and knowledge_identity.casefold() != identity.casefold()
+
+
+def _warn_if_read_as_another_identity(agent_name, knowledge_identity, identity, to_do, left_alone=False):
+    """Warn when the agent's knowledge graph reads its managed resources as another identity, and name it.
+    left_alone also says they weren't changed, as grant and revoke then leave them."""
+    if _read_as_another_identity(knowledge_identity, identity):
+        unchanged = ", so they weren't changed" if left_alone else ""
+        logger.warning(
+            "Agent '%s' reads its managed resources as %s, not as the identity used here%s. To %s, "
+            "run the CLI command again with --identity %s.",
+            agent_name, _identity_description(knowledge_identity), unchanged, to_do, knowledge_identity)
+
+
+def _retry_after_seconds(response):
+    try:
+        return min(max(int(response.headers.get("Retry-After")), 1), 30)
+    except (TypeError, ValueError):
+        return 5
+
+
+class _AgentChangeForbiddenError(CLIError):
+    """Azure refused a change to the agent with 403, because the signed-in account can't write to it."""
+
+
+def _save_knowledge_graph_configuration(cli_ctx, agent_id, identity, scopes):
+    """Send the agent's whole knowledgeGraphConfiguration, and wait until the service has applied it, for up to
+    AGENT_UPDATE_TIMEOUT_SECONDS from the request. In a live check, the service replaced knowledgeGraphConfiguration as
+    a whole, refused it without an identity that's "system" or a user-assigned identity assigned to the agent, and
+    applied it as a 202 operation, during which the agent refused other changes with OperationConflict.
+    Raises _AgentChangeForbiddenError when Azure refuses the change for lack of write access."""
+    import time
+
+    deadline = time.monotonic() + AGENT_UPDATE_TIMEOUT_SECONDS
+    resource_manager = cli_ctx.cloud.endpoints.resource_manager.rstrip("/")
+    try:
+        response = send_raw_request(
+            cli_ctx, "PATCH", f"{resource_manager}{agent_id}?api-version={API_VERSION}",
+            headers=["Content-Type=application/json"],
+            body=json.dumps({"properties": {"knowledgeGraphConfiguration": {
+                "identity": identity, "managedResources": scopes}}}))
+    except HTTPError as ex:
+        if getattr(ex.response, "status_code", None) == 403:
+            raise _AgentChangeForbiddenError(str(ex)) from ex
+        raise
+    status_url = response.headers.get("Azure-AsyncOperation")
+    if response.status_code != 202 or not status_url:
+        return
+    while True:
+        # The service says how long to wait before each check; the last wait ends at the deadline.
+        time.sleep(min(_retry_after_seconds(response), max(deadline - time.monotonic(), 0)))
+        response = send_raw_request(cli_ctx, "GET", status_url)
+        operation = response.json() if response.content else {}
+        status = operation.get("status") if isinstance(operation, dict) else None
+        if status == "Succeeded":
+            return
+        if status in ("Failed", "Canceled"):
+            error = operation.get("error")
+            message = error.get("message") if isinstance(error, dict) else None
+            raise CLIError(f"The agent's update {status.lower()}: {message or 'no reason given'}")
+        if time.monotonic() >= deadline:
+            raise CLIError(
+                f"The agent's update didn't finish within {AGENT_UPDATE_TIMEOUT_SECONDS // 60} minutes.")
+
+
+def _add_managed_resource(cli_ctx, agent_name, resource_group, scope, identity):
+    """Add scope to the agent's managed resources unless it's there, or the knowledge graph reads them as
+    another identity, whose access these roles don't change. An agent without a knowledge-graph identity
+    gets `identity`, the one the roles went to: the service needs one."""
+    agent = _managed_resources_agent(cli_ctx, agent_name, resource_group)
+    knowledge_identity, scopes = _knowledge_graph_configuration(agent)
+    _warn_if_read_as_another_identity(
+        agent_name, knowledge_identity, identity, "grant the roles to it", left_alone=True)
+    if (_read_as_another_identity(knowledge_identity, identity)
+            or any(_same_scope(scope, listed) for listed in scopes)):
+        return
+    _save_knowledge_graph_configuration(cli_ctx, agent["id"], knowledge_identity or identity, scopes + [scope])
+
+
+def _role_assignments_on_scope(cli_ctx, object_id, scope):
+    """The role assignments of object_id on exactly scope, without inherited ones or ones below it."""
+    assignments = _cli_invoke(
+        cli_ctx, "role", "assignment", "list",
+        "--assignee-object-id", object_id, "--scope", scope, "--fill-principal-name", "false",
+    )
+    return [
+        assignment for assignment in (assignments if isinstance(assignments, list) else [])
+        if isinstance(assignment, dict)
+        and str(assignment.get("principalId", "")).lower() == object_id.lower()
+        and _same_scope(str(assignment.get("scope") or ""), scope)
+    ]
+
+
+def _is_assignment_of(assignment, role):
+    """Whether a role assignment is of role, given as --roles takes it: a name or a role definition ID."""
+    role = role.strip()
+    definition_id = str(assignment.get("roleDefinitionId") or "")
+    return role.casefold() == str(assignment.get("roleDefinitionName") or "").casefold() or (
+        bool(definition_id) and role.rsplit("/", 1)[-1].casefold() == definition_id.rsplit("/", 1)[-1].casefold())
+
+
+def _with_managed_resources(assignments, scopes):
+    """The role assignments, each with managedResource: whether its scope is one of the agent's
+    managed resources, then {scope, managedResource} for the managed resources none of them is on."""
+    items = [
+        {**assignment, "managedResource": any(_same_scope(str(assignment.get("scope") or ""), scope)
+                                              for scope in scopes)}
+        for assignment in assignments or [] if isinstance(assignment, dict)
+    ]
+    assigned = [str(item.get("scope") or "") for item in items]
+    return items + [{"scope": scope, "managedResource": True} for scope in scopes
+                    if not any(_same_scope(scope, other) for other in assigned)]
+
+
 class _ManagedResourceIdentityMixin:
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
         schema = super()._build_arguments_schema(*args, **kwargs)
         schema.identity = AAZStrArg(
             options=["--identity"],
-            help="Agent identity to target: 'system' (default), or the full ARM resource ID "
-            "of an assigned user-assigned identity. Does not change the agent's runtime identity.",
-            default="system",
+            help="Agent identity to target: 'system', or the full ARM resource ID of an assigned user-assigned "
+            "identity. Default: the system-assigned identity, or, on an agent without one, its only user-assigned "
+            "identity. Doesn't change the agent's runtime identity, except that grant makes it the knowledge-graph "
+            "identity of an agent that has none.",
         )
         return schema
 
-    def _resolve_principal_id(self):
+    def _resolve_identity(self):
+        """('system' or the selected user-assigned identity's resource ID, its principal ID)."""
         args = self.ctx.args
-        return _resolve_agent_principal_id(
+        return _resolve_agent_identity(
             self.cli_ctx, _arg_value(args.agent_name), _arg_value(args.resource_group),
-            _arg_value(getattr(args, "identity", "system")),
+            _arg_value(getattr(args, "identity", None)),
         )
 
 
 class _ManagedResourceScopeCommand(_ManagedResourceIdentityMixin, AAZCommand):
-    """Shared base for 'managed-resource grant'/'managed-resource revoke':
-    resolves the selected agent identity's principal ID and the target external scope,
-    so each subclass only has to loop 'role assignment create'/'delete'
-    over MANAGED_RESOURCE_ROLES with (principal_id, scope) already in hand."""
+    """Shared base for 'managed-resource grant' and 'revoke': their options, the roles to change (_roles), and the
+    selected identity, its principal ID and the target scope (_resolve). Each subclass then changes the identity's
+    roles on the scope, and the agent's managed resources."""
 
     _args_schema = None
     _VERB = None  # set by subclasses: "grant" or "revoke"
@@ -3639,7 +3916,7 @@ class _ManagedResourceScopeCommand(_ManagedResourceIdentityMixin, AAZCommand):
         return roles or list(MANAGED_RESOURCE_ROLES)
 
     def _resolve(self):
-        principal_id = self._resolve_principal_id()
+        identity, principal_id = self._resolve_identity()
         scope = _resolve_managed_resource_scope(
             self.cli_ctx,
             _arg_value(getattr(self.ctx.args, "scope", None)),
@@ -3647,7 +3924,7 @@ class _ManagedResourceScopeCommand(_ManagedResourceIdentityMixin, AAZCommand):
             _arg_value(getattr(self.ctx.args, "target_resource_group", None)),
             _arg_value(getattr(self.ctx.args, "management_group", None)),
         )
-        return principal_id, scope
+        return identity, principal_id, scope
 
 
 @register_command_group("sre managed-resource")
@@ -3655,19 +3932,37 @@ class _ManagedResourceGroup(AAZCommandGroup):
     """Let the agent monitor resources outside its resource group.
 
     Grants/revokes the built-in 'Reader' + 'Monitoring Contributor' roles
-    together on a subscription, resource group, or management group. Use
+    together on a subscription, resource group, or management group. As the
+    agent's knowledge-graph identity, grant also adds the scope to the agent's
+    managed resources, which the portal lists on its Managed resources page,
+    and revoke takes it off when that identity has no roles left there. Use
     --roles to pick different roles, e.g. Contributor or Monitoring Reader.
-    Defaults to the system-assigned identity. Use --identity with an
-    assigned user-assigned identity's ARM resource ID to target it instead.
+    Defaults to the system-assigned identity, or, on an agent without one, to
+    its only user-assigned identity. Use --identity with an assigned
+    user-assigned identity's ARM resource ID to target it instead.
     """
 
 
 @register_command("sre managed-resource grant")
 class ManagedResourceGrant(_ManagedResourceScopeCommand):
-    """Give the agent Reader and Monitoring Contributor on a scope.
+    __doc__ = f"""Give the agent Reader and Monitoring Contributor on a scope.
 
-    Targets the system-assigned identity by default. Use --identity to
-    select an assigned user-assigned identity without changing runtime settings.
+    It also adds the scope to the agent's managed resources, which the portal
+    lists on its Managed resources page and the agent's knowledge graph reads
+    with its own identity. On an agent without a knowledge-graph identity, the
+    identity this CLI command grants the roles to becomes it. Waits up to
+    {AGENT_UPDATE_TIMEOUT_SECONDS // 60} minutes for the agent to save the change, which usually takes
+    about a minute, and fails if it isn't saved by then. A grant as another
+    identity than the knowledge-graph identity leaves the list alone, because
+    it doesn't change the knowledge graph's access. Changing the list edits
+    the agent, so it needs write access to the agent
+    (Microsoft.App/agents/write), as well as permission to assign roles on the
+    scope. Without that access, the roles are still granted, and a warning
+    says the scope wasn't added.
+
+    Targets the system-assigned identity by default, or, on an agent without
+    one, its only user-assigned identity. Use --identity to
+    select an assigned user-assigned identity.
     Use --roles to grant a different set of roles.
 
     :example: Grant on a subscription
@@ -3698,21 +3993,48 @@ class ManagedResourceGrant(_ManagedResourceScopeCommand):
 
     def _handler(self, command_args):
         super()._handler(command_args)
-        principal_id, scope = self._resolve()
-        return [
+        identity, principal_id, scope = self._resolve()
+        assignments = [
             _create_role_assignment_for_object_id(
                 self.cli_ctx, principal_id, "ServicePrincipal", role, scope)
             for role in self._roles()
         ]
+        agent_name = _arg_value(self.ctx.args.agent_name)
+        try:
+            _add_managed_resource(
+                self.cli_ctx, agent_name, _arg_value(self.ctx.args.resource_group), scope, identity)
+        except _AgentChangeForbiddenError as ex:
+            logger.debug("Azure refused the change to agent '%s': %s", agent_name, ex)
+            logger.warning(
+                "The roles on '%s' were granted, but the scope isn't on the managed resources of agent '%s', "
+                "because the signed-in account can't change the agent. Someone with write access to the agent "
+                "can add the scope on the portal's Managed resources page, or run "
+                "'az sre managed-resource grant' again.", scope, agent_name)
+        except Exception as ex:
+            raise CLIError(
+                f"The roles on '{scope}' were granted, but adding the scope to the managed resources of agent "
+                f"'{agent_name}' failed: {ex}\nRun the same CLI command again to add it.") from ex
+        return assignments
 
 
 @register_command("sre managed-resource revoke")
 class ManagedResourceRevoke(_ManagedResourceScopeCommand):
-    """Remove the agent's Reader and Monitoring Contributor on a scope.
+    __doc__ = f"""Remove the agent's Reader and Monitoring Contributor on a scope.
 
-    Only removes these two roles (or the ones given with --roles) for the
-    selected identity on the exact requested scope. Other identities, roles,
-    and scopes are unaffected. Defaults to the system-assigned identity.
+    Removes these two roles (or the ones given with --roles) for the selected
+    identity on the exact requested scope. Other identities, roles, and scopes
+    are unaffected. If that identity is the agent's knowledge-graph identity
+    and has no roles left on the scope, the scope also comes off the agent's
+    managed resources, which the portal lists on its Managed resources page.
+    Waits up to {AGENT_UPDATE_TIMEOUT_SECONDS // 60} minutes for the agent to save that, which usually
+    takes about a minute, and fails if it isn't saved by then. If the
+    identity still has roles there, the scope stays listed. A revoke as
+    another identity leaves the list alone, because the knowledge graph reads
+    the managed resources as its own identity. Changing the list edits the
+    agent, so it needs write access to the agent (Microsoft.App/agents/write).
+    Without that access, the roles are still removed, and a warning says the
+    scope stays listed. Defaults to the system-assigned identity, or, on an
+    agent without one, to its only user-assigned identity.
 
     :example: Revoke access to a resource group
         az sre managed-resource revoke --agent-name myagent --resource-group myrg \\
@@ -3729,13 +4051,59 @@ class ManagedResourceRevoke(_ManagedResourceScopeCommand):
 
     def _handler(self, command_args):
         super()._handler(command_args)
-        principal_id, scope = self._resolve()
+        identity, principal_id, scope = self._resolve()
+        agent_name = _arg_value(self.ctx.args.agent_name)
+        roles = self._roles()
+        agent = _managed_resources_agent(self.cli_ctx, agent_name, _arg_value(self.ctx.args.resource_group))
+        knowledge_identity, scopes = _knowledge_graph_configuration(agent)
+        _warn_if_read_as_another_identity(
+            agent_name, knowledge_identity, identity, "remove its roles", left_alone=True)
+        kept = [listed for listed in scopes if not _same_scope(scope, listed)]
+        # The knowledge graph reads the managed resources as its own identity, so a revoke as another
+        # identity doesn't change its access, and leaves the list alone. The warning above says so.
+        changes_list = len(kept) < len(scopes) and not _read_as_another_identity(knowledge_identity, identity)
+        roles_left = []
+        if changes_list:
+            roles_left = list(dict.fromkeys(
+                str(assignment.get("roleDefinitionName") or assignment.get("roleDefinitionId"))
+                for assignment in _role_assignments_on_scope(self.cli_ctx, principal_id, scope)
+                if not any(_is_assignment_of(assignment, role) for role in roles)))
+        # Unlike in the portal, the roles come off before the scope. A failure part-way then leaves the
+        # scope listed while the identity still has roles there, rather than unlisted while it has them.
         invoke = partial(_cli_invoke, self.cli_ctx)
-        for role in self._roles():
-            invoke(
-                "role", "assignment", "delete",
-                "--role", role, "--assignee-object-id", principal_id, "--scope", scope,
-            )
+        removed = []
+        for role in roles:
+            try:
+                invoke(
+                    "role", "assignment", "delete",
+                    "--role", role, "--assignee-object-id", principal_id, "--scope", scope,
+                )
+            except Exception as ex:
+                if not removed:
+                    raise
+                raise CLIError(
+                    f"Removed {_quoted_list(removed)} on '{scope}', but removing '{role}' failed: {ex}\n"
+                    f"The managed resources of agent '{agent_name}' weren't changed.") from ex
+            removed.append(role)
+        if not changes_list:
+            return
+        if roles_left:
+            logger.warning(
+                "'%s' stays on the managed resources of agent '%s', because %s still has %s there.",
+                scope, agent_name, _identity_description(identity), _quoted_list(roles_left))
+            return
+        try:
+            _save_knowledge_graph_configuration(self.cli_ctx, agent["id"], knowledge_identity, kept)
+        except _AgentChangeForbiddenError as ex:
+            logger.debug("Azure refused the change to agent '%s': %s", agent_name, ex)
+            logger.warning(
+                "The roles on '%s' were removed, but the scope stays on the managed resources of agent '%s', "
+                "because the signed-in account can't change the agent. Someone with write access to the agent "
+                "can remove the scope on the portal's Managed resources page.", scope, agent_name)
+        except Exception as ex:
+            raise CLIError(
+                f"The roles on '{scope}' were removed, but taking the scope off the managed resources of agent "
+                f"'{agent_name}' failed: {ex}\nRemove it on the portal's Managed resources page.") from ex
 
 
 @register_command("sre managed-resource list")
@@ -3743,9 +4111,13 @@ class ManagedResourceList(_ManagedResourceIdentityMixin, AAZCommand):
     """List the scopes the agent's managed identity can access.
 
     Shows role assignments under the current subscription for the selected
-    identity, not just Reader and Monitoring Contributor. Defaults to the
-    system-assigned identity. Use --identity to select an assigned
-    user-assigned identity.
+    identity, not just Reader and Monitoring Contributor. Each has
+    managedResource: whether its scope is one of the agent's managed
+    resources, which the portal lists on its Managed resources page. Managed
+    resources no listed assignment is on follow, with only scope and
+    managedResource. Defaults to the system-assigned identity, or, on an
+    agent without one, to its only user-assigned identity. Use --identity to
+    select an assigned user-assigned identity.
 
     :example: List what an agent can currently monitor
         az sre managed-resource list --agent-name myagent --resource-group myrg
@@ -3773,13 +4145,18 @@ class ManagedResourceList(_ManagedResourceIdentityMixin, AAZCommand):
 
     def _handler(self, command_args):
         super()._handler(command_args)
-        principal_id = self._resolve_principal_id()
+        identity, principal_id = self._resolve_identity()
+        agent_name = _arg_value(self.ctx.args.agent_name)
 
         invoke = partial(_cli_invoke, self.cli_ctx)
-        return invoke(
+        assignments = invoke(
             "role", "assignment", "list", "--assignee-object-id", principal_id, "--all",
             "--fill-principal-name", "false",
         )
+        agent = _managed_resources_agent(self.cli_ctx, agent_name, _arg_value(self.ctx.args.resource_group))
+        knowledge_identity, scopes = _knowledge_graph_configuration(agent)
+        _warn_if_read_as_another_identity(agent_name, knowledge_identity, identity, "list its role assignments")
+        return _with_managed_resources(assignments, scopes)
 
 
 # --------------------------------------------------------------------------------------------
@@ -3903,11 +4280,7 @@ def _private_value_file(value):
 
 @register_command_group("sre knowledge")
 class _KnowledgeGroup(AAZCommandGroup):
-    """Add files or web pages the agent can read and reason over.
-
-    Use 'sre knowledge create --type file' or '--type webpage' to add one.
-    Repository knowledge sources use 'sre repo connect' instead.
-    """
+    __doc__ = KNOWLEDGE_GROUP_HELP
 
 
 @register_command("sre knowledge create")
@@ -3978,17 +4351,25 @@ class KnowledgeCreate(AAZCommand):
         data_source = _arg_value(self.ctx.args.data_source)
         overwrite = _arg_value(getattr(self.ctx.args, "overwrite", None))
 
-        _check_connector_name(name, new=True)
+        # --overwrite can keep the name of a knowledge source the agent has; checked below.
+        _check_connector_name(name, new=not overwrite)
         connector_type = KNOWLEDGE_TYPES[kind]
-        if connector_type in ("KnowledgeFile", "KnowledgeText") and not file_path:
-            raise CLIError(f"--file-path is required for --type {kind}.")
+        if connector_type in ("KnowledgeFile", "KnowledgeText"):
+            if not file_path:
+                raise CLIError(f"--file-path is required for --type {kind}.")
+            # Checked before 'connector create' runs, so this CLI command reports it as its own error.
+            file_path = os.path.expanduser(file_path)
+            if not os.path.isfile(file_path):
+                raise CLIError(f"--file-path '{file_path}' does not exist.")
         if connector_type == "KnowledgeFile":
             _warn_if_knowledge_file_not_indexed(file_path)
         if connector_type == "KnowledgeWebPage" and not (url or data_source):
             raise CLIError("--url (or --data-source) is required for --type webpage.")
         if overwrite:
             existing = _get_connector(self.cli_ctx, self.ctx, name)
-            if existing is not None and not _is_knowledge_type(_connector_type(existing)):
+            if existing is None:
+                _check_connector_name(name, new=True)
+            elif not _is_knowledge_type(_connector_type(existing)):
                 raise ResourceExistsError(
                     f"A {_connector_type(existing) or 'non-knowledge'} connector named '{name}' already "
                     f"exists on agent '{agent_name}', and --overwrite only replaces knowledge sources. "
@@ -4071,10 +4452,16 @@ class KnowledgeShow(AAZCommand):
 
 @register_command("sre knowledge list")
 class KnowledgeList(AAZCommand):
-    """List an SRE Agent's knowledge sources (files and web pages).
+    __doc__ = f"""List an SRE Agent's knowledge sources (files and web pages).
+
+    Each knowledge source's file in the agent's memory is added under memoryFiles: its name there, whether it's indexed (isIndexed) and, if it isn't, why (errorReason). A new file can show an errorReason for about a minute, until it's indexed, and a web page's file can stay unindexed. memoryFiles comes from the agent's own API, so it needs a running agent and the SRE Agent {role_names(MEMORY_READ_ROLES)} role on it; without them, the knowledge sources are listed without it.
 
     :example: List knowledge sources
         az sre knowledge list -g myrg --agent-name myagent
+
+    :example: List knowledge sources with whether their files are indexed
+        az sre knowledge list -g myrg --agent-name myagent \\
+            --query "[].{{name: name, indexed: memoryFiles[0].isIndexed}}" -o table
     """
 
     _args_schema = None
@@ -4097,10 +4484,19 @@ class KnowledgeList(AAZCommand):
         resource_group = _arg_value(self.ctx.args.resource_group)
 
         invoke = partial(_cli_invoke, self.cli_ctx)
-        result = invoke(
-            "sre", "connector", "list",
-            "--agent-name", agent_name, "--resource-group", resource_group,
-        )
+
+        # 'connector list' advises adding a connector when the agent has none; this CLI command gives its own advice.
+        def skip_connector_advice(record):
+            return record.msg != ConnectorList.EMPTY_GUIDANCE
+
+        logger.addFilter(skip_connector_advice)
+        try:
+            result = invoke(
+                "sre", "connector", "list",
+                "--agent-name", agent_name, "--resource-group", resource_group,
+            )
+        finally:
+            logger.removeFilter(skip_connector_advice)
         items = result if isinstance(result, list) else []
         knowledge_items = [
             item for item in items
@@ -4114,6 +4510,16 @@ class KnowledgeList(AAZCommand):
                 "(or --type webpage --url <url>).",
                 agent_name,
             )
+            return knowledge_items
+        # Imported here, since data_plane imports this module.
+        from .data_plane import knowledge_files_by_source
+        files = knowledge_files_by_source(
+            self.cli_ctx, self.ctx.subscription_id, resource_group, agent_name,
+            [item.get("name") for item in knowledge_items]) or {}
+        for item in knowledge_items:
+            item_files = files.get(str(item.get("name") or "").lower())
+            if item_files:
+                item["memoryFiles"] = item_files
         return knowledge_items
 
 
@@ -4430,20 +4836,21 @@ class GetConnection(AAZCommand):
         if not endpoint:
             raise _missing_agent_endpoint_error(name)
 
+        connections_file = _connections_file()
         connections = {}
-        if os.path.exists(_CONNECTIONS_FILE):
+        if os.path.exists(connections_file):
             try:
                 # utf-8-sig: editors such as Windows PowerShell 5.1 save JSON with a BOM.
-                with open(_CONNECTIONS_FILE, "r", encoding="utf-8-sig") as handle:
+                with open(connections_file, "r", encoding="utf-8-sig") as handle:
                     connections = json.load(handle)
             except (OSError, ValueError) as ex:
                 raise CLIError(
-                    f"Could not read existing {_CONNECTIONS_FILE} ({ex}). "
+                    f"Could not read existing {connections_file} ({ex}). "
                     "The file was left unchanged; fix or delete it and retry."
                 ) from ex
             if not isinstance(connections, dict):
                 raise CLIError(
-                    f"{_CONNECTIONS_FILE} does not contain a JSON object. "
+                    f"{connections_file} does not contain a JSON object. "
                     "The file was left unchanged; fix or delete it and retry."
                 )
         subscription = parse_resource_id(agent.get("id") or "").get("subscription")
@@ -4462,15 +4869,15 @@ class GetConnection(AAZCommand):
         previous = connections.get(key)
         connections[key] = entry
         try:
-            _write_json_file_atomically(_CONNECTIONS_FILE, connections)
+            _write_json_file_atomically(connections_file, connections)
         except OSError as ex:
             raise CLIError(
-                f"Could not write {_CONNECTIONS_FILE} ({ex}). The file was left unchanged."
+                f"Could not write {connections_file} ({ex}). The file was left unchanged."
             ) from ex
         if previous is not None and previous != entry:
-            logger.warning("Updated '%s' in %s", key, _CONNECTIONS_FILE)
+            logger.warning("Updated '%s' in %s", key, connections_file)
         else:
-            logger.warning("Saved '%s' to %s", key, _CONNECTIONS_FILE)
+            logger.warning("Saved '%s' to %s", key, connections_file)
 
         return {
             "subscriptionId": subscription,
@@ -4478,7 +4885,7 @@ class GetConnection(AAZCommand):
             "resourceGroup": resource_group,
             "agentEndpoint": endpoint,
             "dataPlaneAudience": audience,
-            "connectionsFile": _CONNECTIONS_FILE,
+            "connectionsFile": connections_file,
         }
 
 
@@ -5501,6 +5908,12 @@ def _validate_skills_shape(parsed):
 # dialog, but that's a portal UI limitation, not an API one -- restricting
 # this CLI's client-side validation to match the portal's subset would
 # incorrectly reject valid Start/PreToolUse hooks that the API accepts.
+#
+# activationMode: the agent's API lists an on-demand hook as "ondemand", so
+# any case is accepted and "always" or "onDemand" is sent.
+HOOK_ACTIVATION_MODES = {"always": "always", "ondemand": "onDemand"}
+
+
 def _validate_hooks_shape(parsed):
     if not isinstance(parsed, dict):
         raise CLIError(
@@ -5515,7 +5928,8 @@ def _validate_hooks_shape(parsed):
                 "\"PostToolUse\", \"Stop\"."
             )
     if "activationMode" in parsed:
-        if not isinstance(parsed["activationMode"], str) or parsed["activationMode"] not in ("always", "onDemand"):
+        mode = parsed["activationMode"]
+        if not isinstance(mode, str) or mode.lower() not in HOOK_ACTIVATION_MODES:
             raise CLIError("--value.activationMode must be \"always\" or \"onDemand\".")
     _require_str(parsed, "description", "--value")
     if "hook" in parsed:
@@ -5754,7 +6168,18 @@ def _normalize_extension_value(raw_value, extension_type=None):
     _reject_masked_secrets(extension_type, parsed)
     if extension_type == "scheduledTasks" and _scheduled_task_enabled_to_status(parsed):
         raw_value = json.dumps(parsed)
+    if extension_type == "hooks" and _normalize_hook_activation_mode(parsed):
+        raw_value = json.dumps(parsed)
     return raw_value
+
+
+def _normalize_hook_activation_mode(parsed):
+    """Set a validated hook's activationMode to "always" or "onDemand". True if that changed it."""
+    mode = parsed.get("activationMode")
+    if not isinstance(mode, str) or HOOK_ACTIVATION_MODES[mode.lower()] == mode:
+        return False
+    parsed["activationMode"] = HOOK_ACTIVATION_MODES[mode.lower()]
+    return True
 
 
 def _encode_extension_value(raw_value, extension_type=None):
@@ -6456,7 +6881,9 @@ class _PinnedExtensionShow(AAZCommand):
         agent_name = _arg_value(self.ctx.args.agent_name)
         resource_group = _arg_value(self.ctx.args.resource_group)
         extension_name = _arg_value(self.ctx.args.extension_name)
+        return self._show(agent_name, resource_group, extension_name)
 
+    def _show(self, agent_name, resource_group, extension_name):
         return _extension_resource_show(
             self.cli_ctx, agent_name, resource_group, self._EXTENSION_TYPE, extension_name,
         )
@@ -6564,6 +6991,7 @@ def _read_skill_md(file_path):
     """
     import yaml
 
+    file_path = os.path.expanduser(file_path)
     if not os.path.isfile(file_path):
         raise CLIError(f"--file-path '{file_path}' does not exist.")
     with open(file_path, "r", encoding="utf-8-sig") as handle:
@@ -6606,9 +7034,10 @@ def _skill_additional_files(skill_md_path, paths):
     """A skill's additionalFiles, in the shape the service stores from --value:
     each file's text, named by its path from the SKILL.md folder, or by its file
     name when it's outside that folder."""
-    folder = os.path.dirname(os.path.abspath(skill_md_path))
+    folder = os.path.dirname(os.path.abspath(os.path.expanduser(skill_md_path)))
     files = []
     for path in paths:
+        path = os.path.expanduser(path)
         if not os.path.isfile(path):
             raise CLIError(f"--additional-file '{path}' does not exist.")
         try:
@@ -6703,20 +7132,12 @@ class ToolDelete(_PinnedExtensionDelete):
 # heading is unrelated and currently only holds Agent Canvas) ----
 @register_command_group("sre automation")
 class _AutomationGroup(AAZCommandGroup):
-    """Manage agent automations.
-
-    Covers scheduled tasks and HTTP triggers. Response plans live under
-    'az sre response-plan' instead.
-    """
+    __doc__ = AUTOMATION_GROUP_HELP
 
 
 @register_command_group("sre automation scheduled-task")
 class _AutomationScheduledTaskGroup(AAZCommandGroup):
-    """Manage scheduled tasks that run the agent on a cron timer.
-
-    Runs the agent against a prompt, optionally bounded to a time window or
-    a maximum run count.
-    """
+    __doc__ = SCHEDULED_TASK_GROUP_HELP
 
 
 @register_command("sre automation scheduled-task create")
@@ -6853,12 +7274,41 @@ class AutomationHttpTriggerCreate(_PinnedExtensionCreate):
 class AutomationHttpTriggerShow(_PinnedExtensionShow):
     """Show an HTTP trigger.
 
+    --name is the trigger's resource name or the name it was created with. A trigger created through the agent's own API has its ID as its resource name, which 'az sre automation http-trigger list' shows as name, and the name it was created with as properties.value.name.
+
     :example: Show one HTTP trigger
         az sre automation http-trigger show -g myrg --agent-name myagent --name alert-webhook
     """
 
     _EXTENSION_TYPE = "httpTriggers"
     _args_schema = None
+
+    def _show(self, agent_name, resource_group, extension_name):
+        return _http_trigger(self.cli_ctx, agent_name, resource_group, extension_name)
+
+
+def _http_trigger(cli_ctx, agent_name, resource_group, name):
+    """The agent's HTTP trigger with this resource name or, when no trigger has it, with this name in its value,
+    ignoring case as Azure Resource Manager does."""
+    try:
+        return _extension_resource_show(cli_ctx, agent_name, resource_group, "httpTriggers", name)
+    except ResourceNotFoundError:
+        listed = _extension_resource_list(cli_ctx, agent_name, resource_group, "httpTriggers")
+        items = listed.get("value") if isinstance(listed, dict) else None
+        matches = [item for item in items or [] if str(_trigger_value(item).get("name") or "").lower() == name.lower()]
+        if len(matches) > 1:
+            raise CLIError(
+                f"The agent has {len(matches)} HTTP triggers named '{name}', so the CLI can't tell which one you "
+                "mean. Pass the trigger's resource name, which 'az sre automation http-trigger list' shows as name.")
+        if not matches:
+            raise
+        return matches[0]
+
+
+def _trigger_value(trigger):
+    properties = trigger.get("properties") if isinstance(trigger, dict) else None
+    value = properties.get("value") if isinstance(properties, dict) else None
+    return value if isinstance(value, dict) else {}
 
 
 def _https_origin(url):
@@ -6882,7 +7332,6 @@ def _post_to_agent_endpoint(cli_ctx, agent_endpoint, url, body):
     body to the new location.
     """
     from azure.cli.core._profile import Profile
-    from azure.cli.core.azclierror import HTTPError
     from azure.cli.core.util import get_az_rest_user_agent, should_disable_connection_verify
 
     with requests.Session() as session:
@@ -6920,6 +7369,7 @@ class AutomationHttpTriggerInvoke(_PinnedExtensionShow):
 
     Uses your Azure CLI sign-in for the call, so you need data-plane access to the agent.
     The call goes only to the agent's own endpoint, and redirects aren't followed.
+    --name is the trigger's resource name or the name it was created with, as for 'az sre automation http-trigger show'.
 
     :example: Fire a trigger with no payload
         az sre automation http-trigger invoke -g myrg --agent-name myagent --name alert-webhook
@@ -6944,11 +7394,13 @@ class AutomationHttpTriggerInvoke(_PinnedExtensionShow):
         cls._args_schema = schema
         return schema
 
+    def _show(self, agent_name, resource_group, extension_name):
+        return _http_trigger(self.cli_ctx, agent_name, resource_group, extension_name)
+
     def _handler(self, command_args):
         trigger = super()._handler(command_args)
-        properties = trigger.get("properties") if isinstance(trigger, dict) else None
-        value = properties.get("value") if isinstance(properties, dict) else None
-        trigger_url = value.get("triggerUrl") if isinstance(value, dict) else None
+        value = _trigger_value(trigger)
+        trigger_url = value.get("triggerUrl")
         if not trigger_url:
             raise CLIError("This HTTP trigger has no triggerUrl yet, so it can't be called.")
         if not _is_azuresre_https_url(trigger_url):
@@ -7169,15 +7621,16 @@ def _response_plan_target_schema(schema, with_name=True):
 
 
 def _response_plan_handlers_for(cli_ctx, agent_name, resource_group, plan_name, agent_url=None):
-    """The instructions (incident handlers) linked to a plan, for commands that don't write them.
+    """The instructions (incident handlers) linked to a plan, for CLI commands that don't write them.
 
-    On an agent without the handler API these carry on without instructions. Commands that
-    write instructions use _response_plan_handlers_to_write, which fails before any write.
+    On an agent without the handler API these carry on without instructions, and say so only in
+    --debug output, since none of them was given --instructions or --processing-guide. CLI commands
+    that write instructions use _response_plan_handlers_to_write, which fails before any write.
     """
     try:
         handlers = _incident_handlers_list(cli_ctx, agent_name, resource_group, agent_url=agent_url)
     except DataPlaneRouteUnavailableError:
-        logger.warning(
+        logger.debug(
             "This agent doesn't expose response-plan instructions, so they were skipped for '%s'.",
             plan_name)
         return []
@@ -8189,6 +8642,7 @@ class SubagentCreate(_PinnedExtensionCreate):
         script_file = _arg_value(getattr(args, "pre_tool_use_script_file", None))
         if not script_file:
             return
+        script_file = os.path.expanduser(script_file)
         if not os.path.isfile(script_file):
             raise CLIError(f"--pre-tool-use-script-file '{script_file}' does not exist.")
         raw_value = _arg_value(getattr(args, "value", None))
