@@ -3687,18 +3687,17 @@ def _resolve_agent_resource_id(cli_ctx, agent_name, resource_group):
     return resource_id
 
 
-# The agent's managed resources (properties.knowledgeGraphConfiguration.managedResources) are
-# the scopes the portal lists on its Managed resources page and the agent's knowledge graph reads,
-# as the identity knowledgeGraphConfiguration names. Checked live on 2026-12-11: the service
-# replaces knowledgeGraphConfiguration as a whole and refuses it without an identity that's
-# "system" or a user-assigned identity assigned to the agent; it doesn't check the scopes; and a
-# change is a 202 operation that took 30 to 95 seconds, during which the agent refuses other
-# changes with OperationConflict.
+# How long, in seconds, 'managed-resource grant' and 'revoke' wait for the agent to save a change to its managed
+# resources, which took 30 to 95 seconds in a live check; their help gives it in minutes.
 AGENT_UPDATE_TIMEOUT_SECONDS = 10 * 60
 
 
 def _knowledge_graph_configuration(agent):
-    """The agent's knowledge-graph identity ('' when it has none) and managed resources."""
+    """The agent's knowledge-graph identity ('' when it has none) and managed resources.
+
+    The managed resources (properties.knowledgeGraphConfiguration.managedResources) are the scopes the portal lists on
+    its Managed resources page and the agent's knowledge graph reads, as the identity knowledgeGraphConfiguration
+    names."""
     properties = agent.get("properties") if isinstance(agent, dict) else None
     configuration = properties.get("knowledgeGraphConfiguration") if isinstance(properties, dict) else None
     configuration = configuration if isinstance(configuration, dict) else {}
@@ -3754,10 +3753,14 @@ class _AgentChangeForbiddenError(CLIError):
 
 
 def _save_knowledge_graph_configuration(cli_ctx, agent_id, identity, scopes):
-    """Send the agent's whole knowledgeGraphConfiguration and wait until the service has applied it.
+    """Send the agent's whole knowledgeGraphConfiguration, and wait until the service has applied it, for up to
+    AGENT_UPDATE_TIMEOUT_SECONDS from the request. In a live check, the service replaced knowledgeGraphConfiguration as
+    a whole, refused it without an identity that's "system" or a user-assigned identity assigned to the agent, and
+    applied it as a 202 operation, during which the agent refused other changes with OperationConflict.
     Raises _AgentChangeForbiddenError when Azure refuses the change for lack of write access."""
     import time
 
+    deadline = time.monotonic() + AGENT_UPDATE_TIMEOUT_SECONDS
     resource_manager = cli_ctx.cloud.endpoints.resource_manager.rstrip("/")
     try:
         response = send_raw_request(
@@ -3772,9 +3775,9 @@ def _save_knowledge_graph_configuration(cli_ctx, agent_id, identity, scopes):
     status_url = response.headers.get("Azure-AsyncOperation")
     if response.status_code != 202 or not status_url:
         return
-    deadline = time.monotonic() + AGENT_UPDATE_TIMEOUT_SECONDS
     while True:
-        time.sleep(_retry_after_seconds(response))
+        # The service says how long to wait before each check; the last wait ends at the deadline.
+        time.sleep(min(_retry_after_seconds(response), max(deadline - time.monotonic(), 0)))
         response = send_raw_request(cli_ctx, "GET", status_url)
         operation = response.json() if response.content else {}
         status = operation.get("status") if isinstance(operation, dict) else None
@@ -3943,13 +3946,14 @@ class _ManagedResourceGroup(AAZCommandGroup):
 
 @register_command("sre managed-resource grant")
 class ManagedResourceGrant(_ManagedResourceScopeCommand):
-    """Give the agent Reader and Monitoring Contributor on a scope.
+    __doc__ = f"""Give the agent Reader and Monitoring Contributor on a scope.
 
     It also adds the scope to the agent's managed resources, which the portal
     lists on its Managed resources page and the agent's knowledge graph reads
     with its own identity. On an agent without a knowledge-graph identity, the
-    identity this CLI command grants the roles to becomes it. Waits until the
-    agent has saved the change, which takes about a minute. A grant as another
+    identity this CLI command grants the roles to becomes it. Waits up to
+    {AGENT_UPDATE_TIMEOUT_SECONDS // 60} minutes for the agent to save the change, which usually takes
+    about a minute, and fails if it isn't saved by then. A grant as another
     identity than the knowledge-graph identity leaves the list alone, because
     it doesn't change the knowledge graph's access. Changing the list edits
     the agent, so it needs write access to the agent
@@ -4016,14 +4020,15 @@ class ManagedResourceGrant(_ManagedResourceScopeCommand):
 
 @register_command("sre managed-resource revoke")
 class ManagedResourceRevoke(_ManagedResourceScopeCommand):
-    """Remove the agent's Reader and Monitoring Contributor on a scope.
+    __doc__ = f"""Remove the agent's Reader and Monitoring Contributor on a scope.
 
     Removes these two roles (or the ones given with --roles) for the selected
     identity on the exact requested scope. Other identities, roles, and scopes
     are unaffected. If that identity is the agent's knowledge-graph identity
     and has no roles left on the scope, the scope also comes off the agent's
     managed resources, which the portal lists on its Managed resources page.
-    Waits until the agent has saved that, which takes about a minute. If the
+    Waits up to {AGENT_UPDATE_TIMEOUT_SECONDS // 60} minutes for the agent to save that, which usually
+    takes about a minute, and fails if it isn't saved by then. If the
     identity still has roles there, the scope stays listed. A revoke as
     another identity leaves the list alone, because the knowledge graph reads
     the managed resources as its own identity. Changing the list edits the

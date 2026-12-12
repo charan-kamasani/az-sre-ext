@@ -87,6 +87,7 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         self.forbid_agent_updates = False
         self.operation_outcome = "Succeeded"
         self.operation = None
+        self.status_retry_after = None
         self.unexpected_requests = []
 
     def tearDown(self):
@@ -110,13 +111,14 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         return response
 
     def _arm(self, request):
-        """The agent's ARM PATCH and its operation status, as the service answered them in a live check."""
+        """The agent's ARM PATCH and its operation status, as the service answered them in a live check. The
+        operation's last status repeats."""
         url = urlsplit(request.url)
         if url.hostname == "management.azure.com" and request.method == "PATCH" and url.path == self.AGENT_ID:
             return self._update_agent(request)
         if url.hostname == "management.azure.com" and request.method == "GET" and url.path == self.OPERATION_PATH:
             statuses, configuration = self.operation
-            status = statuses.pop(0)
+            status = statuses.pop(0) if len(statuses) > 1 else statuses[0]
             if status != "InProgress":
                 self.operation = None
                 if status == "Succeeded":
@@ -124,7 +126,8 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
             payload = {"status": status}
             if status == "Failed":
                 payload["error"] = {"code": "InternalServerError", "message": "Something went wrong."}
-            return self._reply(request, 200, payload)
+            headers = {"Retry-After": self.status_retry_after} if self.status_retry_after else None
+            return self._reply(request, 200, payload, headers)
         self.unexpected_requests.append(f"{request.method} {request.url}")
         raise AssertionError(f"Unexpected request: {request.method} {request.url}")
 
@@ -585,6 +588,26 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         self._invoke("grant", "--identity", self.UAMI_ID, "--scope", self.SCOPE)
         self.assertEqual(self._managed_resources(), [self.SCOPE])
         self.assertEqual(len(self.assignments), 2)
+
+    def test_a_grant_whose_agent_update_doesnt_end_fails_after_ten_minutes(self):
+        self.operation_outcome = "InProgress"
+        self.status_retry_after = "30"
+        clock = [0.0]
+        waits = []
+
+        def sleep(seconds):
+            waits.append(seconds)
+            if len(waits) > 1000:
+                raise AssertionError("The CLI command kept waiting for the agent's update.")
+            clock[0] += seconds
+        with patch("time.sleep", side_effect=sleep), patch("time.monotonic", side_effect=lambda: clock[0]):
+            _, errors = self._invoke("grant", "--identity", self.UAMI_ID, "--scope", self.SCOPE, succeeds=False)
+        self.assertIn(f"The roles on '{self.SCOPE}' were granted, but adding the scope to the managed resources "
+                      "of agent 'testagent' failed: The agent's update didn't finish within 10 minutes.", errors)
+        self.assertEqual(len(self.assignments), 2)
+        # 10 minutes from the request that changes the agent, although the service asks for 30 seconds before each
+        # status check.
+        self.assertEqual(clock[0], 600)
 
     def test_a_grant_that_cant_change_the_agent_grants_the_roles_and_warns(self):
         self.forbid_agent_updates = True
