@@ -3864,10 +3864,9 @@ class _ManagedResourceIdentityMixin:
 
 
 class _ManagedResourceScopeCommand(_ManagedResourceIdentityMixin, AAZCommand):
-    """Shared base for 'managed-resource grant'/'managed-resource revoke':
-    resolves the selected agent identity's principal ID and the target external scope,
-    so each subclass only has to loop 'role assignment create'/'delete'
-    over MANAGED_RESOURCE_ROLES with (principal_id, scope) already in hand."""
+    """Shared base for 'managed-resource grant' and 'revoke': their options, the roles to change (_roles), and the
+    selected identity, its principal ID and the target scope (_resolve). Each subclass then changes the identity's
+    roles on the scope, and the agent's managed resources."""
 
     _args_schema = None
     _VERB = None  # set by subclasses: "grant" or "revoke"
