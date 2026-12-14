@@ -310,9 +310,8 @@ REST:
     had run, while the thread read `Processing`, got 422.
   - Otherwise, it reads the thread again every second, as `thread wait` does, sends once the state
     changes, and asks only if the thread still reads `PendingApproval` after 60 seconds.
-- Unless `--no-wait` is given, the CLI then waits like `thread wait`, except that an approved agent
-  command that runs doesn't count as the agent starting on the message (see `thread wait`). Output
-  as for `create`, including when the wait fails after the message was sent.
+- Unless `--no-wait` is given, the CLI then waits like `thread wait`. Output as for `create`,
+  including when the wait fails after the message was sent.
 
 ### az sre thread list-messages (built)
 
@@ -361,16 +360,19 @@ REST:
 - Until the agent starts on a message just sent, a thread may still read `Idle`, or the `Waiting`
   or `PendingApproval` it had before (to confirm live). On the test agents the agent always started
   within 0.1 s, but the CLI doesn't count on that: it counts the run as over only after it has seen
-  `Processing`, or an approved agent command that runs (see below), or once a complete message
-  follows the last user message. It reads the thread from that user message on, and fails if the
-  agent hasn't started within 60 seconds. It also assumes that a sent message is listed by the time
-  the call that sends it returns, which the live checks are consistent with (to confirm live).
-- In the wait after `create` or `send` sends a message, an approved agent command that runs
-  doesn't count as the agent starting on the message, since it may have started before it, as when
-  `send` sends during a run. The CLI keeps waiting while it runs, for up to 3600 seconds in all, as
-  `thread wait` does by default, and then as after any message just sent: until the thread reads
-  `Processing` or the agent has answered, with 60 seconds from the end of the run for the agent to
-  start. What the thread reads after a message sent during a run is to confirm live.
+  `Processing`, or once a complete message follows the last user message. It reads the thread from
+  that user message on, and fails if the agent hasn't started within 60 seconds. It also assumes
+  that a sent message is listed by the time the call that sends it returns, which the live checks
+  are consistent with (to confirm live).
+- An approved agent command that runs doesn't count as the agent starting on the last message
+  either, since it may have started before that message, as when `send` sends during a run. The CLI
+  keeps waiting while it runs, up to `--timeout`, and then as for any message: until the thread
+  reads `Processing` or a complete message follows the last user message, with 60 seconds from its
+  last check that saw the run for the agent to start. `thread wait` and the wait in `create` and
+  `send` are the same wait. When the agent command is part of the agent's reply to the last
+  message, its own message follows that message. The reply is what follows the last user message,
+  so whether it answers a message sent during a run, or ends the turn before that message, is to
+  confirm live.
 - States seen: `Processing`, `Idle`, `PendingApproval` (also while an agent command waits for
   authorization) and `Waiting` (the agent asked a question; `thread list-needs-attention` shows it
   pending on `Question`). The API reference also lists `Completed` and `Failed`. Neither has been

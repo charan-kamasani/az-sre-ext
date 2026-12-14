@@ -1011,13 +1011,11 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertEqual(json.loads(output), {"threadId": THREAD, "state": "Idle", "reply": "The tag is there."})
         self.assertNotIn("approval", errors)
 
-        # Assumed, not seen live: a message sent during the run, which the agent hasn't answered yet, doesn't change
-        # that.
-        later = _message("User", "And then?")
+        # The agent command is part of the agent's answer to the last message, so once it has run, that message
+        # counts as answered, although the thread then reads Idle without reading Processing first.
         self._route("GET", MESSAGES, _thread_states(
-            *[("PendingApproval", [user, running, later])] * 90, ("Processing", [user, ran, later]),
-            ("Idle", [user, ran, later, _message("SREAgent", "Nothing else.")])))
-        self.assertEqual(self._invoke("wait", "-t", THREAD)["reply"], "Nothing else.")
+            *[("PendingApproval", [user, running])] * 90, ("Idle", [user, ran, _message("SREAgent", "Tagged.")])))
+        self.assertEqual(self._invoke("wait", "-t", THREAD)["reply"], "Tagged.")
 
         # As during Processing, it fails when --timeout comes first.
         self._route("GET", MESSAGES, _thread_states(("PendingApproval", [user, running])))
@@ -1051,25 +1049,31 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertEqual([call[:2] for call in self._calls()],
                          [("GET", MESSAGES), ("GET", MESSAGES), ("POST", MESSAGES)])
 
-    def test_send_waits_for_the_reply_to_a_message_sent_during_a_run(self):
-        # The approved agent command that runs when send sends started before the message, so the wait after it
-        # doesn't take that run as the agent starting on the message. What the thread reads after such a message is to
-        # confirm live (the plan's Still open item 6). Here the run ends 90 seconds later, longer than the 60 the
-        # agent gets to start on a message, and the thread reads Idle before the agent starts on it and answers it.
+    def test_send_and_thread_wait_dont_count_a_run_from_before_the_message_as_its_start(self):
+        # The approved agent command that runs when send sends started before the message, so neither the wait in send
+        # nor a 'thread wait' after 'send --no-wait' takes that run as the agent starting on the message: they follow
+        # one rule. No run recorded the sequence here, where the thread reads PendingApproval until the run ends, 90
+        # seconds later, longer than the 60 the agent gets to start on a message, and then Idle before the agent
+        # starts on the message. In the runs that recorded a message sent during a run, the thread read Processing at
+        # once.
         running = _message("SREAgent", "", azCliExecution={"status": "Running", "command": "az group wait -n rg"})
         ran = _message("SREAgent", "", azCliExecution={"status": "Completed", "command": "az group wait -n rg"})
         user = _message("User", "Wait for the tag")
         later = _message("User", "And?")
-        self._use_a_fake_clock()
-        self._route("POST", MESSAGES, (201, {"id": EMPTY_ID, "text": "And?"}))
-        self._route("GET", MESSAGES, _thread_states(
-            ("PendingApproval", [user, running]), *[("PendingApproval", [user, running, later])] * 90,
-            ("Idle", [user, ran, later]), ("Processing", [user, ran, later]),
-            ("Idle", [user, ran, later, _message("SREAgent", "Nothing else.")])))
-        with patch("knack.prompting.prompt_y_n") as prompt:
-            self.assertEqual(self._invoke("send", "-t", THREAD, "--message", "And?"),
-                             {"threadId": THREAD, "state": "Idle", "reply": "Nothing else."})
-        prompt.assert_not_called()
+        replied = {"threadId": THREAD, "state": "Idle", "reply": "Nothing else."}
+        for waits in ("send", "thread wait"):
+            with self.subTest(waits=waits):
+                self._use_a_fake_clock()
+                self._route("POST", MESSAGES, (201, {"id": EMPTY_ID, "text": "And?"}))
+                self._route("GET", MESSAGES, _thread_states(
+                    ("PendingApproval", [user, running]), *[("PendingApproval", [user, running, later])] * 90,
+                    ("Idle", [user, ran, later]), ("Processing", [user, ran, later]),
+                    ("Idle", [user, ran, later, _message("SREAgent", "Nothing else.")])))
+                if waits == "send":
+                    self.assertEqual(self._invoke("send", "-t", THREAD, "--message", "And?"), replied)
+                else:
+                    self._invoke("send", "-t", THREAD, "--message", "And?", "--no-wait")
+                    self.assertEqual(self._invoke("wait", "-t", THREAD), replied)
 
         # A run that doesn't end still ends the wait at its timeout, with the timeout error.
         self.requests.clear()

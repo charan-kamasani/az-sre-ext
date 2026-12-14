@@ -578,8 +578,9 @@ def _works_on_agent_command(thread_id, state, messages):
 
     In a live run, threads read PendingApproval for as long as an approved agent command ran, up to about 150 seconds.
     That's the agent working, not waiting for anyone. So 'thread wait' keeps waiting and 'thread send' sends without
-    asking, both as during Processing. After a message just sent, the wait doesn't count it as the agent starting on
-    the message (see _ReplyWait)."""
+    asking, both as during Processing. The agent command may have started before the thread's last message, as when
+    'thread send' sends during a run, so the wait doesn't count it as the agent starting on that message (see
+    ThreadWait._wait)."""
     return _nothing_waits(thread_id, state, messages) and any(
         isinstance(message.get(field), dict) and message[field].get("status") == "Running"
         for message in messages for field in _EXECUTION_FIELDS)
@@ -597,7 +598,7 @@ def _timed_out(thread_id, seconds):
 class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMessages):
     __doc__ = f"""Wait until the agent stops working on a thread.
 
-    Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the CLI command says so. While an approved agent command runs, the thread reads PendingApproval, and the CLI command keeps waiting. It fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message after {NOT_STARTED_SECONDS} seconds.
+    Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the CLI command says so. While an approved agent command runs, the thread reads PendingApproval, and the CLI command keeps waiting. It fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message {NOT_STARTED_SECONDS} seconds after the CLI command began or after its last check that saw an approved agent command run.
     {READ_ROLE_HELP}
 
     :example: Wait up to 10 minutes for the agent's reply
@@ -607,8 +608,6 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
     _result = None
     # Where the thread's last user message is, so later checks read the thread from there on.
     _from = 0
-    # Whether the wait follows a message that the CLI command running it just sent (see _ReplyWait).
-    AFTER_MESSAGE = False
 
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
@@ -659,8 +658,8 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
         interval = _arg_value(self.ctx.args.interval)
         start = time.monotonic()
         started = False
-        # From when the agent could start on the last message: when the wait began or, after a message just sent, the
-        # last check that saw an approved agent command run (see _ReplyWait).
+        # From when the agent could start on the last message: when the wait began, or the last check that saw an
+        # approved agent command run.
         ready = start
         # When the thread began to read PendingApproval with nothing waiting (see _nothing_waits), or None.
         nothing_waits_since = None
@@ -679,10 +678,13 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
                 running = whole is not None and _works_on_agent_command(thread_id, state, whole)
                 # Until the agent starts on a message just sent, the state can still be Idle, or the Waiting or
                 # PendingApproval from before. So the run is over only after Processing, or once it has answered. While
-                # an approved agent command runs, the agent works on the thread, as during Processing. After a message
-                # just sent, that agent command may have started before the message, so it isn't the agent starting on
-                # the message: the wait goes on while it runs, and then as for any message just sent.
-                if state == "Processing" or (running and (started or not self.AFTER_MESSAGE)):
+                # an approved agent command runs, the agent works on the thread, as during Processing, so the wait goes
+                # on. But the agent command may have started before the last message, so it isn't the agent starting on
+                # that message, and once it ends, the wait goes on as for any message. No run recorded a thread that
+                # read PendingApproval after a message sent during a run until the run ended; in the runs that recorded
+                # such a message, the thread read Processing at once. When the agent command is part of the agent's
+                # reply to the last message, its own message follows that one, so the message counts as answered then.
+                if state == "Processing":
                     started = True
                 elif running:
                     ready = time.monotonic()
@@ -736,22 +738,8 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
         return {"threadId": thread_id, "state": state, "reply": reply}
 
 
-class _ReplyWait(ThreadWait):
-    """Not registered: 'thread wait' as 'thread create' and 'thread send' run it, after the message they sent.
-
-    An approved agent command that runs then may have started before the message, as when 'thread send' sends while
-    one runs, so it doesn't count as the agent starting on the message. The wait goes on while it runs, up to the
-    wait's timeout, and then as after any message just sent: until the thread reads Processing or the agent has
-    answered, and for up to NOT_STARTED_SECONDS from the last check that saw the agent command run. What the thread
-    reads after a message sent during a run is to confirm live."""
-
-    AZ_NAME = None
-    AFTER_MESSAGE = True
-
-
 class _WaitsForReply:
-    """For the CLI commands that send the agent a message: --no-wait, and otherwise 'thread wait' after the request, as
-    _ReplyWait runs it.
+    """For the CLI commands that send the agent a message: --no-wait, and otherwise 'thread wait' after the request.
 
     Put it before _AgentDataPlaneCommand in the bases, so that its ROLES replaces _AgentDataPlaneCommand's. Its hooks
     call super(), so the hooks of the classes after it still run."""
@@ -815,7 +803,7 @@ class _WaitsForReply:
         keep_waiting = (f"Run 'az sre thread wait --thread-id {thread_id}' with the same agent options to wait for "
                         "the reply.")
         try:
-            self._reply = self._call(_ReplyWait, thread_id=thread_id)
+            self._reply = self._call(ThreadWait, thread_id=thread_id)
         except KeyboardInterrupt:
             logger.warning("%s. %s", done, keep_waiting)
             raise

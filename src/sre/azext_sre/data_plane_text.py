@@ -26,8 +26,8 @@ THREAD_FILTER_FIELDS = "source, title, id, incidentId, incidentStatus, threadOri
 APPROVAL_TIMEOUT_SECONDS = 600
 
 # How long, in seconds, the CLI commands wait for something that usually happens within seconds:
-# - 'thread wait', for the agent to start on the last message; in the wait after 'thread create' or 'thread send' sends
-#   one, counted from the end of an approved agent command that runs then;
+# - 'thread wait', for the agent to start on the last message, counted from the wait's start or from its last check
+#   that saw an approved agent command run;
 # - 'thread wait' and 'thread send', for a thread that reads PendingApproval with nothing waiting or running to go on;
 # - 'approval approve', for the approved agent command to start running;
 # - 'approval approve' and 'reject', for the agent command's status to move from the one before the decision, when the
