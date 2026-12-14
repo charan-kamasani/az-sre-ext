@@ -576,11 +576,13 @@ def _works_on_agent_command(thread_id, state, messages):
     """Whether the thread reads PendingApproval because an approved agent command runs: nothing in its messages waits
     for a decision, and an agent command in them has status Running.
 
-    In a live run, threads read PendingApproval for as long as an approved agent command ran, up to about 150 seconds.
-    That's the agent working, not waiting for anyone. So 'thread wait' keeps waiting and 'thread send' sends without
-    asking, both as during Processing. The agent command may have started before the thread's last message, as when
-    'thread send' sends during a run, so the wait doesn't count it as the agent starting on that message (see
-    ThreadWait._wait)."""
+    In a live run where no message was sent meanwhile, threads read PendingApproval for as long as an approved agent
+    command ran, up to about 150 seconds. That's the agent working, not waiting for anyone. So 'thread wait' keeps
+    waiting and 'thread send' sends without asking, both as during Processing. In another live run, a message sent
+    during the run made the thread read Processing at once, and Idle once the agent had answered it, even while the
+    agent command still ran (see the plan's 'thread send' section). The agent command may have started before the
+    thread's last message, as when 'thread send' sends during a run, so the wait doesn't count it as the agent
+    starting on that message (see ThreadWait._wait)."""
     return _nothing_waits(thread_id, state, messages) and any(
         isinstance(message.get(field), dict) and message[field].get("status") == "Running"
         for message in messages for field in _EXECUTION_FIELDS)
@@ -598,7 +600,7 @@ def _timed_out(thread_id, seconds):
 class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMessages):
     __doc__ = f"""Wait until the agent stops working on a thread.
 
-    Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the CLI command says so. While an approved agent command runs, the thread reads PendingApproval, and the CLI command keeps waiting. It fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message {NOT_STARTED_SECONDS} seconds after the CLI command began or after its last check that saw an approved agent command run.
+    Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the CLI command says so. While the thread reads PendingApproval because an approved agent command runs, the CLI command keeps waiting. The agent can answer a message sent during that run before the agent command ends: the thread then reads Idle, and the CLI command ends although the agent command still runs. It fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message {NOT_STARTED_SECONDS} seconds after the CLI command began or after its last check that saw an approved agent command run.
     {READ_ROLE_HELP}
 
     :example: Wait up to 10 minutes for the agent's reply

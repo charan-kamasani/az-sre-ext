@@ -997,8 +997,9 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertEqual(sum(call.args[0] for call in self.sleep.call_args_list), 60)
 
     def test_wait_keeps_waiting_while_an_approved_agent_command_runs(self):
-        # The thread reads PendingApproval for as long as an approved agent command runs, which can take minutes, and
-        # the agent command's status is then Running. That's the agent working, as during Processing.
+        # Without a message sent meanwhile, the thread reads PendingApproval for as long as an approved agent command
+        # runs, which can take minutes, and the agent command's status is then Running. That's the agent working, as
+        # during Processing.
         running = _message("SREAgent", "", azCliExecution={"status": "Running", "command": "az group wait -n rg"})
         ran = _message("SREAgent", "", azCliExecution={"status": "Completed", "command": "az group wait -n rg"})
         user = _message("User", "Wait for the tag")

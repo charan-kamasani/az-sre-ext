@@ -10,9 +10,11 @@ the 28 planned CLI commands are in
 preview CLI commands, `az sre thread`, `incident` and `approval`, are built:
 eight generated, and five written by hand on generated operations. They're
 live-verified up to e18550e (2026-12-11), except what that run couldn't
-produce; that and the changes since, which have run offline only, are in the
-plan's [Still open](docs/data-plane-commands.md#still-open) list for the next
-live run.
+produce, and `thread send` and `wait` around an approved agent command also on
+d795cf7 (2026-12-14); what those runs couldn't produce and the other changes
+since, which have run offline only, are in the plan's
+[Still open](docs/data-plane-commands.md#still-open) list for the next live
+run.
 
 ## Scope: control plane vs. data plane
 
@@ -47,7 +49,7 @@ hard part, creating a useful agent is.
 
 | Feature | Status | Blocker | Next step |
 |---|---|---|---|
-| Threads & Incidents chat UI (Priority 1 — the actual job) | In progress: phase 1 is built. Live-verified up to e18550e (2026-12-11), except what that run couldn't produce; the changes since have run offline only ([Still open](docs/data-plane-commands.md#still-open) item 6). `az sre thread list`, `list-needs-attention`, `show`, `create`, `send`, `list-messages` and `wait`, `az sre incident list`, `show` and `count`, and `az sre approval list`, `approve` and `reject` (preview) come from a provisional API description: eight are generated, and five are written by hand on generated operations | The service publishes no API description yet; tool approvals, which the lab runs saw, aren't handled yet, and incident platforms other than Azure Monitor are unchecked | Build phase 2 from [docs/data-plane-commands.md](docs/data-plane-commands.md). The access model per role is the built-in SRE Agent roles, measured per route there. The next disposable agent can check the details still to confirm live, and the changes since e18550e, which the plan lists under [Still open](docs/data-plane-commands.md#still-open). |
+| Threads & Incidents chat UI (Priority 1 — the actual job) | In progress: phase 1 is built. Live-verified up to e18550e (2026-12-11), except what that run couldn't produce, and `thread send` and `wait` around an approved agent command also on d795cf7 (2026-12-14); the other changes since have run offline only ([Still open](docs/data-plane-commands.md#still-open) item 6). `az sre thread list`, `list-needs-attention`, `show`, `create`, `send`, `list-messages` and `wait`, `az sre incident list`, `show` and `count`, and `az sre approval list`, `approve` and `reject` (preview) come from a provisional API description: eight are generated, and five are written by hand on generated operations | The service publishes no API description yet; tool approvals, which the lab runs saw, aren't handled yet, and incident platforms other than Azure Monitor are unchecked | Build phase 2 from [docs/data-plane-commands.md](docs/data-plane-commands.md). The access model per role is the built-in SRE Agent roles, measured per route there. The next disposable agent can check the details still to confirm live, and the changes since e18550e, which the plan lists under [Still open](docs/data-plane-commands.md#still-open). |
 | Connector consent flow (first-time auth) | Investigated, closed as not CLI-fixable | The control plane has no public ARM action to initiate/complete OAuth consent (confirmed: no `getLoginLinks`-style operation exists anywhere in the SRE Agent control-plane source) | CLI now detects `consentStatus=PendingConsent` and surfaces a direct Azure Portal deep link via `connector show`/`list`/`create`/`update`. No further CLI work possible until the service adds a public consent-initiation action. |
 | Per-extension-type payload schema (field-level shapes for all 15 types) | 15 of 15 confirmed (`subagents` from live round trips on 2026-11-05); 13 of 15 live-verified end-to-end (PUT+GET round trip) against a real agent | None | None. |
 | Repo (code context for investigations) | Confirmed data-plane only, not something this CLI builds | N/A — architectural, not a gap | Confirmed via spec: `PUT /api/v2/repos/{repoName}` lives entirely on the agent's own data-plane endpoint. |
