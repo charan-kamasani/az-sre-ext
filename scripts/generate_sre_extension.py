@@ -232,7 +232,7 @@ DATA_PLANE_ARGS = {
         "help": {"short": "The agent command's ID: its id in 'az sre approval list'."},
     },
 }
-# Minutes shown in approve's and send's help; data_plane.py uses the same value in seconds.
+# Minutes shown in approve's help; data_plane.py uses the same value in seconds.
 _APPROVAL_WAIT_MINUTES = _TEXT.APPROVAL_TIMEOUT_SECONDS // 60
 _AGENT_URL_HELP = (
     "For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and "

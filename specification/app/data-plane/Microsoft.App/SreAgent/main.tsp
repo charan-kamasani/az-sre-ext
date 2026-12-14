@@ -6,8 +6,8 @@ using OpenAPI;
 
 // PROVISIONAL: the service publishes no contract for this API yet. Routes and bodies come from the public API
 // reference (https://sre.azure.com/docs/reference/api-reference) and the Azure MCP Server (microsoft/mcp,
-// tools/Azure.Mcp.Tools.SreAgent). Paging, ordering, fields, status codes and error bodies were checked against a
-// running agent on 2026-11-30.
+// tools/Azure.Mcp.Tools.SreAgent). docs/data-plane-commands.md records what runs against agents showed of the routes'
+// paging, ordering, fields, status codes and error bodies, and what is still to confirm live.
 // aaz-dev accepts only the {"error": {"code", "message"}} error shape, so every operation declares that one.
 // The @info version is a local snapshot label, not a wire api-version. It names the Swagger's version folder, and
 // DATA_PLANE_VERSION in scripts/generate_sre_extension.py must match it.
@@ -165,9 +165,9 @@ model StatusCount {
   ...Record<unknown>;
 }
 
-// The message fields that hold agent commands. Each kind's routes are under /api/v1/{executionType}. The action route
-// answered 405 for other execution fields of a message, mcpToolExecution and genevaActionExecution, as for a made-up
-// kind (see docs/data-plane-commands.md).
+// The message fields that hold agent commands. Each kind's routes are under /api/v1/{executionType}. In checks that
+// sent the kinds in lower case, the action route answered 405 for other execution fields of a message,
+// mcpToolExecution and genevaActionExecution, as for a made-up kind (see docs/data-plane-commands.md).
 /** The kinds of agent command that can wait for approval in review mode. Waiting azCliExecution and kubectlExecution agent commands were seen; a waiting psqlExecution one is to confirm live. */
 union ExecutionType {
   "azCliExecution",
@@ -212,7 +212,7 @@ model ExecutionActionResult {
   ...Record<unknown>;
 }
 
-/** Appears to give an agent-wide scope for x-sreagent-obo-scope, for approving a command waiting for authorization; null in every live check. */
+/** The scope, if any, that the agent's oboScope route gives for x-sreagent-obo-scope, for approving a command waiting for authorization; null in every live check. */
 model OboScope {
   /** Null in every live check. */
   scope?: string | null;
@@ -394,7 +394,7 @@ interface Executions {
 @route("/api/v1/agentIdentity/oboScope")
 interface AgentIdentity {
   /**
-   * Appears to give an agent-wide scope for x-sreagent-obo-scope, for approving a command waiting for authorization. Its scope was null in every live check.
+   * Get the scope, if any, that the agent's oboScope route gives for x-sreagent-obo-scope, for approving a command waiting for authorization. Its scope was null in every live check.
    * @returns The scope, null in every live check.
    * @errors An error. See the service description for the shapes the service really returns.
    */

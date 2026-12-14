@@ -479,9 +479,9 @@ incidents collection. Responses show `incidentId` as `status.incidentStatus.inci
 `incidentStatus` the filter matches as `incidentDetails.incidentStatus`, which
 `status.incidentStatus.status` doesn't always equal (see `incident list`). The test agents of the
 live checks on Dec 2 and Dec 3 got no incidents from a platform: one had Azure Monitor, and no
-incident thread came in the 28 minutes after its alerts fired. So those checks used incident
-threads made with `POST /api/v1/threads/incidents` and an `incidentId` in the body, which the
-service kept: it was the thread's `status.incidentStatus.incidentId`, and the title became
+incident thread came in the 28 minutes after the first of its alerts fired. So those checks used
+incident threads made with `POST /api/v1/threads/incidents` and an `incidentId` in the body, which
+the service kept: it was the thread's `status.incidentStatus.incidentId`, and the title became
 `#<id>: <title>`. Their status was empty and their `incidentDetails` null. The lab runs on Dec 9,
 and the live run on Dec 11, had Azure Monitor as the platform, and real alerts opened their
 incidents: in the lab runs, 40 to 94 seconds after the alerts fired. Such a
@@ -706,11 +706,13 @@ REST for agent commands (confirmed):
 - `POST /api/v1/{executionType}/{threadId}/{executionId}/action` with
   `{"action": "run" or "cancel", "user": "<caller's object ID>"}`. `user` is required: a request
   without it got 400. Every run sent the caller's own object ID, and the answer named the caller.
-  The CLI reads the object ID from the token it sends to the agent. In the API checks on Nov 30,
-  with an agent command ID that didn't exist, it
+  The CLI reads the object ID from the token it sends to the agent. In the API checks on Nov 30
+  ([their record][api-checks]), with an agent command ID that didn't exist, it
   answered 404 `{"error": "Execution not found"}` for `azCliExecution`, `kubectlExecution` and
   `psqlExecution`, and 405 with no body for `mcpToolExecution` and `genevaActionExecution`, other
-  execution fields of a message, as for a made-up kind. Those checks sent the kinds in lower case.
+  execution fields of a message, as for a made-up kind. Those checks sent the kinds in lower case;
+  the same checks decided waiting agent commands through both `azcliexecution` and
+  `azCliExecution`, as the CLI spells it.
 - **Reject** (`cancel`) returns 200 `{"status": "Cancelled", "cancelledBy", "cancelledById",
   "cancelledTimestamp"}`, and the agent replies that the request was denied. The agent command's tag
   write never happened in the live check. `reject` takes the status from that answer and prints the
@@ -747,19 +749,20 @@ REST for agent commands (confirmed):
     sends `run` again with the header `x-sreagent-obo-scope: <scope>`, so the agent command runs
     with the caller's permissions. The scope is that of the token the agent gets on the caller's
     behalf to run the agent command, a downstream one such as Azure Resource Manager's, not the
-    agent API's own. It comes from `GET /api/v1/agentIdentity/oboScope`, which appears to give an
-    agent-wide scope, or from the agent command's `requiredScopes` when that returns
-    `{"scope": null}`, as it did in every live check and lab run
-    (`https://management.core.windows.net/.default` in the test). With neither, the CLI points to
-    the portal.
+    agent API's own. It's the scope, if any, that the agent's oboScope route,
+    `GET /api/v1/agentIdentity/oboScope`, gives, or else the agent command's `requiredScopes`, such
+    as `https://management.core.windows.net/.default`: the route returned `{"scope": null}` in
+    every live check and lab run. With neither, the CLI points to the portal.
   - Because that runs with the caller's own permissions, `--yes` alone doesn't approve it: the
     CLI fails, names `--use-my-permissions`, and says the agent command would run with the caller's
     permissions. `--use-my-permissions` approves it without the question, with or without `--yes`.
     Without a terminal and without that flag, the CLI fails and names it.
-  - That second call returned only when the agent command had finished (40 seconds in the test), so
-    the CLI gives it a read timeout of 10 minutes, all of approve's wait, and reads the agent
-    command's status for what's left of them after it. Other decisions are answered at once, so they
-    keep azure-core's read timeout. The agent command was then `Completed`, with
+  - In the live runs, that second call returned only when the agent command had finished, after
+    about 40 seconds, and for an agent command that ran longer than about 100 seconds, a gateway
+    answered 504 while it ran on (see below). So the CLI gives that call a read timeout of 10
+    minutes, all of approve's wait, and reads the agent command's status for what's left of them
+    after it. Other decisions are answered at once, so they keep azure-core's read timeout. The
+    agent command was then `Completed`, with
     `executedBy` naming the caller. Whether an agent command can ask for another scope after that
     is to confirm live.
   - `requiredScopes` can name several scopes, joined by commas, and the CLI sends them as they
@@ -814,7 +817,7 @@ REST for agent commands (confirmed):
   that comes first. When the decision is interrupted, the CLI says it may have taken effect, and
   names the CLI command that shows the agent command's status.
 - In the live check, Reader got 403 from both `approve` and `reject`, the agent command stayed
-  `Pending`, and `approval list` worked.
+  `Pending`, and `approval list` worked. Back as Administrator, `reject` then cancelled it.
 
 REST for tool approvals, seen in the lab runs: `POST /api/v1/approvals/{threadId}/{id}/decision`
 with `{"status": "Approved" or "Cancelled", "user": "<caller's object ID>", "scope": "<the
@@ -1035,6 +1038,7 @@ the earlier commands at tag `data-plane-thread-incident`.
 
 [run-checks]: https://github.com/charan-kamasani/az-sre-ext/pull/99#issuecomment-7637654163
 [run-bug]: https://github.com/charan-kamasani/az-sre-ext/pull/99#issuecomment-7637655043
+[api-checks]: https://github.com/charan-kamasani/az-sre-ext/pull/99#issuecomment-7634169702
 
 ## How the commands are built
 

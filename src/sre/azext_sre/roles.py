@@ -14,8 +14,9 @@ ROLES = {
     "reader": "Reader",
 }
 
-# The roles that passed each data-plane route in the live checks. They aren't nested, so each tuple names every role
-# that works. A 403 suggests granting the first one.
+# The roles that each data-plane route allows, from the built-in role definitions, whose data permissions the Roles
+# section of docs/data-plane-commands.md lists. They aren't nested, so each tuple names every role that works. A 403
+# suggests granting the first one.
 READ_ROLES = ("reader", "user", "author", "admin")
 WRITE_ROLES = ("user", "admin")
 ADMIN_ROLES = ("admin",)

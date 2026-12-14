@@ -1261,8 +1261,9 @@ class _DecidesOnCommand(_OnAgentCommand):
         self._unanswered = None
         self._moved = False
         # In the live runs, the service answered a run with the caller's permissions only after it had run the agent
-        # command, or with an answer that it hadn't, so that request may take all of approve's wait. It answered other
-        # decisions at once, so they keep azure-core's read timeout.
+        # command, or with an answer that it hadn't, and for an agent command that ran longer than about 100 seconds,
+        # a gateway answered 504 while it ran on. So that request may take all of approve's wait. The service answered
+        # other decisions at once, so they keep azure-core's read timeout.
         options = {"read_timeout": APPROVAL_TIMEOUT_SECONDS} if self._with_your_permissions() else {}
         self._sent_at = time.monotonic()
         try:
@@ -1401,9 +1402,9 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
             return
         # The scope of the token that the agent gets on the caller's behalf to run the agent command: a downstream
         # one, such as Azure Resource Manager's in the agent command's requiredScopes, not the agent API's own. The
-        # agent's oboScope route appears to give an agent-wide scope for this, so the CLI sends that scope when it
-        # isn't null, and the agent command's requiredScopes otherwise. It was null in every live check, so whether
-        # and when the agent sets it is still to confirm live.
+        # CLI sends the scope, if any, that the agent's oboScope route gives, and the agent command's requiredScopes
+        # when that's null. It was null in every live check, so whether and when the agent sets it is still to confirm
+        # live.
         scope = (self._call(_ApprovalShowOboScope) or {}).get("scope") or execution.get("requiredScopes")
         if not scope:
             raise CLIError(
