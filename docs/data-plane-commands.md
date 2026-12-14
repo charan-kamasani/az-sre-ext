@@ -1241,8 +1241,12 @@ noted):
   field holds: the agent then runs it as an agent command, which can complete, fail or wait for
   authorization. In the live checks, that agent command appeared in the thread within a second of
   the decision, after the approval, with the approval's `command` and `agentContextId`; the
-  approval's `toolCallId` was null, so it doesn't link them. So `approve` waits for that agent
-  command as for one it approves, prints its status, and exits with code 0 only when it completes.
+  approval's `toolCallId` was null, so it doesn't link them. Nor did anything else: the approval's
+  `orchestrationId` and `consumedTimestamp` were null, and the agent command's
+  `originalFunctionCall` named only its own call. So the CLI's match is a best guess: the first
+  agent command after the approval with the same `command`, and the same `agentContextId` when both
+  have one. `approve` waits for that agent command as for one it approves, prints its status, and
+  exits with code 0 only when it completes.
   For `PendingAuthorization`, the error gives the CLI command that approves that agent command with
   `--use-my-permissions`. If none appears within 60 seconds after the decision's request ended,
   `approve` fails, since it can't tell whether the agent ran the call.
@@ -1585,7 +1589,7 @@ is `livereport-<GUID>`, and `authoringThreadId` the thread where the agent wrote
 ### az sre live-report show (built)
 
 **Phase 3. Who:** Reader and Administrator; Standard User and Author, which can list the reports,
-are to confirm live.
+are to confirm live, so the help and a 403 name only Reader and Administrator.
 
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
@@ -1603,7 +1607,7 @@ wasn't checked.
 ### az sre live-report list-versions (built)
 
 **Phase 3. Who:** Reader and Administrator; Standard User and Author, which can list the reports,
-are to confirm live.
+are to confirm live, so the help and a 403 name only Reader and Administrator.
 
 REST: `GET .../reports/{reportId}/versions` returns a bare array of `{versionNumber, createdAt,
 createdByUserId, name, description}`; `createdByUserId` was `agent`.
@@ -1611,7 +1615,7 @@ createdByUserId, name, description}`; `createdByUserId` was `agent`.
 ### az sre live-report download (built)
 
 **Phase 3. Who:** Reader and Administrator; Standard User and Author, which can list the reports,
-are to confirm live.
+are to confirm live, so the help and a 403 name only Reader and Administrator.
 
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
@@ -1836,13 +1840,8 @@ agent wrote it; opened outside the portal, it doesn't query the agent's connecto
    tested Prometheus connectors.
 9. **Live reports from connectors, and with Standard User and Author:** `live-report show`,
    `list-versions` and `download` ran as Reader and Administrator, on a static report; the test
-   agent wouldn't save one that queries its connectors. The report's portal link wasn't opened.
-10. **The labs' own scripts (microsoft/sre-agent), seen in the lab runs on Dec 10-11:** the
-    vm-cosmosdb and deployment-compliance labs' `post-deploy.sh` sends an incident filter with
-    `maxAttempts` and `instructions`, which the service now refuses with 400; the labs need PyYAML;
-    their check that the activity log reaches Log Analytics misreads Azure CLI 2.92's
-    `{"value": [...]}` output; and the onboarding lab's tool policy denies `CreateFile`.
-    `response-plan create` sends neither field in its filter.
+   agent wouldn't save one that queries its connectors. Until Standard User and Author are checked,
+   their help and a 403 name only Reader and Administrator. The report's portal link wasn't opened.
 
 [run-checks]: https://github.com/charan-kamasani/az-sre-ext/pull/99#issuecomment-7637654163
 [run-bug]: https://github.com/charan-kamasani/az-sre-ext/pull/99#issuecomment-7637655043

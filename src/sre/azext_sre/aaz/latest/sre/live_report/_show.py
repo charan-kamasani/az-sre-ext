@@ -19,7 +19,7 @@ class Show(AAZCommand):
     """Show a live report, with its link in the SRE Agent portal.
 
     Adds the report's link in the SRE Agent portal as link, the one the portal's Copy link to report gives, for anyone with access to the agent. The link is left out outside Azure's public cloud. 'az sre live-report download' saves the report's HTML.
-    Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+    Needs a running agent and the SRE Agent Reader or Administrator role on it.
 
     :example: Get a live report's link in the SRE Agent portal
         az sre live-report show -g myrg --agent-name myagent --report-id <report-id> --query link -o tsv

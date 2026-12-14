@@ -19,7 +19,7 @@ class ListVersions(AAZCommand):
     """List a live report's versions.
 
     The agent saves a new version each time it changes the report. 'az sre live-report download --version' saves one version's HTML.
-    Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+    Needs a running agent and the SRE Agent Reader or Administrator role on it.
 
     :example: List a live report's versions
         az sre live-report list-versions -g myrg --agent-name myagent --report-id <report-id>

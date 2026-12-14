@@ -19,7 +19,7 @@ class Download(AAZCommand):
     """Save a version of a live report as an HTML file.
 
     Saves the report's current version, or the one --version names, to --file. The page is the report as the agent wrote it: opened outside the SRE Agent portal, it doesn't query the agent's connectors.
-    Needs a running agent and any SRE Agent role on it: Reader, Standard User, Author or Administrator.
+    Needs a running agent and the SRE Agent Reader or Administrator role on it.
 
     :example: Save a live report's current version
         az sre live-report download -g myrg --agent-name myagent --report-id <report-id> --file report.html

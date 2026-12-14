@@ -243,6 +243,8 @@ _MEMORY_READ_ROLE_HELP = _ROLES.MEMORY_READ_ROLE_HELP
 _SCHEDULED_TASK_ROLE_HELP = _ROLES.SCHEDULED_TASK_ROLE_HELP
 _CONNECTOR_READ_ROLE_HELP = _ROLES.CONNECTOR_READ_ROLE_HELP
 _CONNECTOR_WRITE_ROLE_HELP = _ROLES.CONNECTOR_WRITE_ROLE_HELP
+_LIVE_REPORT_ROLE_HELP = _ROLES.LIVE_REPORT_ROLE_HELP
+_LIVE_REPORT_ROLES = _ROLES.role_names(_ROLES.LIVE_REPORT_ROLES)
 # The --name that data_plane.py's _ScheduledTaskByName gives 'scheduled-task run' and 'list-runs'.
 _SCHEDULED_TASK_NAME_HELP = (
     "--name is the task's name or its ID. When several tasks have the name, the error lists their IDs.")
@@ -438,9 +440,9 @@ DATA_PLANE_GROUP_HELP = {
             "A live report is a web page the agent writes and saves when you ask it to in a thread, such as with 'az "
             "sre thread create'; it can query the agent's connectors each time it's opened. These CLI commands list "
             "the reports and their versions, give each report's link in the SRE Agent portal, and download a "
-            "version's HTML. They call the agent's own API, so the agent must be running and you need any SRE Agent "
-            "role on "
-            "it. " + _AGENT_URL_HELP,
+            "version's HTML. They call the agent's own API, so the agent must be running and you need an SRE Agent "
+            f"role on it: listing the reports takes any of them, and the others take {_LIVE_REPORT_ROLES}. "
+            + _AGENT_URL_HELP,
         ],
     },
     # Groups whose class custom.py defines, which replaces the generated group when the extension loads. The class
@@ -682,9 +684,10 @@ DATA_PLANE_COMMAND_HELP = {
             "waits for the agent's reply. "
             "--allow-in-thread also lets the agent make later calls like it in the same thread without asking: the "
             "calls that match the approval's promotionPattern, such as RunAzCliWriteCommands(*az tag *). The "
-            "question names the pattern; check how much it allows first. In a lab, RunAzCliWriteCommands(*az "
-            "containerapp *) let the agent redo, without asking, a change the user had undone. A tool call without a "
-            "promotionPattern can't be allowed that way, so approve refuses --allow-in-thread for it.",
+            "question names the pattern; check how much it allows first, since a broad pattern also allows later "
+            "calls that undo your own changes. approve refuses --allow-in-thread for a tool call that needs an "
+            "approval each time, has no promotionPattern or waits for authorization, and for an agent command it "
+            "warns and approves only that agent command.",
             _TEXT.TOOL_DECISION_USER_HELP,
             _ADMIN_ROLE_HELP,
         ],
@@ -782,15 +785,12 @@ DATA_PLANE_COMMAND_HELP = {
             "it to the incidents the agent returns, up to 5,000, because the agent's incident query ignores keywords "
             "along with match criteria, and warns when that limit cut the search short. Without criteria, every "
             "incident matches, as for a plan without criteria, and --top still limits the list.",
-            "The agent's incident platform decides which criteria it applies: with Azure Monitor, --priority, "
-            "--title-contains and --title-not-contains limited the incidents in a live check, but --impacted-service, "
-            "--incident-type and --owning-team didn't. Like the portal's preview, it leaves out a plan's Azure "
-            "Monitor criteria, such as its alert rule and target resource, which the agent's incident query doesn't "
-            "apply, and says so. So the list can include incidents the plan wouldn't take.",
+            "The agent's incident platform decides which criteria it applies. Like the portal's preview, it leaves "
+            "out a plan's Azure Monitor criteria, such as its alert rule and target resource, which the agent's "
+            "incident query doesn't apply, and says so. So the list can include incidents the plan wouldn't take.",
             "--days limits how far back it looks, and --status the incidents' statuses. The incident platform "
-            "decides what a status matches: with Azure Monitor, the alert's own state, which can differ from the "
-            "status the list shows. In a live check, --status closed listed acknowledged incidents. "
-            "Without an incident platform, the CLI command fails.",
+            "decides what a status matches, which can differ from the status the list shows. Without an incident "
+            "platform, the CLI command fails.",
             "An incident's threadId in the list is null, even when the agent has a thread for it. To find that "
             "thread, pass the incident's id to 'az sre incident show --incident-id'.",
             _READ_ROLE_HELP,
@@ -814,7 +814,7 @@ DATA_PLANE_COMMAND_HELP = {
             "Adds the report's link in the SRE Agent portal as link, the one the portal's Copy link to report gives, "
             "for anyone with access to the agent. The link is left out outside Azure's public cloud. 'az sre "
             "live-report download' saves the report's HTML.",
-            _READ_ROLE_HELP,
+            _LIVE_REPORT_ROLE_HELP,
         ],
     },
     ("sre", "live-report", "list-versions"): {
@@ -822,7 +822,7 @@ DATA_PLANE_COMMAND_HELP = {
         "lines": [
             "The agent saves a new version each time it changes the report. 'az sre live-report download --version' "
             "saves one version's HTML.",
-            _READ_ROLE_HELP,
+            _LIVE_REPORT_ROLE_HELP,
         ],
     },
     ("sre", "live-report", "download"): {
@@ -830,7 +830,7 @@ DATA_PLANE_COMMAND_HELP = {
         "lines": [
             "Saves the report's current version, or the one --version names, to --file. The page is the report as "
             "the agent wrote it: opened outside the SRE Agent portal, it doesn't query the agent's connectors.",
-            _READ_ROLE_HELP,
+            _LIVE_REPORT_ROLE_HELP,
         ],
     },
 }

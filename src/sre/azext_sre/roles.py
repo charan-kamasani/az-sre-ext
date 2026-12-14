@@ -24,6 +24,9 @@ MEMORY_READ_ROLES = ("reader", "user", "admin")
 SCHEDULED_TASK_ROLES = ("user", "admin")
 CONNECTOR_READ_ROLES = ("user", "author", "admin")
 CONNECTOR_WRITE_ROLES = ("author", "admin")
+# A live report's own routes: show, its versions and its HTML. Only Reader and Administrator have been checked, so
+# these name only those two, until Standard User and Author are (the plan's Still open).
+LIVE_REPORT_ROLES = ("reader", "admin")
 
 
 def role_names(roles, prefix=""):
@@ -40,3 +43,4 @@ MEMORY_READ_ROLE_HELP = f"Needs a running agent and the SRE Agent {role_names(ME
 SCHEDULED_TASK_ROLE_HELP = f"Needs a running agent and the SRE Agent {role_names(SCHEDULED_TASK_ROLES)} role on it."
 CONNECTOR_READ_ROLE_HELP = f"Needs a running agent and the SRE Agent {role_names(CONNECTOR_READ_ROLES)} role on it."
 CONNECTOR_WRITE_ROLE_HELP = f"Needs a running agent and the SRE Agent {role_names(CONNECTOR_WRITE_ROLES)} role on it."
+LIVE_REPORT_ROLE_HELP = f"Needs a running agent and the SRE Agent {role_names(LIVE_REPORT_ROLES)} role on it."

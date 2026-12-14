@@ -123,8 +123,8 @@ from .data_plane_text import (
     APPROVAL_TIMEOUT_SECONDS, CANCEL_SECONDS, DEFAULT_THREAD_ORDER, KNOWLEDGE_FILE_DELETE_WARNING, NOT_STARTED_SECONDS,
     REPLY_GRACE_SECONDS, TEXT_VALUES_NOTE, THREAD_DELETE_WARNING, THREAD_FILTER_FIELDS, TOOL_DECISION_USER_HELP)
 from .roles import (
-    ADMIN_ROLE_HELP, ADMIN_ROLES, CONNECTOR_READ_ROLES, CONNECTOR_WRITE_ROLES, MEMORY_READ_ROLES, READ_ROLE_HELP,
-    READ_ROLES, SCHEDULED_TASK_ROLES, WRITE_ROLES)
+    ADMIN_ROLE_HELP, ADMIN_ROLES, CONNECTOR_READ_ROLES, CONNECTOR_WRITE_ROLES, LIVE_REPORT_ROLES, MEMORY_READ_ROLES,
+    READ_ROLE_HELP, READ_ROLES, SCHEDULED_TASK_ROLES, WRITE_ROLES)
 
 logger = get_logger(__name__)
 
@@ -687,8 +687,12 @@ def _pending_commands(messages, status):
 def _started_command(messages, approval):
     """(message field, ID) of the agent command that the agent started for an approved tool call with a command
     field, or None if the messages have none. It's the first agent command after the tool approval with the same
-    command field, and with its agentContextId when both have one. The tool approval's toolCallId is null, so it
-    doesn't link them."""
+    command field, and with its agentContextId when both have one.
+
+    That's a best guess: nothing links them. In the live checks, the tool approval's toolCallId, orchestrationId and
+    consumedTimestamp were null, and the agent command's originalFunctionCall named only its own call. An agent command
+    with the same text that the agent ran after the approval for another reason, before the one it started for the
+    call, would be taken for it."""
     after = False
     for message in messages:
         record = message.get(_TOOL_APPROVAL_FIELD)
@@ -2369,10 +2373,10 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
         schema.allow_in_thread = AAZBoolArg(
             options=["--allow-in-thread"],
             help="For a tool call: also let the agent make calls like it in the same thread without asking, the "
-                 "calls that match the approval's promotionPattern. It doesn't apply to an agent command, or to a "
-                 "tool call that needs an approval each time, has no promotionPattern or waits for authorization. A "
-                 "broad pattern allows a lot: in a lab, RunAzCliWriteCommands(*az containerapp *) let the agent redo, "
-                 "without asking, a change the user had undone.",
+                 "calls that match the approval's promotionPattern. A broad pattern also allows later calls that "
+                 "undo your own changes. approve refuses it for a tool call that needs an approval each time, has no "
+                 "promotionPattern or waits for authorization, and for an agent command it warns and approves only "
+                 "that agent command.",
         )
         return schema
 
@@ -3112,8 +3116,7 @@ class ResponsePlanPreview(_AgentDataPlaneCommand, _GeneratedResponsePlanPreview)
         schema.status = AAZListArg(
             options=["--status"],
             help="Space-separated incident statuses, ignoring case. Default: all. The incident platform decides "
-                 "what each matches: with Azure Monitor, the alert's own state, which can differ from the status "
-                 "the list shows.",
+                 "what each matches, which can differ from the status the list shows.",
         )
         schema.status.Element = AAZStrArg()
         schema.days = AAZIntArg(
@@ -3282,6 +3285,8 @@ class LiveReportList(_OnLiveReports, _AgentDataPlaneCommand, _GeneratedLiveRepor
 
 class LiveReportShow(_OnLiveReports, _AgentDataPlaneCommand, _GeneratedLiveReportShow):
 
+    ROLES = LIVE_REPORT_ROLES
+
     def _link(self, report_id):
         """The report's link in the SRE Agent portal, as its Copy link to report gives it, or None outside Azure's
         public cloud, whose portal the CLI doesn't know."""
@@ -3305,11 +3310,13 @@ class LiveReportShow(_OnLiveReports, _AgentDataPlaneCommand, _GeneratedLiveRepor
 
 
 class LiveReportListVersions(_OnLiveReports, _AgentDataPlaneCommand, _GeneratedLiveReportListVersions):
-    pass
+
+    ROLES = LIVE_REPORT_ROLES
 
 
 class LiveReportDownload(_SavesFile, _OnLiveReports, _AgentDataPlaneCommand, _GeneratedLiveReportDownload):
 
+    ROLES = LIVE_REPORT_ROLES
     _result = None
 
     @classmethod

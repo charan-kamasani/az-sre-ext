@@ -88,6 +88,26 @@ class LiveReportCommandTests(AgentApiTestCase):
                          {"file": target, "size": len(HTML), "versionNumber": 2})
         self.assertEqual([call[1] for call in self._calls()], [f"{reports}/{REPORT}", f"{reports}/{REPORT}/versions/2"])
 
+    def test_commands_name_the_roles_that_can_run_them(self):
+        # Listing the reports worked with every role. The others were checked only as Reader and Administrator, so
+        # a 403 names only those two.
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        for route in (REPORTS, f"{REPORTS}/{REPORT}", f"{REPORTS}/{REPORT}/versions",
+                      f"{REPORTS}/{REPORT}/versions/2"):
+            self._route("GET", route, (403, None))
+        any_role = ("one of these roles on the agent: SRE Agent Reader, SRE Agent Standard User, SRE Agent Author or "
+                    "SRE Agent Administrator.")
+        checked = "one of these roles on the agent: SRE Agent Reader or SRE Agent Administrator."
+        for command, said in ((("list",), any_role), (("show", "--report-id", REPORT), checked),
+                              (("list-versions", "--report-id", REPORT), checked),
+                              (("download", "--report-id", REPORT, "--file", os.path.join(directory.name, "r.html")),
+                               checked)):
+            with self.subTest(command=command[0]):
+                code, _, errors = self._run(*command)
+                self.assertNotEqual(code, 0)
+                self.assertIn(said, errors)
+
     def test_commands_refuse_a_report_id_that_changes_the_route(self):
         # requests drops '.' and '..' path segments, so 'show --report-id ..' would send GET /api/v1/agents/myagent/.
         directory = tempfile.TemporaryDirectory()
