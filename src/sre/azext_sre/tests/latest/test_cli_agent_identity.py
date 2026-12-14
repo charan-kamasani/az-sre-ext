@@ -863,16 +863,19 @@ class AgentLifecycleTests(AgentCliTestCase):
                 self.assertEqual(code, 0, errors)
                 self.assertEqual(self.arm.agent()["properties"]["actionConfiguration"],
                                  {"mode": "Review", "identity": used})
-        # With two user-assigned identities, it can't tell which one.
-        self.arm.add_agent(identity={"type": "UserAssigned", "userAssignedIdentities": {
-            identity: {}, self.arm.add_identity("second-identity"): {}}})
-        self.arm.requests.clear()
-        code, _, errors = self.invoke("sre", "agent", "update", "-g", "rg", "-n", "myagent",
-                                      "--action-configuration", "{mode:Review}", "-o", "none")
-        self.assertNotEqual(code, 0)
-        self.assertIn("--action-configuration has no identity, and the agent has more than one user-assigned "
-                      "identity.", errors)
-        self.assertEqual(self.arm.writes(), [])
+        # With two user-assigned identities, it can't tell which one, and with no managed identity, there's none to use.
+        several = {"type": "UserAssigned", "userAssignedIdentities": {
+            identity: {}, self.arm.add_identity("second-identity"): {}}}
+        for agent_identity, missing in ((several, "more than one user-assigned identity"),
+                                        ({"type": "None"}, "no managed identity")):
+            with self.subTest(missing=missing):
+                self.arm.add_agent(identity=agent_identity)
+                self.arm.requests.clear()
+                code, _, errors = self.invoke("sre", "agent", "update", "-g", "rg", "-n", "myagent",
+                                              "--action-configuration", "{mode:Review}", "-o", "none")
+                self.assertNotEqual(code, 0)
+                self.assertIn(f"--action-configuration has no identity, and the agent has {missing}.", errors)
+                self.assertEqual(self.arm.writes(), [])
 
     def test_patch_update_removes_what_a_put_would_and_keeps_the_app_insights_link(self):
         self.arm.add_agent(tags={"env": "prod"}, properties={
