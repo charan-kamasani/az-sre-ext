@@ -149,7 +149,10 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    is: the class as its docstring, and the generator through `_group_help()`.
    A route that's only called by another CLI command goes in
    `DATA_PLANE_UNREGISTERED_COMMANDS`, and a CLI command that should ask
-   before it runs gets the question in `DATA_PLANE_CONFIRMATIONS`.
+   before it runs gets the question in `DATA_PLANE_CONFIRMATIONS`. In
+   `data_plane.py`, its `AZ_CONFIRMATION` then asks that question with
+   `_ask`, as `thread delete`'s does, so that without a terminal the error
+   says what the question was about.
 3. **Generate.** Run the generator as described above. The diff should touch
    only the Swagger, the new CLI command's files, its group's `__init__.py`
    (and `__cmd_group.py` for a new group) and `docs/cli-reference.md`, and a

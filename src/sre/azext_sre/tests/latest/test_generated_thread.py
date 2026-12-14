@@ -1381,26 +1381,28 @@ class ThreadCommandTests(AgentApiTestCase):
 
     def test_delete_asks_before_deleting_the_thread(self):
         self._route("DELETE", f"{THREADS}/{THREAD}", (204, None))
-        with patch("knack.commands.prompt_y_n", return_value=False) as prompt:
+        with patch("knack.prompting.prompt_y_n", return_value=False) as prompt:
             code, _, errors = self._run("delete", "-t", THREAD)
         self.assertNotEqual(code, 0)
         self.assertIn("Operation cancelled", errors)
         self.assertIn("scheduled tasks", prompt.call_args.args[0])
         self.assertEqual(self.requests, [])
 
-        # knack asks this question itself, so it imports its own prompt_y_n.
-        for unanswered in (patch("knack.commands.prompt_y_n", side_effect=NoTTYException),
-                           patch("sys.stdin", EndOfInput())):
+        # Without an answer, the error says what the question was about, as the other questions' errors do.
+        for unanswered in no_answer():
             with self.subTest(unanswered=unanswered.attribute):
                 with unanswered:
                     code, _, errors = self._run("delete", "-t", THREAD)
                 self.assertNotEqual(code, 0)
-                self.assertIn("Unable to prompt for confirmation as no tty available. Use --yes.", errors)
-                self.assertIn("Operation cancelled", errors)
+                self.assertIn("Unable to prompt for confirmation as no tty available. Deleting a thread also deletes "
+                              "the scheduled tasks that run in it. To delete the thread anyway, use --yes.", errors)
                 self.assertEqual(self.requests, [])
 
+        # A yes deletes the thread, as --yes does without the question.
+        with patch("knack.prompting.prompt_y_n", return_value=True):
+            self.assertIsNone(self._invoke("delete", "-t", THREAD))
         self.assertIsNone(self._invoke("delete", "-t", THREAD, "--yes"))
-        self.assertEqual([call[:2] for call in self._calls()], [("DELETE", f"{THREADS}/{THREAD}")])
+        self.assertEqual([call[:2] for call in self._calls()], [("DELETE", f"{THREADS}/{THREAD}")] * 2)
 
     def test_send_checks_the_subagent_before_anything_else(self):
         self._route("GET", "/api/v2/extendedAgent/agents/triage", (404, NOT_FOUND))

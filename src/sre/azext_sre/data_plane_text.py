@@ -39,6 +39,9 @@ NOT_STARTED_SECONDS = 60
 # Processing, or PendingApproval while an approved agent command runs or with nothing waiting. Its help gives it.
 CANCEL_SECONDS = 60
 
+# Why 'thread delete' asks first: its question starts with it, and so does its error without a terminal.
+THREAD_DELETE_WARNING = "Deleting a thread also deletes the scheduled tasks that run in it."
+
 # The help of the groups whose class custom.py defines, which replaces the generated group when the extension loads:
 # the class takes it as its docstring, and the generator gives the generated group the same help, with the lines
 # after the first joined into one.

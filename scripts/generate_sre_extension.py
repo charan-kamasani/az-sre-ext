@@ -195,11 +195,10 @@ DATA_PLANE_PREVIEW_GROUPS = (
     ("sre", "approval"),
 )
 # The question a CLI command asks before it runs, which --yes skips. aaz-dev
-# gives every delete CLI command a generic one.
+# gives every delete CLI command a generic one. data_plane.py asks it with _ask.
 DATA_PLANE_CONFIRMATIONS = {
     ("sre", "thread", "delete"): (
-        "Deleting a thread also deletes the scheduled tasks that run in it. Are you sure you want to perform this "
-        "operation?"
+        f"{_TEXT.THREAD_DELETE_WARNING} Are you sure you want to perform this operation?"
     ),
 }
 # Object arguments flattened into individual options:

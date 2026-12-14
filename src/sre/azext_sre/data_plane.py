@@ -101,7 +101,7 @@ from .custom import (
     _is_knowledge_type, _token_object_id, _validate_agent_url)
 from .data_plane_text import (
     APPROVAL_TIMEOUT_SECONDS, CANCEL_SECONDS, DEFAULT_THREAD_ORDER, NOT_STARTED_SECONDS, TEXT_VALUES_NOTE,
-    THREAD_FILTER_FIELDS)
+    THREAD_DELETE_WARNING, THREAD_FILTER_FIELDS)
 from .roles import (
     ADMIN_ROLE_HELP, ADMIN_ROLES, CONNECTOR_READ_ROLES, CONNECTOR_WRITE_ROLES, MEMORY_READ_ROLES, READ_ROLE_HELP,
     READ_ROLES, SCHEDULED_TASK_ROLES, WRITE_ROLES)
@@ -1188,20 +1188,20 @@ class ThreadRename(_AgentDataPlaneCommand, _GeneratedThreadRename):
             raise self._not_found(None)
 
 
+def _ask_before_deleting_a_thread(command_args):
+    """The confirmation of 'thread delete', which knack calls with the CLI command's arguments before it runs, unless
+    --yes is given: the generated question, asked with _ask, so that without a terminal the error says what it was
+    about. True for yes; _ask fails otherwise."""
+    del command_args
+    _ask(_GeneratedThreadDelete.AZ_CONFIRMATION, f"{THREAD_DELETE_WARNING} To delete the thread anyway, use --yes.")
+    return True
+
+
 class ThreadDelete(_AgentDataPlaneCommand, _GeneratedThreadDelete):
 
     ROLES = ADMIN_ROLES
-
-    @staticmethod
-    def _user_confirmed(confirmation, command_args):
-        """knack's question before the CLI command runs, except that stdin at its end is taken as no terminal, as
-        knack takes it: it warns that it can't ask, and Azure CLI cancels the CLI command. Windows reports stdin from
-        NUL as a terminal, so knack asks, and reading the answer gives the end of input."""
-        try:
-            return _GeneratedThreadDelete._user_confirmed(confirmation, command_args)
-        except EOFError:
-            logger.warning("%s Use --yes.", _NO_TTY)
-            return False
+    # knack takes a confirmation that's a bool, a string or a callable.
+    AZ_CONFIRMATION = staticmethod(_ask_before_deleting_a_thread)
 
 
 class _IncidentFilters:

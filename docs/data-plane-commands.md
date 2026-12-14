@@ -158,10 +158,10 @@ while the other read `new`, and one incident read `resolved` there and `closed` 
 `-o json`, and `-o table` with `--query`, show the fields as the agent returns them.
 
 A CLI command that asks first, such as `thread send` while the agent waits for an approval,
-`thread delete` or `approval approve`, fails without a terminal and changes nothing. It names the
-option that skips the question: `--yes`, or, for an agent command waiting for authorization,
-`--use-my-permissions`. Stdin at its end counts as no terminal: Windows reports stdin from NUL as
-a terminal, and reading it gives the end of input.
+`thread delete` or `approval approve`, fails without a terminal and changes nothing. Its error
+says what the question was about, and names the option that skips the question: `--yes`, or, for
+an agent command waiting for authorization, `--use-my-permissions`. Stdin at its end counts as no
+terminal: Windows reports stdin from NUL as a terminal, and reading it gives the end of input.
 
 A 403 names the roles that can run the command. A 404 with an empty body says the agent may be
 stopped or still starting. Hints that would need the agent's ARM resource, such as
@@ -590,7 +590,9 @@ nothing, so the CLI treats a 204 as a missing thread and exits with code 3. Rena
 REST: `DELETE /api/v1/threads/{threadId}` returns 204. A missing thread returns 404. Deleting a
 thread also deletes the scheduled tasks bound to it, whose `threadId` is that thread: in a live
 check, such a task was gone from the agent's list and from Azure Resource Manager afterwards. So
-the confirmation prompt, Azure CLI's usual one, says so.
+the question before the delete says so, and so does the error without a terminal, which names
+`--yes`. The question is Azure CLI's confirmation, which `--yes` skips, asked as `thread send`
+asks its own.
 
 ## thread hook
 
@@ -1332,8 +1334,9 @@ the earlier commands at tag `data-plane-thread-incident`.
    runs as the agent working, and checking again a thread that reads `PendingApproval` with nothing
    waiting; `--subagent` sent as the agent spells the name; the error that says `incident create`
    or `scheduled-task run` may have taken effect without a clear answer; the scheduled-task lookup's
-   match in the case given and by ID; and what phase 1's later changes to the shared code changed
-   under phase 2's CLI commands, such as the wording of a 403.
+   match in the case given and by ID; `thread delete`'s error without a terminal; and what phase
+   1's later changes to the shared code changed under phase 2's CLI commands, such as the wording
+   of a 403.
 8. **Kusto connectors and `connector test`:** in the phase 2 live check, a Kusto connector made
    with `az sre connector create --data-source` couldn't be tested, because the test route wants
    `extendedProperties.kustoConnectors`. The labs tested no Kusto connector; their service also
@@ -1365,7 +1368,7 @@ What the generator expresses and what `azext_sre/data_plane.py` adds:
 | Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, no empty message, subagent name, title, description, incident ID or search text, and thread titles up to 500 characters | `--title-contains`, and the warning when there are more threads than `--top`, on `thread list` |
 | Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, the question `send` asks before it cancels pending approvals, and `thread wait` with its approval and question hints and a reply with only the agent's answer, without a trigger's prompt, which `create` and `send` run, saying how to keep waiting if it fails. Text the agent wrote shows its characters that aren't printable as escapes |
 | Operations only the CLI commands written by hand call: the lookup by alert ID, an agent command's status, the scope for a run with the caller's permissions, and the files in the agent's memory | The incident filter from `--status` and `--title-contains`, and the newest-first order, which `incident list` and `show` send without taking `--orderby`; the warning when there are more incidents than `--top`, as on `thread list`; `incident show`'s pick among several threads and its lookup by alert ID; `approval list` from the attention list and each thread's messages; and for `approve` and `reject`, the agent command found in its thread, the caller's object ID, the question with the agent command's text, its characters that aren't printable shown as escapes, the authorization scope, the long wait and the status they print |
-| | The state check after `thread cancel`, the 204 `thread rename` gets for a missing thread, `knowledge search --top` and its matches as documents, the indexer in `knowledge show-status`, the files in the agent's memory that `knowledge list` adds to its knowledge sources, read from every page and sent once, the scheduled task's ID that `run` and `list-runs` look up by `--name`, the error that says `incident create` or `run` may have taken effect when its request gets no clear answer, the connector names refused before sending, and the definition `connector test` sends and the failed test it reports, with the log's characters that aren't printable shown as escapes |
+| | The state check after `thread cancel`, `thread delete`'s question, asked as `send` asks its own, the 204 `thread rename` gets for a missing thread, `knowledge search --top` and its matches as documents, the indexer in `knowledge show-status`, the files in the agent's memory that `knowledge list` adds to its knowledge sources, read from every page and sent once, the scheduled task's ID that `run` and `list-runs` look up by `--name`, the error that says `incident create` or `run` may have taken effect when its request gets no clear answer, the connector names refused before sending, and the definition `connector test` sends and the failed test it reports, with the log's characters that aren't printable shown as escapes |
 
 The generator only accepts error responses shaped like `{"error": {"code", "message"}}`, so the
 other shapes can't be declared. It also has no hook for options that change which route is called,
