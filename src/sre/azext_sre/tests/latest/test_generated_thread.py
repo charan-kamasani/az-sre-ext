@@ -44,6 +44,17 @@ THREADS = "/api/v1/threads"
 MESSAGES = f"/api/v1/threads/{THREAD}/messages"
 TARGET = ("-g", "myrg", "--agent-name", "myagent")
 NOT_FOUND = {"type": "https://tools.ietf.org/html/rfc9110#section-15.5.5", "title": "Not Found", "status": 404}
+# More waits and agent API requests than any test needs: the most a test needs is under 300 waits and 600 requests.
+# Every route repeats its last answer and the CLI commands' waits take no time, so a loop in a CLI command that
+# doesn't stop would spin until something killed the run. Past these, the test fails instead.
+MAX_WAITS = 1000
+MAX_REQUESTS = 1000
+
+
+class _RunawayLoop(BaseException):
+    """What the fakes raise when a CLI command waits or sends more than MAX_WAITS or MAX_REQUESTS allow, as a loop that
+    doesn't stop does. It isn't an Exception, so neither the code under test nor Azure CLI catches it, and the test
+    fails with it."""
 
 
 def _message(role, text, **fields):
@@ -165,7 +176,11 @@ class AgentApiTestCase(unittest.TestCase):
         # Replace only the time modules the commands use, so their waits are counted and azure-core's clock is left
         # alone, and skip azure-core's retry waits, which go through the transport. agent_api's waits before sending
         # a request again are counted apart from the commands' own.
-        self.sleep = Mock()
+        self.sleep = Mock(side_effect=self._wait)
+        # The fake clock that _use_a_fake_clock starts, and how far each wait moves it; None while the CLI commands
+        # read the real clock.
+        self._clock = None
+        self._step = None
         stack.enter_context(patch.object(
             data_plane, "time", types.SimpleNamespace(sleep=self.sleep, monotonic=time.monotonic)))
         self.retry_waits = Mock()
@@ -189,11 +204,24 @@ class AgentApiTestCase(unittest.TestCase):
         each wait asks for, or by step. Returns the clock, a list holding the time, so that a test can move it too, as
         a request that takes a while would."""
         clock = [0.0]
-        self.sleep.side_effect = lambda seconds: clock.__setitem__(0, clock[0] + (step or seconds))
+        self._clock, self._step = clock, step
         data_plane.time.monotonic = lambda: clock[0]
         return clock
 
+    def _wait(self, seconds):
+        """The CLI commands' time.sleep. It takes no time and moves the fake clock, if there is one. It fails for a
+        negative wait, as time.sleep does, and fails the test once a CLI command has waited more than MAX_WAITS
+        times."""
+        if seconds < 0:
+            raise ValueError("sleep length must be non-negative")
+        if self.sleep.call_count > MAX_WAITS:
+            raise _RunawayLoop(f"A CLI command waited more than {MAX_WAITS} times, so a loop in it doesn't stop.")
+        if self._clock is not None:
+            self._clock[0] += self._step or seconds
+
     def _send(self, request, **kwargs):
+        if len(self.requests) >= MAX_REQUESTS:
+            raise _RunawayLoop(f"A CLI command sent more than {MAX_REQUESTS} requests, so a loop in it doesn't stop.")
         self.requests.append(request)
         self.timeouts.append(kwargs.get("timeout"))
         url = urlparse(request.url)
