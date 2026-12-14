@@ -3262,8 +3262,11 @@ class _OnLiveReports:
         if report_id is not None:
             _check_path_name(report_id, "report ID")
         super().pre_operations()
-        name = None if self._agent_url_given() else _arg_value(self.ctx.args.agent_name)
-        self.ctx.args.agent_id = name or _endpoint_agent_name(self.ctx.sre_agent_endpoint)
+        # A CLI command that _call runs on another's behalf gets the name that one found, since it has only the
+        # endpoint.
+        if not _optional_arg(self.ctx.args, "agent_id"):
+            name = None if self._agent_url_given() else _arg_value(self.ctx.args.agent_name)
+            self.ctx.args.agent_id = name or _endpoint_agent_name(self.ctx.sre_agent_endpoint)
 
     def _not_found(self, message):
         report_id = _optional_arg(self.ctx.args, "report_id")
@@ -3324,7 +3327,8 @@ class LiveReportDownload(_SavesFile, _OnLiveReports, _AgentDataPlaneCommand, _Ge
         super().pre_operations()
         if _arg_value(self.ctx.args.version) is None:
             report_id = _arg_value(self.ctx.args.report_id)
-            version = (self._call(LiveReportShow, report_id=report_id) or {}).get("currentVersionNumber")
+            version = (self._call(LiveReportShow, report_id=report_id, agent_id=_arg_value(self.ctx.args.agent_id))
+                       or {}).get("currentVersionNumber")
             if not isinstance(version, int):
                 raise CLIError(f"The agent didn't give live report '{report_id}'s current version. Name one with "
                                "--version: 'az sre live-report list-versions' lists them.")

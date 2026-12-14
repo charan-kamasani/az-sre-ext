@@ -1570,7 +1570,8 @@ static report. A lab's agent saved one that queries Application Insights.
 The routes take the agent's resource name, ignoring case:
 `/api/v1/agents/{agentName}/reports`. The portal reads the name from the agent's resource ID, or
 else from its endpoint: the hostname's first label, up to its last `--`. The CLI uses
-`--agent-name`, or the endpoint with `--agent-url`. Another agent's name lists no reports.
+`--agent-name`, or the endpoint with `--agent-url`, for every request, including `download`'s
+read of the current version. Another agent's name lists no reports.
 
 ### az sre live-report list (built)
 
@@ -1802,6 +1803,8 @@ agent wrote it; opened outside the portal, it doesn't query the agent's connecto
        `thread rename`'s error for a long title;
      - the errors of an `Authorized` decision on a tool call, the same as for an agent command run
        with the caller's permissions (see item 2);
+     - `live-report download`'s read of the report's current version by `--agent-name`, for an
+       agent whose resource name isn't its endpoint's first label;
      - a tool approval for a connector's operation set to Ask, such as a Teams post or an Outlook
        email: the tool approvals seen in the live checks and lab runs were for Azure CLI writes and
        a container app restart, while the [handoff guide](portal-cli-handoff.md) now gives

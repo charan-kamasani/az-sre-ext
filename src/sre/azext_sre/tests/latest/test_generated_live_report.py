@@ -71,6 +71,23 @@ class LiveReportCommandTests(AgentApiTestCase):
         self.assertIn(f"Live report '{REPORT}' wasn't found on the agent, or it has no version 1.", errors)
         self.assertEqual([call[1] for call in self._calls()], [f"{REPORTS}/{REPORT}/versions/1"])
 
+    def test_download_reads_the_current_version_in_the_agent_that_agent_name_names(self):
+        # Without --version, download reads the report for its current version first. That read takes the agent's name
+        # from --agent-name too, as the other live-report CLI commands do, rather than from the endpoint's first label,
+        # which needn't be the agent's resource name.
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        target = os.path.join(directory.name, "report.html")
+        self.arm_routes[f"/subscriptions/{SUBSCRIPTION}/resourceGroups/myrg/providers/Microsoft.App/agents/checkout"] = (
+            200, {"location": "eastus2", "properties": {"agentEndpoint": ENDPOINT}})
+        reports = "/api/v1/agents/checkout/reports"
+        self._route("GET", f"{reports}/{REPORT}", (200, {"report": _report(), "currentHtml": HTML}))
+        self._route("GET", f"{reports}/{REPORT}/versions/2", (200, {"versionNumber": 2, "html": HTML}))
+        self.assertEqual(self._invoke("download", "--report-id", REPORT, "--file", target,
+                                      target=("-g", "myrg", "--agent-name", "checkout")),
+                         {"file": target, "size": len(HTML), "versionNumber": 2})
+        self.assertEqual([call[1] for call in self._calls()], [f"{reports}/{REPORT}", f"{reports}/{REPORT}/versions/2"])
+
     def test_commands_refuse_a_report_id_that_changes_the_route(self):
         # requests drops '.' and '..' path segments, so 'show --report-id ..' would send GET /api/v1/agents/myagent/.
         directory = tempfile.TemporaryDirectory()
