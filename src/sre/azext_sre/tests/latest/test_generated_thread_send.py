@@ -10,18 +10,19 @@ service's answer leaves it unclear whether the message arrived, it says how to c
 that the reply may be the end of an earlier turn only where the sequence calls for it; no wait goes past its limit; and
 --no-wait returns as soon as the service answers the message.
 
-A message sent while an approved agent command runs follows what the live run of Dec 14 recorded (see the plan's
+A message sent while an approved agent command runs follows what the first live run of Dec 14 recorded (see the plan's
 `thread send` section): the thread reads Processing as soon as the service takes the message, the agent answers it
 while the agent command goes on, and the thread then reads Idle, also after the run ends, with nothing added; when the
 answer is long, the run can end while the agent writes it. The earlier turn's ending never came. The matrix keeps
-sequences no run recorded as guards, named so: a thread that reads PendingApproval after the message until the run
-ends, in which the CLI can't tell whether the reply is the answer and so warns.
+sequences no run recorded as guards, named so: a thread that reads PendingApproval after the message, with nothing after
+it, until the run ends, in which the CLI can't tell whether the reply is the answer and so warns.
 
-RecordedSequenceTests plays the recorded sequences themselves, through send and through 'thread wait' after
-'send --no-wait', started at several points: a run with nothing sent during it, a message sent during a run, a second
-message while the agent works on the first, and a second message once the agent has answered the first.
-EarlierTurnTests plays sequences no run recorded, in which the earlier turn's run ends before, or after, the first sign
-of the agent starting on the message, to check when the CLI warns.
+RecordedSequenceTests plays the recorded sequences themselves, through send and through 'thread wait' after it,
+started at several points: a run with nothing sent during it, a message sent during a run, a second message while the
+agent works on the first, a second message once the agent has answered the first, and, from the second live run, the
+earlier turn's agent command ending while one that the message asked for runs or waits for approval. EarlierTurnTests
+plays sequences no run recorded, in which the earlier turn's run ends before, or after, the first sign of the agent
+starting on the message, to check when the CLI warns.
 """
 
 import json
@@ -376,6 +377,8 @@ PING = _agent("PING")
 # A message that asks for an agent command of its own, and that agent command.
 B_ASK = _message("User", "Run the wait on tag b, then reply with the word PONG only.")
 WAIT_B = "az group wait -n rg --custom tags.b --interval 10 --timeout 280"
+# What the agent wrote before it proposed that agent command, in two of the recorded threads.
+B_INTRO = _agent("Running the specified Azure CLI wait command.")
 FACTS_ASK = _message("User", "Write a numbered list of 150 short facts about resource groups, and run nothing.")
 FACTS = _agent("1. A resource group holds resources that share a lifecycle.\n2. It belongs to one subscription.")
 
@@ -417,9 +420,10 @@ class _SequenceTestCase(AgentApiTestCase):
 
 
 class RecordedSequenceTests(_SequenceTestCase):
-    """The sequences that the live run of Dec 14 recorded (see the plan's `thread send` section), through 'thread send'
-    and through 'thread wait' after 'send --no-wait'. The reply each one prints must be the agent's answer to the last
-    message the service took, never the earlier turn's, and without the warning that it may be."""
+    """The sequences that the two live runs of Dec 14 recorded (see the plan's `thread send` section), through
+    'thread send' and through 'thread wait' after it. Runs 1 to 6 are the first live run's, and a1 to c3 the second's.
+    The reply each one prints must be the agent's answer to the last message the service took, never the earlier
+    turn's, and without the warning that it may be."""
 
     def test_a_run_with_nothing_sent_during_it(self):
         # Run 1, the control: the thread read PendingApproval until the agent command ended, then Processing while the
@@ -514,10 +518,61 @@ class RecordedSequenceTests(_SequenceTestCase):
                     reply = self._waited()
                 self.assertEqual((reply, len(thread.posts)), ("PING", 2))
 
+    def test_the_earlier_turns_run_ends_while_one_for_the_message_runs(self):
+        # The second live run, variants a and b: the message asked for an agent command of its own, which waited for
+        # approval and then ran. 'thread wait', started once it ran, read PendingApproval with both agent commands
+        # running, then with the earlier turn's Completed and the new one still running, and Processing once that one
+        # had ended; the agent then wrote PONG, and the earlier turn's DONE never came. Each check that saw the earlier
+        # turn's agent command run also listed the new one after the message, so the agent had already started on the
+        # message, and the reply comes without the warning. In a3 the agent wrote a line before its agent command,
+        # which the reply holds too.
+        during = [_read(0, "PendingApproval")]
+        runs = {
+            "b1 to b3, send --no-wait": (("--no-wait",), (), "PONG"),
+            "a3, send": ((), (B_INTRO,), f"{B_INTRO['text']}\n\nPONG"),
+        }
+        for name, (flags, preamble, reply) in runs.items():
+            after = [_read(0, "Processing", B_ASK),
+                     _read(3.4, "PendingApproval", B_ASK, *preamble, _command("Pending", WAIT_B)),
+                     _read(9, "PendingApproval", B_ASK, *preamble, _command("Running", WAIT_B)),
+                     _read(24.4, "PendingApproval", B_ASK, *preamble, _command("Running", WAIT_B), ended=True),
+                     _read(55.5, "Processing", B_ASK, *preamble, _command("Completed", WAIT_B), ended=True),
+                     _read(57.8, "Idle", B_ASK, *preamble, _command("Completed", WAIT_B), PONG, ended=True)]
+            with self.subTest(run=name):
+                clock, thread = self._thread(during, after)
+                self.assertEqual(self._send_message(B_ASK, *flags)[0], 0)
+                clock[0] = thread.taken_at + 9.5
+                self.assertEqual(self._waited(), reply)
+
+    def test_the_earlier_turns_run_ends_while_one_for_the_message_waits_for_approval(self):
+        # The second live run, variant c: the agent command the message asked for waited for approval, and the earlier
+        # turn's ended meanwhile. send returned once the new agent command waited, while the earlier one still ran,
+        # and 'thread wait', started after that one had ended, returned at its first check. Each printed what the
+        # agent had written after the message as the reply, in c1 a line before its agent command, and named the
+        # agent command waiting for approval. Neither saw the earlier turn's agent command run and then end, so
+        # neither warns that the reply may be the end of that turn.
+        during = [_read(0, "PendingApproval")]
+        for name, preamble in (("c1", (B_INTRO,)), ("c2", ())):
+            after = [_read(0, "Processing", B_ASK), _read(4.9, "Processing", B_ASK, *preamble),
+                     _read(5.4, "PendingApproval", B_ASK, *preamble, _command("Pending", WAIT_B)),
+                     _read(22.1, "PendingApproval", B_ASK, *preamble, _command("Pending", WAIT_B), ended=True)]
+            with self.subTest(run=name):
+                clock, thread = self._thread(during, after)
+                sent = self._send_message(B_ASK)
+                clock[0] = thread.taken_at + 31
+                for waits, (code, output, errors) in (("send", sent), ("thread wait", self._run("wait", "-t", THREAD))):
+                    self.assertEqual(code, 0, f"{waits}: {errors}")
+                    printed = json.loads(output)
+                    self.assertEqual((printed["reply"], printed["state"]),
+                                     (preamble[0]["text"] if preamble else "", "PendingApproval"), waits)
+                    self.assertIn(f"before it runs: {WAIT_B}.", errors)
+                    self.assertNotIn(EARLIER_TURN, errors)
+
 
 class EarlierTurnTests(_SequenceTestCase):
     """Sequences no run recorded, in which a message is sent while an approved agent command from the turn before it
-    runs, and the thread reads PendingApproval after the message while that agent command still runs. The CLI warns
+    runs, and the thread reads PendingApproval after the message, with nothing after it yet, while that agent command
+    still runs. The CLI warns
     that the reply may be the end of that earlier turn when the agent command has finished by the first sign of the
     agent starting on the message, Processing or a message after it, and only then."""
 
