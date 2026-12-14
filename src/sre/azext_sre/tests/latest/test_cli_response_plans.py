@@ -25,6 +25,8 @@ from requests import Response
 from azure.cli.core import get_default_cli
 from azure.cli.core.extension import DevExtension
 
+from .cli_output import notices
+
 SUBSCRIPTION = "00000000-0000-0000-0000-000000000000"
 AGENT_ID = f"/subscriptions/{SUBSCRIPTION}/resourceGroups/rg/providers/Microsoft.App/agents/myagent"
 ENDPOINT_HOST = "myagent--1a2b.cafe.swedencentral.azuresre.ai"
@@ -225,12 +227,6 @@ class _ResponsePlanCliTests:
                 code = ex.code
         return code, output.getvalue(), errors.getvalue()
 
-    @staticmethod
-    def _notices(errors):
-        """What a CLI command logged, without the warning Azure CLI gives in a test environment without its
-        `azure.cli.command_modules` package, such as CI's."""
-        return [line for line in errors.splitlines() if line != "No module named 'azure.cli.command_modules'"]
-
     @property
     def filter_api(self):
         return "arm" if self.ROUTE == "arm" else "agent"
@@ -299,7 +295,7 @@ class _ResponsePlanCliTests:
                             content_type="text/html; charset=utf-8")
             code, _, errors = self._az("create", "-n", "p", "--platform", "AzMonitor", "--subagent", "responder")
             self.assertEqual(code, 0, errors)
-            self.assertEqual(self._notices(errors), [])
+            self.assertEqual(notices(errors), [])
             self.assertIn("p", self.azure.filters)
         with self.subTest("no role on the agent's own API"):
             self.azure.failures.clear()
@@ -315,10 +311,10 @@ class _ResponsePlanCliTests:
         code, output, errors = self._az("show", "-n", "p")
         self.assertEqual(code, 0, errors)
         self.assertEqual(json.loads(output)["handlers"], [])
-        self.assertEqual(self._notices(errors), [])
+        self.assertEqual(notices(errors), [])
         code, _, errors = self._az("delete", "-n", "p", "--yes")
         self.assertEqual(code, 0, errors)
-        self.assertEqual(self._notices(errors), [])
+        self.assertEqual(notices(errors), [])
         self.assertNotIn("p", self.azure.filters)
 
     def test_create_refuses_another_plans_instructions_id(self):

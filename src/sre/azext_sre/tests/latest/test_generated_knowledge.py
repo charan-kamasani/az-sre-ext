@@ -3,6 +3,7 @@
 import json
 import unittest
 
+from .cli_output import notices
 from .test_generated_thread import AGENT_ID, AgentApiTestCase
 
 FILES = "/api/v1/agentmemory/files"
@@ -35,12 +36,6 @@ class KnowledgeCommandTests(AgentApiTestCase):
 
     def _connectors(self, *connectors):
         self.arm_routes[f"{AGENT_ID}/connectors"] = (200, {"value": list(connectors)})
-
-    @staticmethod
-    def _notices(errors):
-        """What a CLI command logged, without the warning Azure CLI gives in a test environment without its
-        `azure.cli.command_modules` package, such as CI's."""
-        return [line for line in errors.splitlines() if line != "No module named 'azure.cli.command_modules'"]
 
     def test_list_adds_each_sources_files_in_the_agents_memory(self):
         sources = [_source("runbook", "KnowledgeFile"), _source("notes", "KnowledgeText"),
@@ -117,7 +112,7 @@ class KnowledgeCommandTests(AgentApiTestCase):
                 with self.assertLogs("cli.azext_sre.data_plane", "DEBUG") as logs:
                     code, output, errors = self._run("list")
                 self.assertEqual((code, json.loads(output)), (0, [_listed(sources[0])]))
-                self.assertEqual(self._notices(errors), [])
+                self.assertEqual(notices(errors), [])
                 self.assertEqual(len(self._calls()), 1)
                 if status == 403:
                     # Only the debug log says why, with the roles that can read the memory.
@@ -133,9 +128,9 @@ class KnowledgeCommandTests(AgentApiTestCase):
                 self._connectors(*connectors)
                 code, output, errors = self._run("list")
                 self.assertEqual((code, json.loads(output)), (0, []))
-                notices = self._notices(errors)
-                self.assertEqual(len(notices), 1, notices)
-                self.assertIn("No knowledge sources found on agent 'myagent'", notices[0])
+                logged = notices(errors)
+                self.assertEqual(len(logged), 1, logged)
+                self.assertIn("No knowledge sources found on agent 'myagent'", logged[0])
                 # Only the connector list: no lookup of the agent's endpoint, and no request to its API.
                 self.assertEqual(self._arm_lookups(), 1)
                 self.assertEqual(self._calls(), [])
