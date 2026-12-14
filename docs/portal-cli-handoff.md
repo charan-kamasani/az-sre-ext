@@ -145,11 +145,11 @@ This is the worked example for
 same flow, and their extra fields are included here.
 
 **Summary:** with Azure Monitor, every setup step works from the CLI except previewing matching
-incidents. You follow incidents in the portal, or in preview with the `az sre incident`, `thread`
-and `approval` CLI commands. With PagerDuty or ServiceNow, connect the platform in the portal, then
-create and manage response plans from the CLI.
+incidents, and you follow incidents in the portal, or in preview with the `az sre incident`,
+`thread` and `approval` CLI commands. With PagerDuty or ServiceNow, connect the platform in the
+portal, create and manage response plans from the CLI, and follow incidents in the portal.
 
-The commands below were tested on a new agent on 2026-11-10.
+The setup CLI commands below were tested on a new agent on 2026-11-10.
 
 ### Prerequisites
 
@@ -299,7 +299,8 @@ az sre response-plan delete -g "$RG" --agent-name "$AGENT" \
 
 | Step | Label | How |
 | --- | --- | --- |
-| Watch the agent investigate and read its findings | Portal, or CLI in preview | Incidents (`/views/incidents`), then the incident's thread. In preview, `az sre incident list -g "$RG" --agent-name "$AGENT"` and `incident show` find the incident's thread, and `az sre thread list-messages` reads it. In Review mode, `az sre approval list` lists the agent commands the agent waits to run, and `approval approve` or `reject` decides one. |
+| With Azure Monitor, watch the agent investigate and read its findings | Portal, or CLI in preview | Incidents (`/views/incidents`), then the incident's thread. In preview, `az sre incident list -g "$RG" --agent-name "$AGENT"` and `incident show` find the incident's thread, and `az sre thread list-messages` reads it. In Review mode, `az sre approval list` lists the agent commands the agent waits to run, and `approval approve` or `reject` decides one. |
+| With PagerDuty or ServiceNow, watch the agent investigate and read its findings | Portal | Incidents (`/views/incidents`), then the incident's thread. The incident CLI commands were checked with Azure Monitor only. |
 
 ### Troubleshooting
 
@@ -447,7 +448,8 @@ Learn: [Automate incident response](https://learn.microsoft.com/azure/sre-agent/
 | Create a response plan: name, severity, title filters, response subagent, Review mode, reinvestigation cooldown | CLI | `az sre response-plan create`, see [Create a response plan](#create-a-response-plan). |
 | Preview matching alerts | Portal | Triggers & response plans (`/views/incidents/triggersAndResponsePlans`). |
 | Check that the plan is On and in Review mode | CLI | `az sre response-plan list -g "$RG" --agent-name "$AGENT" -o table` |
-| Watch the investigation when an alert fires | Portal, or CLI in preview | Incidents (`/views/incidents`). In preview, `az sre incident list -g "$RG" --agent-name "$AGENT"` lists the incident once its thread appears, and `az sre thread list-messages` reads the thread. |
+| With Azure Monitor, watch the investigation when an alert fires | Portal, or CLI in preview | Incidents (`/views/incidents`). In preview, `az sre incident list -g "$RG" --agent-name "$AGENT"` lists the incident once its thread appears, and `az sre thread list-messages` reads the thread. |
+| With PagerDuty or ServiceNow, watch the investigation when an incident arrives | Portal | Incidents (`/views/incidents`). The incident CLI commands were checked with Azure Monitor only. |
 
 ### Automate workflows
 
