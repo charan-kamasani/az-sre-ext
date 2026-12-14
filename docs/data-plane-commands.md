@@ -1334,9 +1334,10 @@ the earlier commands at tag `data-plane-thread-incident`.
    runs as the agent working, and checking again a thread that reads `PendingApproval` with nothing
    waiting; `--subagent` sent as the agent spells the name; the error that says `incident create`
    or `scheduled-task run` may have taken effect without a clear answer; the scheduled-task lookup's
-   match in the case given and by ID; `thread delete`'s error without a terminal; and what phase
-   1's later changes to the shared code changed under phase 2's CLI commands, such as the wording
-   of a 403.
+   match in the case given and by ID; `thread delete`'s error without a terminal; `managed-resource
+   grant` and `revoke` saving the managed resources with a PATCH through the generated agent
+   operation, which Azure CLI's poller follows; and what phase 1's later changes to the shared code
+   changed under phase 2's CLI commands, such as the wording of a 403.
 8. **Kusto connectors and `connector test`:** in the phase 2 live check, a Kusto connector made
    with `az sre connector create --data-source` couldn't be tested, because the test route wants
    `extendedProperties.kustoConnectors`. The labs tested no Kusto connector; their service also

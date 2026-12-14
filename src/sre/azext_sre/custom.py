@@ -81,7 +81,7 @@ from azure.cli.core.aaz.exceptions import AAZInvalidArgValueError, AAZUnknownFie
 from azure.cli.core.azclierror import (
     CLIError, HTTPError, InvalidArgumentValueError, MutuallyExclusiveArgumentError, RequiredArgumentMissingError,
     ResourceNotFoundError)
-from azure.core.exceptions import ResourceExistsError
+from azure.core.exceptions import HttpResponseError, ResourceExistsError
 from azure.core.polling.base_polling import OperationFailed
 from azure.cli.core.util import send_raw_request
 from azure.mgmt.core.tools import parse_resource_id
@@ -3756,69 +3756,37 @@ def _warn_if_read_as_another_identity(agent_name, knowledge_identity, identity, 
             agent_name, _identity_description(knowledge_identity), unchanged, to_do, knowledge_identity)
 
 
-def _retry_after_seconds(response):
-    try:
-        return min(max(int(response.headers.get("Retry-After")), 1), 30)
-    except (TypeError, ValueError):
-        return 5
-
-
 class _AgentChangeForbiddenError(CLIError):
     """Azure refused a change to the agent with 403, because the signed-in account can't write to it."""
 
 
-def _save_knowledge_graph_configuration(cli_ctx, agent_id, identity, scopes):
-    """Send the agent's whole knowledgeGraphConfiguration, and wait until the service has applied it, for up to
-    AGENT_UPDATE_TIMEOUT_SECONDS from the request. In a live check, the service replaced knowledgeGraphConfiguration as
-    a whole, refused it without an identity that's "system" or a user-assigned identity assigned to the agent, and
-    applied it as a 202 operation, during which the agent refused other changes with OperationConflict.
-    Raises _AgentChangeForbiddenError when Azure refuses the change for lack of write access."""
-    import time
-
-    deadline = time.monotonic() + AGENT_UPDATE_TIMEOUT_SECONDS
-    resource_manager = cli_ctx.cloud.endpoints.resource_manager.rstrip("/")
+def _operation_outcome(response):
+    """How the agent's update ended, from the status that AAZ's poller read last: "failed: <reason>" or "was canceled:
+    <reason>", or None when the response isn't such a status."""
     try:
-        response = send_raw_request(
-            cli_ctx, "PATCH", f"{resource_manager}{agent_id}?api-version={API_VERSION}",
-            headers=["Content-Type=application/json"],
-            body=json.dumps({"properties": {"knowledgeGraphConfiguration": {
-                "identity": identity, "managedResources": scopes}}}))
-    except HTTPError as ex:
-        if getattr(ex.response, "status_code", None) == 403:
-            raise _AgentChangeForbiddenError(str(ex)) from ex
-        raise
-    status_url = response.headers.get("Azure-AsyncOperation")
-    if response.status_code != 202 or not status_url:
-        return
-    while True:
-        # The service says how long to wait before each check; the last wait ends at the deadline.
-        time.sleep(min(_retry_after_seconds(response), max(deadline - time.monotonic(), 0)))
-        response = send_raw_request(cli_ctx, "GET", status_url)
-        operation = response.json() if response.content else {}
-        status = operation.get("status") if isinstance(operation, dict) else None
-        if status == "Succeeded":
-            return
-        if status in ("Failed", "Canceled"):
-            error = operation.get("error")
-            message = error.get("message") if isinstance(error, dict) else None
-            raise CLIError(f"The agent's update {status.lower()}: {message or 'no reason given'}")
-        if time.monotonic() >= deadline:
-            raise CLIError(
-                f"The agent's update didn't finish within {AGENT_UPDATE_TIMEOUT_SECONDS // 60} minutes.")
+        operation = json.loads(response.text())
+    except Exception:  # pylint: disable=broad-except
+        return None
+    status = operation.get("status") if isinstance(operation, dict) else None
+    if status not in ("Failed", "Canceled"):
+        return None
+    error = operation.get("error")
+    message = error.get("message") if isinstance(error, dict) else None
+    return f"{'failed' if status == 'Failed' else 'was canceled'}: {message or 'no reason given'}"
 
 
-def _add_managed_resource(cli_ctx, agent_name, resource_group, scope, identity):
+def _add_managed_resource(command, agent_name, resource_group, scope, identity):
     """Add scope to the agent's managed resources unless it's there, or the knowledge graph reads them as
     another identity, whose access these roles don't change. An agent without a knowledge-graph identity
     gets `identity`, the one the roles went to: the service needs one."""
-    agent = _managed_resources_agent(cli_ctx, agent_name, resource_group)
+    agent = _managed_resources_agent(command.cli_ctx, agent_name, resource_group)
     knowledge_identity, scopes = _knowledge_graph_configuration(agent)
     _warn_if_read_as_another_identity(
         agent_name, knowledge_identity, identity, "grant the roles to it", left_alone=True)
     if (_read_as_another_identity(knowledge_identity, identity)
             or any(_same_scope(scope, listed) for listed in scopes)):
         return
-    _save_knowledge_graph_configuration(cli_ctx, agent["id"], knowledge_identity or identity, scopes + [scope])
+    command._save_knowledge_graph_configuration(knowledge_identity or identity, scopes + [scope])
 
 
 def _role_assignments_on_scope(cli_ctx, object_id, scope):
@@ -3923,8 +3891,49 @@ class _ManagedResourceScopeCommand(_ManagedResourceIdentityMixin, AAZCommand):
             "e.g. --roles Reader \"Monitoring Reader\" Contributor. Names or role definition IDs.",
         )
         schema.roles.Element = AAZStrArg()
+        # The generated agent operation that AgentsPatchKnowledgeGraph extends reads no_wait, which these CLI
+        # commands don't take: they always wait for it.
+        schema.no_wait = AAZBoolArg(options=["--no-wait"])
+        schema.no_wait._registered = False
         cls._args_schema = schema
         return schema
+
+    class AgentsPatchKnowledgeGraph(_GeneratedCreate.AgentsCreateOrUpdate):
+        """A PATCH of the agent's knowledgeGraphConfiguration alone, through the generated agent operation, as
+        AgentsPatchUnmodeled sends 'agent create's PATCH of what the generated schema can't carry."""
+
+        @property
+        def method(self):
+            return "PATCH"
+
+        @property
+        def content(self):
+            return {"properties": {"knowledgeGraphConfiguration": self.ctx.sre_knowledge_graph_configuration}}
+
+    def _patch_knowledge_graph(self):
+        yield self.AgentsPatchKnowledgeGraph(ctx=self.ctx)()
+
+    def _save_knowledge_graph_configuration(self, identity, scopes):
+        """Send the agent's whole knowledgeGraphConfiguration, and wait while AAZ's poller follows the service's
+        operation to its end, through its Azure-AsyncOperation or Location header, with azure-core's retries, for up
+        to AGENT_UPDATE_TIMEOUT_SECONDS. In a live check, the service replaced knowledgeGraphConfiguration as a whole,
+        refused it without an identity that's "system" or a user-assigned identity assigned to the agent, and applied
+        it as a 202 operation, during which the agent refused other changes with OperationConflict.
+        Raises _AgentChangeForbiddenError when Azure refuses the change for lack of write access."""
+        self.ctx.sre_knowledge_graph_configuration = {"identity": identity, "managedResources": scopes}
+        poller = self.build_lro_poller(self._patch_knowledge_graph, None)
+        try:
+            poller.wait(AGENT_UPDATE_TIMEOUT_SECONDS)
+        except HttpResponseError as ex:
+            if ex.status_code == 403:
+                raise _AgentChangeForbiddenError(str(ex)) from ex
+            outcome = _operation_outcome(ex.response) if ex.response is not None else None
+            if outcome:
+                raise CLIError(f"The agent's update {outcome}") from ex
+            raise
+        if not poller.done():
+            raise CLIError(
+                f"The agent's update didn't finish within {AGENT_UPDATE_TIMEOUT_SECONDS // 60} minutes.")
 
     def _roles(self):
         roles = [r for r in (_arg_value(getattr(self.ctx.args, "roles", None)) or []) if r and r.strip()]
@@ -4017,7 +4026,7 @@ class ManagedResourceGrant(_ManagedResourceScopeCommand):
         agent_name = _arg_value(self.ctx.args.agent_name)
         try:
             _add_managed_resource(
-                self.cli_ctx, agent_name, _arg_value(self.ctx.args.resource_group), scope, identity)
+                self, agent_name, _arg_value(self.ctx.args.resource_group), scope, identity)
         except _AgentChangeForbiddenError as ex:
             logger.debug("Azure refused the change to agent '%s': %s", agent_name, ex)
             logger.warning(
@@ -4108,7 +4117,7 @@ class ManagedResourceRevoke(_ManagedResourceScopeCommand):
                 scope, agent_name, _identity_description(identity), _quoted_list(roles_left))
             return
         try:
-            _save_knowledge_graph_configuration(self.cli_ctx, agent["id"], knowledge_identity, kept)
+            self._save_knowledge_graph_configuration(knowledge_identity, kept)
         except _AgentChangeForbiddenError as ex:
             logger.debug("Azure refused the change to agent '%s': %s", agent_name, ex)
             logger.warning(

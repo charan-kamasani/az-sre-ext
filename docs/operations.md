@@ -200,8 +200,13 @@ the service does with it was checked live on 2026-12-11:
   revoke wait for it, for up to 10 minutes in all, and fail if it hasn't
   ended by then.
 
-How grant and revoke decide when to change the list has run offline only:
+How grant and revoke decide when to change the list, and how they change it,
+has run offline only:
 
+- Grant and revoke send the change as a PATCH through the generated agent
+  operation, and wait while Azure CLI's poller follows the service's
+  operation, through its `Azure-AsyncOperation` or `Location` header, sending
+  a status check that fails again, for up to 10 minutes.
 - Grant and revoke as another identity leave the list alone, since they don't
   change the knowledge-graph identity's access, and their warning says so.
 - Changing the list edits the agent, so it needs write access to the agent

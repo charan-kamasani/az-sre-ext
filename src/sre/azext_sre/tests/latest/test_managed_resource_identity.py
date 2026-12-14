@@ -6,9 +6,11 @@ import json
 import logging
 import os
 import tempfile
+import threading
 import unittest
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
@@ -33,6 +35,7 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
     SCOPE = f"/subscriptions/{SUBSCRIPTION}/resourceGroups/monitored-rg"
     AGENT_ID = f"/subscriptions/{SUBSCRIPTION}/resourceGroups/agent-rg/providers/Microsoft.App/agents/testagent"
     OPERATION_PATH = f"/subscriptions/{SUBSCRIPTION}/providers/Microsoft.App/locations/eastus2/sreAgentOperationStatuses/op"
+    LOCATION_PATH = f"/subscriptions/{SUBSCRIPTION}/providers/Microsoft.App/locations/eastus2/sreAgentOperationResults/op"
 
     def setUp(self):
         stack = ExitStack()
@@ -53,12 +56,19 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         stack.enter_context(patch("azure.cli.core.util.handle_version_update"))
         stack.enter_context(patch("azure.cli.core.util.show_updates_available"))
         # Below both azure-core's Session.request and send_raw_request's Session.send. Only the
-        # agent update that saves its managed resources, and that update's status, reach Azure.
+        # agent update that saves its managed resources, its status and the agent it leaves reach Azure.
         stack.enter_context(patch(
             "requests.adapters.HTTPAdapter.send", lambda adapter, request, **kwargs: self._arm(request)))
         stack.enter_context(patch(
             "azure.cli.core._profile.Profile.get_raw_token",
             return_value=(("Bearer", "fake-token", {}), self.SUBSCRIPTION, "tenant")))
+        # The agent update is a generated AAZ operation, which signs in and finds the subscription its own way.
+        token = SimpleNamespace(token="fake-token", expires_on=4102444800)
+        credential = SimpleNamespace(get_token=lambda *a, **k: token, get_token_info=lambda *a, **k: token)
+        stack.enter_context(patch(
+            "azure.cli.core.aaz._command_ctx.AAZCommandCtx.get_login_credential", return_value=credential))
+        stack.enter_context(patch(
+            "azure.cli.core.commands.client_factory.get_subscription_id", return_value=self.SUBSCRIPTION))
         stack.enter_context(patch("time.sleep"))
         stack.enter_context(patch("azext_sre.custom._cli_invoke", self._nested_command))
         self.agent = {
@@ -87,7 +97,15 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         self.forbid_agent_updates = False
         self.operation_outcome = "Succeeded"
         self.operation = None
-        self.status_retry_after = None
+        # The header the agent update's 202 gives its operation in: Azure-AsyncOperation, which the live check's 202
+        # had, along with Location, or only Location, which no run recorded.
+        self.operation_header = "Azure-AsyncOperation"
+        # How many status checks fail with 503 before one gets through, as a gateway's can.
+        self.failing_status_checks = 0
+        # The paths of the status checks.
+        self.status_checks = []
+        # When set, the operation stays InProgress until the event is set.
+        self.update_gate = None
         self.unexpected_requests = []
 
     def tearDown(self):
@@ -101,8 +119,11 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
     def _reply(request, status, payload=None, headers=None):
         response = requests.Response()
         response.status_code = status
-        response.reason = {200: "OK", 202: "Accepted", 400: "Bad Request", 403: "Forbidden", 409: "Conflict"}[status]
+        response.reason = {200: "OK", 202: "Accepted", 400: "Bad Request", 403: "Forbidden", 409: "Conflict",
+                           503: "Service Unavailable"}[status]
         response._content = json.dumps(payload).encode() if payload is not None else b""
+        # azure-core's transport, which the generated agent update uses, reads raw.
+        response.raw = io.BytesIO(response._content)
         response.headers["Content-Type"] = "application/json"
         response.headers.update(headers or {})
         response.url = request.url
@@ -110,24 +131,46 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         response.encoding = "utf-8"
         return response
 
+    def _agent_resource(self):
+        return {"id": self.AGENT_ID, "name": "testagent", "type": "Microsoft.App/agents", **copy.deepcopy(self.agent)}
+
     def _arm(self, request):
-        """The agent's ARM PATCH and its operation status, as the service answered them in a live check. The
-        operation's last status repeats."""
+        """The agent's ARM PATCH, its operation's status, and the agent, which AAZ's poller reads once the operation
+        has ended. The 202 and the statuses follow a live check's. A 202 with only Location, and a status check that
+        fails first, which no run recorded, are there for the tests that ask for them. The operation's last status
+        repeats."""
         url = urlsplit(request.url)
         if url.hostname == "management.azure.com" and request.method == "PATCH" and url.path == self.AGENT_ID:
             return self._update_agent(request)
-        if url.hostname == "management.azure.com" and request.method == "GET" and url.path == self.OPERATION_PATH:
+        if url.hostname == "management.azure.com" and request.method == "GET" and url.path == self.AGENT_ID:
+            return self._reply(request, 200, self._agent_resource())
+        if (url.hostname == "management.azure.com" and request.method == "GET"
+                and url.path in (self.OPERATION_PATH, self.LOCATION_PATH)):
+            self.status_checks.append(url.path)
+            if self.failing_status_checks:
+                self.failing_status_checks -= 1
+                return self._reply(request, 503, {"error": {"code": "ServiceUnavailable", "message": "Try again."}})
             statuses, configuration = self.operation
-            status = statuses.pop(0) if len(statuses) > 1 else statuses[0]
+            if self.update_gate is not None and not self.update_gate.is_set():
+                if len(self.status_checks) > 3000:
+                    raise AssertionError("The CLI command kept waiting for the agent's update.")
+                self.update_gate.wait(0.01)
+                status = "InProgress"
+            else:
+                status = statuses.pop(0) if len(statuses) > 1 else statuses[0]
             if status != "InProgress":
                 self.operation = None
                 if status == "Succeeded":
                     self.agent["properties"]["knowledgeGraphConfiguration"] = configuration
+            if url.path == self.LOCATION_PATH:
+                # A Location answers 202 until the operation ends, then with the agent.
+                if status == "InProgress":
+                    return self._reply(request, 202, headers={"Location": request.url, "Retry-After": "15"})
+                return self._reply(request, 200, self._agent_resource())
             payload = {"status": status}
             if status == "Failed":
                 payload["error"] = {"code": "InternalServerError", "message": "Something went wrong."}
-            headers = {"Retry-After": self.status_retry_after} if self.status_retry_after else None
-            return self._reply(request, 200, payload, headers)
+            return self._reply(request, 200, payload)
         self.unexpected_requests.append(f"{request.method} {request.url}")
         raise AssertionError(f"Unexpected request: {request.method} {request.url}")
 
@@ -155,9 +198,9 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
             if scope.casefold() not in {kept.casefold() for kept in scopes}:
                 scopes.append(scope)
         self.operation = (["InProgress", self.operation_outcome], {"identity": identity, "managedResources": scopes})
+        path = self.LOCATION_PATH if self.operation_header == "Location" else self.OPERATION_PATH
         return self._reply(request, 202, headers={
-            "Azure-AsyncOperation": f"https://management.azure.com{self.OPERATION_PATH}?api-version=2026-01-01",
-            "Retry-After": "15"})
+            self.operation_header: f"https://management.azure.com{path}?api-version=2026-01-01", "Retry-After": "15"})
 
     def _managed_resources(self):
         return self.agent["properties"].get("knowledgeGraphConfiguration", {}).get("managedResources")
@@ -577,37 +620,53 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         self.assertEqual(self.agent_updates, [])
         self.assertEqual({assignment["scope"] for assignment in self.assignments}, {self.SCOPE})
 
-    def test_a_failed_agent_update_is_reported_and_running_grant_again_finishes_it(self):
-        self.operation_outcome = "Failed"
-        _, errors = self._invoke("grant", "--identity", self.UAMI_ID, "--scope", self.SCOPE, succeeds=False)
-        self.assertIn(f"The roles on '{self.SCOPE}' were granted, but adding the scope to the managed resources "
-                      "of agent 'testagent' failed: The agent's update failed: Something went wrong.", errors)
-        self.assertEqual(len(self.assignments), 2)
-        self.assertIsNone(self._managed_resources())
+    def test_a_failed_or_canceled_agent_update_is_reported_and_running_grant_again_finishes_it(self):
+        for outcome, reported in (("Failed", "failed: Something went wrong."),
+                                  ("Canceled", "was canceled: no reason given")):
+            with self.subTest(outcome=outcome):
+                self.operation_outcome = outcome
+                _, errors = self._invoke("grant", "--identity", self.UAMI_ID, "--scope", self.SCOPE, succeeds=False)
+                self.assertIn(f"The roles on '{self.SCOPE}' were granted, but adding the scope to the managed "
+                              f"resources of agent 'testagent' failed: The agent's update {reported}", errors)
+                self.assertEqual(len(self.assignments), 2)
+                self.assertIsNone(self._managed_resources())
         self.operation_outcome = "Succeeded"
         self._invoke("grant", "--identity", self.UAMI_ID, "--scope", self.SCOPE)
         self.assertEqual(self._managed_resources(), [self.SCOPE])
         self.assertEqual(len(self.assignments), 2)
 
-    def test_a_grant_whose_agent_update_doesnt_end_fails_after_ten_minutes(self):
-        self.operation_outcome = "InProgress"
-        self.status_retry_after = "30"
-        clock = [0.0]
-        waits = []
+    def test_a_grant_waits_for_the_agent_update_however_the_service_reports_it(self):
+        # In the live check, the service gave the operation's status as Azure-AsyncOperation. A status check that
+        # fails, as a gateway's can, is sent again, and an operation given only as a Location is followed too.
+        for header, failing in (("Azure-AsyncOperation", 1), ("Location", 0)):
+            with self.subTest(header=header):
+                self.agent["properties"]["knowledgeGraphConfiguration"] = {"identity": self.UAMI_ID}
+                self.status_checks.clear()
+                self.operation_header, self.failing_status_checks = header, failing
+                self._invoke("grant", "--identity", self.UAMI_ID, "--scope", self.SCOPE)
+                self.assertEqual(self._managed_resources(), [self.SCOPE])
+                path = self.LOCATION_PATH if header == "Location" else self.OPERATION_PATH
+                self.assertEqual(self.status_checks, [path] * (2 + failing))
 
-        def sleep(seconds):
-            waits.append(seconds)
-            if len(waits) > 1000:
-                raise AssertionError("The CLI command kept waiting for the agent's update.")
-            clock[0] += seconds
-        with patch("time.sleep", side_effect=sleep), patch("time.monotonic", side_effect=lambda: clock[0]):
+    def _end_agent_updates(self):
+        """Let the agent update that a CLI command stopped waiting for end, and the thread of AAZ's poller with it,
+        before the fake network goes away."""
+        self.update_gate.set()
+        for thread in threading.enumerate():
+            if thread.name.startswith("AAZLROPoller("):
+                thread.join(10)
+                self.assertFalse(thread.is_alive())
+
+    def test_a_grant_whose_agent_update_doesnt_end_fails_when_its_wait_does(self):
+        # The wait is AGENT_UPDATE_TIMEOUT_SECONDS, 10 minutes; a shorter one keeps the test quick.
+        self.update_gate = threading.Event()
+        self.addCleanup(self._end_agent_updates)
+        with patch("azext_sre.custom.AGENT_UPDATE_TIMEOUT_SECONDS", 0.5):
             _, errors = self._invoke("grant", "--identity", self.UAMI_ID, "--scope", self.SCOPE, succeeds=False)
         self.assertIn(f"The roles on '{self.SCOPE}' were granted, but adding the scope to the managed resources "
-                      "of agent 'testagent' failed: The agent's update didn't finish within 10 minutes.", errors)
+                      "of agent 'testagent' failed: The agent's update didn't finish within", errors)
         self.assertEqual(len(self.assignments), 2)
-        # 10 minutes from the request that changes the agent, although the service asks for 30 seconds before each
-        # status check.
-        self.assertEqual(clock[0], 600)
+        self.assertIsNone(self._managed_resources())
 
     def test_a_grant_that_cant_change_the_agent_grants_the_roles_and_warns(self):
         self.forbid_agent_updates = True
