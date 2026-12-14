@@ -59,6 +59,7 @@
 import json
 import os
 import re
+import secrets
 import time
 from urllib.parse import quote, unquote, urlparse
 
@@ -1632,17 +1633,40 @@ class _SavesFile:
         return path
 
     def _save(self, content):
-        """Write content, bytes, to --file, and return the file's path."""
+        """Write content, bytes, to --file, and return the file's path. The content goes to a temporary file in
+        --file's folder first, which then replaces --file, so a write that fails partway, as on a full disk, leaves no
+        partial file there, and keeps the file --overwrite would have replaced. Without --overwrite, --file is first
+        created empty, only if it isn't there, so a file that appeared since the check stays as it is."""
         path = self._file_path()
+        folder, name = os.path.split(path)
+        temp = os.path.join(folder, f".{name}.{secrets.token_hex(4)}.tmp")
+        claimed = False
         try:
-            with open(path, "wb" if _arg_value(self.ctx.args.overwrite) else "xb") as file:
+            with open(temp, "xb") as file:
                 file.write(content)
-        except FileExistsError as ex:
-            raise FileOperationError(f"File '{path}' already exists. Use --overwrite to replace it.") from ex
+            if not _arg_value(self.ctx.args.overwrite):
+                try:
+                    with open(path, "xb"):
+                        claimed = True
+                except FileExistsError as ex:
+                    raise FileOperationError(f"File '{path}' already exists. Use --overwrite to replace it.") from ex
+            os.replace(temp, path)
         except OSError as ex:
+            if claimed:
+                _remove_if_there(path)
             # Such as a folder the caller can't write to, which the check before the download doesn't see.
             raise FileOperationError(f"Couldn't save the file to '{path}': {ex.strerror or ex}.") from ex
+        finally:
+            _remove_if_there(temp)
         return path
+
+
+def _remove_if_there(path):
+    """Delete a file this CLI command made, if it's still there, as after a failed save."""
+    try:
+        os.remove(path)
+    except OSError:
+        pass
 
 
 class ThreadDownloadFile(_SavesFile, _AgentDataPlaneCommand, _GeneratedThreadDownloadFile):

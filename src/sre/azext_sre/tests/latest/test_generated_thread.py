@@ -571,6 +571,68 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertIn(f"Couldn't save the file to '{target}': Permission denied.", errors)
         self.assertFalse(os.path.exists(target))
 
+    def test_download_file_leaves_no_partial_file_when_saving_fails(self):
+        # The file is written beside --file and then moved into place, so a write that fails partway, as on a full
+        # disk, leaves no partial file at --file, and keeps the file --overwrite would replace.
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        content = b"\x89PNG" + b"x" * 64
+        self._route("GET", f"/api/files/{THREAD}/chart.png", (200, content, "image/png"))
+        target = os.path.join(directory.name, "chart.png")
+        real_open = open
+
+        class FullDisk:
+            """A file being written that takes half of what it's given, then fails."""
+
+            def __init__(self, handle):
+                self.handle = handle
+
+            def write(self, data):
+                self.handle.write(data[:len(data) // 2])
+                self.handle.flush()
+                raise OSError(28, "No space left on device")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *details):
+                self.handle.close()
+
+        def full_disk(file, mode="r", *args, **kwargs):
+            handle = real_open(file, mode, *args, **kwargs)
+            return FullDisk(handle) if "w" in mode or "x" in mode else handle
+        for there in (None, b"mine"):
+            with self.subTest(overwrite=there is not None):
+                if there:
+                    with open(target, "wb") as file:
+                        file.write(there)
+                with patch("azext_sre.data_plane.open", full_disk, create=True):
+                    code, _, errors = self._run("download-file", "-t", THREAD, "--name", "chart.png", "--file", target,
+                                                *(("--overwrite",) if there else ()))
+                self.assertEqual(code, 1)
+                self.assertIn(f"Couldn't save the file to '{target}': No space left on device.", errors)
+                if there:
+                    with open(target, "rb") as file:
+                        self.assertEqual(file.read(), there)
+                self.assertEqual(os.listdir(directory.name), ["chart.png"] if there else [])
+
+        # Without --overwrite, a file that appears at --file after every check, here while the download is written
+        # beside it, stays as it is.
+        os.remove(target)
+
+        def appears(file, mode="r", *args, **kwargs):
+            if file != target and "x" in mode:
+                with real_open(target, "wb") as theirs:
+                    theirs.write(b"theirs")
+            return real_open(file, mode, *args, **kwargs)
+        with patch("azext_sre.data_plane.open", appears, create=True):
+            code, _, errors = self._run("download-file", "-t", THREAD, "--name", "chart.png", "--file", target)
+        self.assertEqual(code, 1)
+        self.assertIn(f"File '{target}' already exists. Use --overwrite to replace it.", errors)
+        with open(target, "rb") as file:
+            self.assertEqual(file.read(), b"theirs")
+        self.assertEqual(os.listdir(directory.name), ["chart.png"])
+
     def test_target_options_are_checked_before_sending(self):
         for target, expected in (
                 (("--agent-url", ENDPOINT, "--agent-name", "myagent"),

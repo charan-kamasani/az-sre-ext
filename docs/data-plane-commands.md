@@ -702,8 +702,8 @@ Download a file the agent made in a thread, such as a chart, a report or a draft
 |---|---|---|---|---|
 | `--thread-id`, `-t` | Yes | | The thread's ID | Path |
 | `--name`, `-n` | Yes | | The file's name, its path in the thread, or the link in the agent's reply: `/api/files/<path>`, or a whole URL | Path, after the thread's ID |
-| `--file`, `-f` | Yes | | Where to save it. A file in a folder that doesn't exist is refused before anything is sent | |
-| `--overwrite` | No | Off | Replace `--file` if it exists. Without it, the CLI refuses before sending anything | |
+| `--file`, `-f` | Yes | | Where to save it. A file in a folder that doesn't exist is refused before anything is sent. The CLI writes the file beside it and then moves it into place, so a write that fails partway leaves no partial file there | |
+| `--overwrite` | No | Off | Replace `--file` if it exists. Without it, the CLI refuses before sending anything, and leaves a file that appears there later, during the download or while it's saved, as it is | |
 
 REST:
 - The agent's replies link a file it wrote as `/api/files/tmp/ThreadFiles/<threadId>/<file>`,
@@ -1816,6 +1816,8 @@ agent wrote it; opened outside the portal, it doesn't query the agent's connecto
      - the warning that names the pattern `approve --allow-in-thread --yes` allows;
      - the refusal of any value for a route's path that would change the route, which also covers
        `--subagent` in the route `thread create` and `send` check it with;
+     - `thread download-file` and `live-report download` saving through a temporary file beside
+       `--file`;
      - a tool approval for a connector's operation set to Ask, such as a Teams post or an Outlook
        email: the tool approvals seen in the live checks and lab runs were for Azure CLI writes and
        a container app restart, while the [handoff guide](portal-cli-handoff.md) now gives

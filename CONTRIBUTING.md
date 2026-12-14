@@ -218,7 +218,9 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    second, with progress, until a check gives a result or the wait's timeout
    passes.
    A CLI command that saves a file takes the `_SavesFile` mixin, which adds
-   `--file` and `--overwrite`, as `thread download-file` does.
+   `--file` and `--overwrite`, as `thread download-file` does. Its `_save`
+   writes the file beside `--file` and then moves it into place, so a failed
+   write leaves no partial file.
 5. **Test.** Add offline tests in a `test_generated_<group>.py` next to
    [`test_generated_thread.py`](src/sre/azext_sre/tests/latest/test_generated_thread.py),
    in a subclass of its `AgentApiTestCase`, which runs the real CLI against a
