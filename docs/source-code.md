@@ -22,8 +22,8 @@ src/sre/
                        # AAZCommand subclass in custom.py and data_plane.py
     _help.py           # group examples applied after load (see comments)
     _params.py          # generated argument wiring
-    custom.py           # hand-written behavior of every command except
-                       # the data-plane ones -- where most edits go
+    custom.py           # hand-written behavior of every CLI command
+                       # except the data-plane ones -- where most edits go
     data_plane.py       # hand-written behavior of the preview data-plane
                        # CLI commands (az sre thread, incident and approval)
     agent_api.py        # rules every call to an agent's own API follows:
