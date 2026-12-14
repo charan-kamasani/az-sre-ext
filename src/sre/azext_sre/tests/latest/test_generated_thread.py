@@ -990,43 +990,23 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertIn(f"The agent is waiting for an approval on thread '{THREAD}' before it runs: az group update -n "
                       "rg.", errors)
 
-    def test_send_waits_for_an_approved_agent_command_that_runs(self):
-        # Nothing waits for a decision while an approved agent command runs, so send doesn't ask. It sends once the
-        # agent command has ended, since what the agent does with a message sent during the run is unknown.
+    def test_send_sends_while_an_approved_agent_command_runs(self):
+        # Nothing waits for a decision while an approved agent command runs, so send doesn't ask or wait, as while the
+        # agent is Processing. The service answers as it did in a live check, where it took a message sent while an
+        # agent command approved with the caller's permissions was running.
         earlier = _message("SREAgent", "", azCliExecution={"status": "Completed", "command": "az group show -n rg"})
         running = _message("SREAgent", "", azCliExecution={"status": "Running", "command": "az group wait -n rg"})
-        ran = _message("SREAgent", "", azCliExecution={"status": "Completed", "command": "az group wait -n rg"})
         user = _message("User", "Wait for the tag")
-        send = ("send", "-t", THREAD, "--message", "And?", "--no-wait")
         self._use_a_fake_clock()
         self._route("POST", MESSAGES, (201, {"id": EMPTY_ID, "text": "And?"}))
-        # The agent command runs for 90 seconds. Before it, the thread reads PendingApproval with nothing waiting for
-        # 10 seconds, and after it for 55. Neither stretch lasts the 60 seconds before the question.
-        self._route("GET", MESSAGES, _thread_states(
-            *[("PendingApproval", [user, earlier])] * 10, *[("PendingApproval", [user, earlier, running])] * 90,
-            *[("PendingApproval", [user, earlier, ran])] * 55, ("Processing", [user, earlier, ran])))
+        self._route("GET", MESSAGES, _thread_states(("PendingApproval", [user, earlier, running])))
         with patch("knack.prompting.prompt_y_n") as prompt:
-            self._invoke(*send)
+            self.assertEqual(self._invoke("send", "-t", THREAD, "--message", "And?", "--no-wait"),
+                             {"id": EMPTY_ID, "text": "And?"})
         prompt.assert_not_called()
-        self.assertEqual([call[0] for call in self._calls()].count("POST"), 1)
-        self.assertEqual(self._calls()[-1][:2], ("POST", MESSAGES))
-        self.assertEqual(sum(call.args[0] for call in self.sleep.call_args_list), 155)
-
-        # If the agent command still runs after 10 minutes, send fails as for a busy thread, without sending. Here the
-        # clock moves a minute at each check.
-        self.requests.clear()
-        self.sleep.reset_mock()
-        self._use_a_fake_clock(step=60)
-        self._route("GET", MESSAGES, _thread_states(("PendingApproval", [user, running])))
-        with patch("knack.prompting.prompt_y_n") as prompt:
-            code, _, errors = self._run(*send)
-        prompt.assert_not_called()
-        self.assertNotEqual(code, 0)
-        self.assertIn(f"The agent is still working on thread '{THREAD}', so it can't take another message yet. Run "
-                      f"'az sre thread wait --thread-id {THREAD}' with the same agent options, then send the message "
-                      "again.", errors)
-        self.assertNotIn("POST", [call[0] for call in self._calls()])
-        self.assertEqual(self.sleep.call_count, 10)
+        self.sleep.assert_not_called()
+        self.assertEqual([call[:2] for call in self._calls()],
+                         [("GET", MESSAGES), ("GET", MESSAGES), ("POST", MESSAGES)])
 
     def test_wait_says_how_to_answer_a_question(self):
         question = _message("SREAgent", "Question: Red or blue?", userQuestion={

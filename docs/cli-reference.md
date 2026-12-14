@@ -2384,7 +2384,7 @@ Lists items such as agent commands that need approval and questions the agent as
 
 Send a message to a thread and wait for the agent's reply.
 
-The agent takes one message at a time. While it's still working on the thread, run 'az sre thread wait' first. When the agent is waiting for your answer to its question, the message answers it. When the agent is waiting for an approval, the message cancels the pending approvals and the agent commands waiting on them, so the CLI command asks first. While an approved agent command runs, the thread reads PendingApproval although nothing waits for a decision. The CLI command then waits up to 10 minutes for the agent command to end, and fails without sending the message if it still runs then. When the thread reads PendingApproval with nothing running or waiting, the CLI command checks it again every second, and asks only if it still reads that way after 60 seconds. --yes skips the question and both waits. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
+The agent takes one message at a time. While it's still working on the thread, run 'az sre thread wait' first. When the agent is waiting for your answer to its question, the message answers it. When the agent is waiting for an approval, the message cancels the pending approvals and the agent commands waiting on them, so the CLI command asks first. When the thread reads PendingApproval while an approved agent command runs, with nothing waiting for a decision, the CLI command sends the message without asking. When the thread reads PendingApproval with nothing running or waiting, the CLI command checks it again every second, and asks only if it still reads that way after 60 seconds. --yes skips the question and that wait. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
 **Syntax**
 
@@ -2398,7 +2398,7 @@ The agent takes one message at a time. While it's still working on the thread, r
 | `--message` | String | Yes |  |  | The message to send. To pass a value that starts with ' or is exactly null or ??, see https://aka.ms/cli-shorthand. |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
 | `--no-wait` | Flag | No |  |  | Return as soon as the service accepts the message, without waiting for the agent's reply. |
-| `--yes`, `-y` | Flag | No |  |  | Send without checking first: don't ask when the agent is waiting for an approval, which the message cancels, and don't wait for an approved agent command that runs. |
+| `--yes`, `-y` | Flag | No |  |  | Send without checking the thread first, so without asking when the agent is waiting for an approval, which the message cancels. |
 
 **Examples**
 

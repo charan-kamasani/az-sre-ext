@@ -268,7 +268,7 @@ Send a message to a thread and wait for the agent's reply.
 | `--thread-id`, `-t` | Yes | | The thread's ID | Path |
 | `--message` | Yes | | The message | `text` |
 | `--no-wait` | No | Off | Return once the message is accepted | |
-| `--yes`, `-y` | No | Off | Send without checking first: don't ask when the message would cancel pending approvals, and don't wait for an approved agent command that runs | |
+| `--yes`, `-y` | No | Off | Send without checking the thread first, so without asking when the message would cancel pending approvals | |
 | `--subagent` | No | The main agent | Phase 2. The subagent that answers this message, checked like `create --subagent` | `agent` |
 
 REST:
@@ -291,14 +291,15 @@ REST:
   those agent commands and tool calls that aren't printable, such as a carriage return or an escape
   sequence, as escapes such as `\r` or `\x1b`, so the terminal can't be made to show something
   other than what would run.
-- When nothing waits in the messages, `send` reads the thread again every second, as
-  `thread wait` does, and sends without asking once the state changes:
-  - While an approved agent command runs (see `thread wait`), it waits for the agent command to
-    end. In a live check, a message sent with `--yes` during such a run was accepted, and the agent
-    command went on to `Completed`, but what the agent then did with the message wasn't checked. If
-    the agent command still runs after 10 minutes, `send` fails without sending, with the error it
-    gives for a 422.
-  - Otherwise, it asks only if the thread still reads `PendingApproval` after 60 seconds.
+- When nothing waits in the messages, `send` doesn't ask:
+  - While an approved agent command runs (see `thread wait`), it sends at once, as while the agent
+    is `Processing`. In one live check, a message sent while an agent command approved with the
+    caller's permissions was `Running` was accepted, and the agent command still went on to
+    `Completed`; the thread's state at that moment and what the agent did with the message weren't
+    recorded (to confirm live). In another, a message sent right after an approved agent command
+    had run, while the thread read `Processing`, got 422.
+  - Otherwise, it reads the thread again every second, as `thread wait` does, sends once the state
+    changes, and asks only if the thread still reads `PendingApproval` after 60 seconds.
 - Unless `--no-wait` is given, the CLI then waits like `thread wait`. Output as for `create`,
   including when the wait fails after the message was sent.
 
