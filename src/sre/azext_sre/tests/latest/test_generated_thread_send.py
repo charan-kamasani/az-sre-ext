@@ -9,9 +9,17 @@ help documents; it sends the message at most once, and not at all when the user 
 service's answer leaves it unclear whether the message arrived, it says how to check before sending it again; no wait
 goes past its limit; and --no-wait returns as soon as the service answers the message.
 
-What the thread reads right after a message sent while an approved agent command runs is to confirm live. The model
-has the run end, then the agent take the message up, with or without reading Idle between. It doesn't model an agent
-that writes the end of the earlier turn after the new message, which the CLI couldn't tell from an answer.
+A message sent while an approved agent command runs follows what the live run of Dec 14 recorded (see the plan's
+`thread send` section): the thread reads Processing as soon as the service takes the message, the agent answers it
+while the agent command goes on, and the thread then reads Idle, also after the run ends, with nothing added; when the
+answer is long, the run can end while the agent writes it. The earlier turn's ending never came. The matrix keeps
+sequences no run recorded as guards, named so: a thread that reads PendingApproval after the message until the run
+ends. It has no earlier turn's ending written after the new message, which no run recorded and the CLI couldn't tell
+from an answer.
+
+RecordedSequenceTests plays the recorded sequences themselves, through send and through 'thread wait' after
+'send --no-wait', started at several points: a run with nothing sent during it, a message sent during a run, a second
+message while the agent works on the first, and a second message once the agent has answered the first.
 """
 
 import json
@@ -50,6 +58,8 @@ def _question(text, status="Pending"):
 # The earlier turn, which the reply must never hold.
 EARLIER = _message("User", "Is the group tagged?")
 EARLIER_REPLY = _agent("It isn't tagged yet.")
+# What the agent wrote before an agent command it ran, in some of the recorded threads.
+EARLIER_INTRO = _agent("Running the command you asked for, and nothing else.")
 EARLIER_QUESTION = "Which group do you mean?"
 EARLIER_FAILURE = _agent("I couldn't finish the check: out of tokens.")
 # What the agent writes for the new message.
@@ -82,10 +92,11 @@ STARTS = {
         [(0, "PendingApproval", [EARLIER, _tool_approval("RestartContainerApp")])],
         [EARLIER, _tool_approval("RestartContainerApp", status="Cancelled"), SENT], "PendingApproval",
         "before it uses: RestartContainerApp"),
-    # The run goes on after the message arrives, as live.
+    # As recorded: the thread reads Processing as soon as the service takes the message, and the agent command's
+    # message stays before the new one, where only its status changes.
     "an approved agent command running": Start(
-        [(0, "PendingApproval", [EARLIER, _command("Running")])], [EARLIER, _command("Running"), SENT],
-        "PendingApproval", None),
+        [(0, "PendingApproval", [EARLIER, EARLIER_INTRO, _command("Running")])],
+        [EARLIER, EARLIER_INTRO, _command("Running"), SENT], "Processing", None),
     "nothing waiting or running, for over a minute": Start(
         [(0, "PendingApproval", [EARLIER, _command("Completed")])], [EARLIER, _command("Completed"), SENT],
         "PendingApproval", f"The agent is waiting for an approval on thread '{THREAD}'."),
@@ -117,27 +128,36 @@ def _phase(at, state, *added, ended=False):
 def _scenarios(running):
     """What the agent can do after the message: with an approved agent command running from before, or without."""
     if running:
-        # The run from before goes on for 90 seconds, longer than the 60 the agent gets to start on a message.
-        def after_run(*phases):
+        # The run from before goes on for another minute; in the guards no run recorded, for 90 seconds, longer than
+        # the 60 the agent gets to start on a message once the run has ended.
+        def guard(*phases):
             return [_phase(0, "PendingApproval"), *phases]
         return {
-            "the run ends, the thread reads Idle, then the agent answers": Scenario(after_run(
+            "as recorded: the agent answers during the run, then reads Idle while the run goes on": Scenario(
+                [_phase(0, "Processing"), _phase(1.5, "Processing", ANSWER), _phase(2, "Idle", ANSWER),
+                 _phase(60, "Idle", ANSWER, ended=True)], None, 0, None, None),
+            "as recorded for a long answer: the run ends while the agent writes it": Scenario(
+                [_phase(0, "Processing"), _phase(6, "Processing", ended=True), _phase(28, "Idle", ANSWER, ended=True)],
+                None, 0, None, None),
+            "the agent asks a question during the run": Scenario(
+                [_phase(0, "Processing"), _phase(2, "Waiting", QUESTION), _phase(60, "Waiting", QUESTION, ended=True)],
+                None, 0, "waiting for your answer", None),
+            "another agent command waits for approval during the run": Scenario(
+                [_phase(0, "Processing"), _phase(2, "PendingApproval", NEEDS_APPROVAL)], None, 0,
+                f"before it runs: {OTHER}", None),
+            "the agent's run on the message fails during the run": Scenario(
+                [_phase(0, "Processing"), _phase(2, "Failed", FAILURE)], None, 1, None,
+                "failed. It said: I couldn't tag it"),
+            "the agent never finishes the message": Scenario(
+                [_phase(0, "Processing"), _phase(60, "Processing", ended=True)], 60, 1, None,
+                f"after {WAIT_LIMIT} seconds"),
+            "not recorded: PendingApproval until the run ends, then Idle, then the agent answers": Scenario(guard(
                 _phase(90, "Idle", ended=True), _phase(92, "Processing", ended=True),
                 _phase(95, "Idle", ANSWER, ended=True)), None, 0, None, None),
-            "the run ends, then the agent answers": Scenario(after_run(
-                _phase(90, "Processing", ended=True), _phase(95, "Idle", ANSWER, ended=True)), None, 0, None, None),
-            "the run ends, then the agent asks a question": Scenario(after_run(
-                _phase(90, "Processing", ended=True), _phase(95, "Waiting", QUESTION, ended=True)), None, 0,
-                "waiting for your answer", None),
-            "the run ends, then another agent command waits for approval": Scenario(after_run(
-                _phase(90, "Processing", ended=True), _phase(95, "PendingApproval", NEEDS_APPROVAL, ended=True)),
-                None, 0, f"before it runs: {OTHER}", None),
-            "the run ends, then the agent's run fails": Scenario(after_run(
-                _phase(90, "Processing", ended=True), _phase(95, "Failed", FAILURE, ended=True)), None, 1, None,
-                "failed. It said: I couldn't tag it"),
-            "the run ends, and the agent never starts on the message": Scenario(after_run(
-                _phase(90, "Idle", ended=True)), None, 1, None, "didn't start on the last message"),
-            "the run never ends": Scenario(after_run(), 60, 1, None, f"after {WAIT_LIMIT} seconds"),
+            "not recorded: PendingApproval until the run ends, and the agent never starts on the message": Scenario(
+                guard(_phase(90, "Idle", ended=True)), None, 1, None, "didn't start on the last message"),
+            "not recorded: PendingApproval while the run never ends": Scenario(
+                guard(), 60, 1, None, f"after {WAIT_LIMIT} seconds"),
         }
     return {
         "the agent answers": Scenario(
@@ -191,22 +211,26 @@ def _timeline(start, scenario):
 class _Thread:
     """The thread on the fake agent API, over the fake clock that the CLI command's waits move.
 
-    It reads the last entry of a timeline whose seconds have passed: before the message arrives, counted from the
-    first request, and after, from its arrival. The service answers the message with answer, a status or an exception
-    for no answer; the message arrives unless arrives is false, as when a gateway fails before the agent gets it."""
+    timelines holds what the thread reads, as (seconds, state, messages): the first until the service takes a message,
+    counted from the start of the clock, and each next one from when the service took the message before it. The thread
+    reads the last entry of the current timeline whose seconds have passed. The service answers a message with answer,
+    a status or "no answer". With answer None, it answers as the live run recorded: 422 while the thread reads
+    Processing, without taking the message, and 201 otherwise. A message arrives unless the answer is 422 or arrives
+    is false, as when a gateway fails before the agent gets it."""
 
-    def __init__(self, test, clock, before, after, answer, arrives):
-        self.test, self.clock, self.before, self.after = test, clock, before, after
+    def __init__(self, test, clock, timelines, answer=None, arrives=True):
+        self.test, self.clock, self.timelines = test, clock, timelines
         self.answer, self.arrives = answer, arrives
-        self.arrived = None
+        # How many messages the service has taken, and when it took the last one.
+        self.taken, self.taken_at = 0, 0
         # For each message sent: the clock, and how many requests and waits the CLI command had made by then.
         self.posts = []
 
     def _now(self):
-        timeline, origin = (self.after, self.arrived) if self.arrived is not None else (self.before, 0)
+        timeline = self.timelines[self.taken]
         current = timeline[0]
         for entry in timeline:
-            if entry[0] <= self.clock[0] - origin:
+            if entry[0] <= self.clock[0] - self.taken_at:
                 current = entry
         return current[1], current[2]
 
@@ -217,15 +241,18 @@ class _Thread:
 
     def post(self, _query):
         self.posts.append((self.clock[0], len(self.test.requests), self.test.sleep.call_count))
-        if self.arrives:
-            self.arrived = self.clock[0]
-        if self.answer == "no answer":
+        answer = self.answer
+        if answer is None:
+            answer = 422 if self._now()[0] == "Processing" else 201
+        if self.arrives and answer != 422:
+            self.taken, self.taken_at = self.taken + 1, self.clock[0]
+        if answer == "no answer":
             raise requests.exceptions.ReadTimeout("Read timed out.")
-        if self.answer == 201:
+        if answer == 201:
             return 201, CREATED
-        if self.answer == 422:
+        if answer == 422:
             return 422, {"message": "The agent is currently busy processing your request. Please try again later."}
-        return self.answer, None
+        return answer, None
 
 
 # How the service answers the message: (answer, whether the message arrives). A gateway's error or no answer can come
@@ -249,7 +276,7 @@ class ThreadSendMatrixTests(AgentApiTestCase):
         self.sleep.reset_mock()
         self.retry_waits.reset_mock()
         clock = self._use_a_fake_clock(step=scenario.step)
-        thread = _Thread(self, clock, start.before, _timeline(start, scenario), answer, arrives)
+        thread = _Thread(self, clock, [start.before, _timeline(start, scenario)], answer, arrives)
         self._route("GET", MESSAGES, thread.read)
         self._route("POST", MESSAGES, thread.post)
         flags = (*(("--yes",) if yes else ()), *(("--no-wait",) if no_wait else ()))
@@ -300,7 +327,7 @@ class ThreadSendMatrixTests(AgentApiTestCase):
             self.assertIn(scenario.error, errors)
             self.assertEqual(output, "")
             return
-        final = thread.after[-1][2]
+        final = thread.timelines[1][-1][2]
         written = [message["text"] for message in final[final.index(SENT) + 1:] if message["text"]]
         reply = json.loads(output)["reply"]
         self.assertEqual(reply, "\n\n".join(written))
@@ -329,3 +356,143 @@ class ThreadSendMatrixTests(AgentApiTestCase):
             for scenario_name, scenario in _scenarios(name == RUNNING).items():
                 with self.subTest(start=name, scenario=scenario_name):
                     self._check(start, scenario, True, "none", False, 201, True)
+
+
+# The recorded runs asked the agent to run a wait with its Azure CLI tool, and to reply DONE once it had finished.
+RUN_ASK = _message("User", "Run the wait, and when it finishes, reply with the word DONE and nothing else.")
+WAIT = "az group wait -n rg --custom tags.env --interval 10 --timeout 280"
+REASONING = _agent("**Following the command** I need to run it exactly as given.", messageType="Reasoning")
+DONE = _agent("DONE")
+PONG_ASK = _message("User", "Reply with the word PONG only, and run nothing.")
+PONG = _agent("PONG")
+PING_ASK = _message("User", "Reply with the word PING only, and run nothing.")
+PING = _agent("PING")
+FACTS_ASK = _message("User", "Write a numbered list of 150 short facts about resource groups, and run nothing.")
+FACTS = _agent("1. A resource group holds resources that share a lifecycle.\n2. It belongs to one subscription.")
+
+
+def _read(at, state, *added, intro=EARLIER_INTRO, ended=False):
+    """An entry of a recorded timeline: from this many seconds on, the thread reads state, and holds the message that
+    asked for the run, what the agent wrote before the agent command, the agent command, Running or, once the run has
+    ended, Completed, and then the messages added."""
+    return at, state, [RUN_ASK, intro, _command("Completed" if ended else "Running", WAIT), *added]
+
+
+class RecordedSequenceTests(AgentApiTestCase):
+    """The sequences that the live run of Dec 14 recorded (see the plan's `thread send` section), through 'thread send'
+    and through 'thread wait' after 'send --no-wait'. As in that run, each CLI command runs without --yes and without
+    a terminal, so it must send without asking. The reply each one prints must be the agent's answer to the last
+    message the service took, never the earlier turn's."""
+
+    def _thread(self, *timelines):
+        """A fresh thread on the fake agent API that plays the timelines, and the fake clock it reads."""
+        self.requests.clear()
+        self.sleep.reset_mock()
+        clock = self._use_a_fake_clock()
+        thread = _Thread(self, clock, list(timelines))
+        self._route("GET", MESSAGES, thread.read)
+        self._route("POST", MESSAGES, thread.post)
+        return clock, thread
+
+    def _send_message(self, message, *flags):
+        with patch("knack.prompting.prompt_y_n", side_effect=NoTTYException) as asked:
+            code, output, errors = self._run("send", "-t", THREAD, "--message", message["text"], *flags)
+        self.assertFalse(asked.called, errors)
+        return code, output, errors
+
+    def _waited(self):
+        """The reply that 'thread wait' printed, which it must exit 0 with."""
+        code, output, errors = self._run("wait", "-t", THREAD)
+        self.assertEqual(code, 0, errors)
+        return json.loads(output)["reply"]
+
+    def test_a_run_with_nothing_sent_during_it(self):
+        # Run 1, the control: the thread read PendingApproval until the agent command ended, then Processing while the
+        # agent finished the turn, which it ended with DONE 2 seconds after the run, and then Idle. 'thread wait'
+        # waits through that Processing for the turn's ending, wherever it starts.
+        control = [_read(0, "PendingApproval", intro=REASONING), _read(60, "Processing", intro=REASONING, ended=True),
+                   _read(62, "Idle", DONE, intro=REASONING, ended=True)]
+        for starts_at in (0, 60.5, 90):
+            with self.subTest(thread_wait_starts_at=starts_at):
+                clock, _ = self._thread(control)
+                clock[0] = starts_at
+                self.assertEqual(self._waited(), "DONE")
+        # A message sent while the thread read Processing right after a run got 422, since the agent was still
+        # working: send fails without waiting, and the turn still ends with DONE.
+        for flags in ((), ("--no-wait",)):
+            with self.subTest(send=flags):
+                clock, thread = self._thread(control)
+                clock[0] = 60.5
+                code, output, errors = self._send_message(PONG_ASK, *flags)
+                self.assertEqual((code, output), (1, ""), errors)
+                self.assertIn("so it can't take another message yet", errors)
+                self.assertEqual((len(thread.posts), self.sleep.call_count), (1, 0))
+                self.assertEqual(self._waited(), "DONE")
+
+    def test_a_message_sent_during_a_run(self):
+        # Runs 2 to 6, and seven earlier threads: the service took the message, the thread read Processing from the
+        # first read after that, and the agent answered the message while the agent command went on. The thread then
+        # read Idle, also once the run had ended, and nothing more came: the earlier turn never ended with DONE. In two
+        # of the earlier threads the message asked for a long answer, and the run ended while the agent wrote it.
+        during = [_read(0, "PendingApproval")]
+        pong = [_read(0, "Processing", PONG_ASK), _read(1.5, "Processing", PONG_ASK, PONG),
+                _read(2, "Idle", PONG_ASK, PONG), _read(60, "Idle", PONG_ASK, PONG, ended=True)]
+        facts = [_read(0, "Processing", FACTS_ASK), _read(6, "Processing", FACTS_ASK, ended=True),
+                 _read(28, "Idle", FACTS_ASK, FACTS, ended=True)]
+        for ask, after, answer in ((PONG_ASK, pong, PONG), (FACTS_ASK, facts, FACTS)):
+            with self.subTest(message=ask["text"], waits="send"):
+                self._thread(during, after)
+                code, output, errors = self._send_message(ask)
+                self.assertEqual(code, 0, errors)
+                self.assertEqual(json.loads(output)["reply"], answer["text"])
+            # 'thread wait' right after 'send --no-wait' returns, as in run 5, while the answer is being listed, while
+            # the run goes on after the answer, and after the run.
+            for later in (0, 1.7, 30, 90):
+                with self.subTest(message=ask["text"], waits=f"thread wait {later} s after send --no-wait"):
+                    clock, _ = self._thread(during, after)
+                    code, _, errors = self._send_message(ask, "--no-wait")
+                    self.assertEqual(code, 0, errors)
+                    clock[0] += later
+                    self.assertEqual(self._waited(), answer["text"])
+
+    def test_a_second_message_while_the_agent_works_on_the_first(self):
+        # Run 6: a second message, 1.1 seconds after the first, while the thread read Processing, got 422 and wasn't
+        # queued, and the agent answered the first only. send fails without waiting, and 'thread wait' then prints the
+        # answer to the first message.
+        during = [_read(0, "PendingApproval")]
+        pong = [_read(0, "Processing", PONG_ASK), _read(2, "Idle", PONG_ASK, PONG),
+                _read(60, "Idle", PONG_ASK, PONG, ended=True)]
+        for flags in ((), ("--no-wait",)):
+            with self.subTest(second=flags):
+                clock, thread = self._thread(during, pong)
+                self.assertEqual(self._send_message(PONG_ASK, "--no-wait")[0], 0)
+                clock[0] += 1.1
+                code, output, errors = self._send_message(PING_ASK, *flags)
+                self.assertEqual((code, output), (1, ""), errors)
+                self.assertIn("so it can't take another message yet", errors)
+                self.assertEqual((len(thread.posts), self.sleep.call_count), (2, 0))
+                self.assertEqual(self._waited(), "PONG")
+
+    def test_a_second_message_once_the_agent_has_answered_the_first(self):
+        # Run 3: once the agent had answered the first message, the thread read Idle while the run went on, and a
+        # second message, sent 8.8 seconds after the first, got 201 and its own answer.
+        during = [_read(0, "PendingApproval")]
+        pong = [_read(0, "Processing", PONG_ASK), _read(1.5, "Processing", PONG_ASK, PONG),
+                _read(2, "Idle", PONG_ASK, PONG)]
+        ping = [_read(0, "Processing", PONG_ASK, PONG, PING_ASK),
+                _read(1.5, "Processing", PONG_ASK, PONG, PING_ASK, PING),
+                _read(2, "Idle", PONG_ASK, PONG, PING_ASK, PING),
+                _read(55, "Idle", PONG_ASK, PONG, PING_ASK, PING, ended=True)]
+        for waits in ("send", "thread wait"):
+            with self.subTest(waits=waits):
+                clock, thread = self._thread(during, pong, ping)
+                self.assertEqual(self._send_message(PONG_ASK, "--no-wait")[0], 0)
+                clock[0] += 8.8
+                if waits == "send":
+                    code, output, errors = self._send_message(PING_ASK)
+                    self.assertEqual(code, 0, errors)
+                    reply = json.loads(output)["reply"]
+                else:
+                    self.assertEqual(self._send_message(PING_ASK, "--no-wait")[0], 0)
+                    reply = self._waited()
+                self.assertEqual((reply, len(thread.posts)), ("PING", 2))
