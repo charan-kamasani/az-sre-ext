@@ -572,6 +572,12 @@ def _nothing_waits(thread_id, state, messages):
     return state == "PendingApproval" and not any(_waits_for(thread_id, messages))
 
 
+def _runs(message):
+    """Whether the message holds an agent command with status Running."""
+    return any(isinstance(message.get(field), dict) and message[field].get("status") == "Running"
+               for field in _EXECUTION_FIELDS)
+
+
 def _works_on_agent_command(thread_id, state, messages):
     """Whether the thread reads PendingApproval because an approved agent command runs: nothing in its messages waits
     for a decision, and an agent command in them has status Running.
@@ -583,9 +589,47 @@ def _works_on_agent_command(thread_id, state, messages):
     agent command still ran (see the plan's 'thread send' section). The agent command may have started before the
     thread's last message, as when 'thread send' sends during a run, so the wait doesn't count it as the agent
     starting on that message (see ThreadWait._wait)."""
-    return _nothing_waits(thread_id, state, messages) and any(
-        isinstance(message.get(field), dict) and message[field].get("status") == "Running"
-        for message in messages for field in _EXECUTION_FIELDS)
+    return _nothing_waits(thread_id, state, messages) and any(_runs(message) for message in messages)
+
+
+def _runs_before_last_message(messages):
+    """Whether an agent command that comes before the thread's last user message still runs. It belongs to the turn
+    before that message, as when 'thread send' sends while it runs."""
+    users = [index for index, message in enumerate(messages) if _is_user(message)]
+    return bool(users) and any(_runs(message) for message in messages[:users[-1]])
+
+
+class _EarlierTurn:
+    """Whether the reply that 'thread wait' finds after the thread's last user message may be the end of the turn
+    before that message, rather than the agent's answer to it.
+
+    After a message sent while an approved agent command from the turn before it runs, the agent could end that turn
+    once the run is over, after the new message. In the live runs, the agent started on the new message at once, and
+    the earlier turn's ending never came. So the wait flags the reply only when it can't tell which turn the reply is
+    from: a check saw that agent command run before any sign that the agent had started on the message, and the
+    agent command had finished by the first sign, Processing or a complete message after the last user message."""
+
+    def __init__(self):
+        # Whether a check saw an agent command from before the last user message run, with no sign of a start since.
+        self._seen = False
+        # Whether that agent command had finished by the first sign.
+        self.ended = False
+
+    def run(self, messages):
+        """A check that read the whole thread, messages, while an approved agent command runs, before the wait has
+        seen the agent start on the last message."""
+        if _is_user(messages[-1]):
+            # The running agent command comes before the last user message, and nothing follows that message yet.
+            self._seen = True
+        else:
+            self.started(lambda: messages)
+
+    def started(self, read):
+        """A sign that the agent started on the last message. read returns the whole thread, which is read only at the
+        first sign after a check that saw an earlier turn's agent command run."""
+        if self._seen:
+            self.ended = not _runs_before_last_message(read())
+            self._seen = False
 
 
 def _timed_out(thread_id, seconds):
@@ -600,7 +644,7 @@ def _timed_out(thread_id, seconds):
 class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMessages):
     __doc__ = f"""Wait until the agent stops working on a thread.
 
-    Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the CLI command says so. While the thread reads PendingApproval because an approved agent command runs, the CLI command keeps waiting. The agent can answer a message sent during that run before the agent command ends: the thread then reads Idle, and the CLI command ends although the agent command still runs. It fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message {NOT_STARTED_SECONDS} seconds after the CLI command began or after its last check that saw an approved agent command run.
+    Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message. When the agent is waiting for an approval or for your answer to a question, the CLI command says so. While the thread reads PendingApproval because an approved agent command runs, the CLI command keeps waiting. The agent can answer a message sent during that run before the agent command ends: the thread then reads Idle, and the CLI command ends although the agent command still runs. If the CLI command sees an approved agent command from the turn before the last message run, and that agent command finishes before the thread shows the agent starting on that message, the CLI command warns that the reply may be the end of that turn. It fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message {NOT_STARTED_SECONDS} seconds after the CLI command began or after its last check that saw an approved agent command run.
     {READ_ROLE_HELP}
 
     :example: Wait up to 10 minutes for the agent's reply
@@ -665,6 +709,8 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
         ready = start
         # When the thread began to read PendingApproval with nothing waiting (see _nothing_waits), or None.
         nothing_waits_since = None
+        # Whether the reply may be the end of the turn before the last message (see _EarlierTurn).
+        earlier = _EarlierTurn()
         self._from = 0
         progress = self.cli_ctx.get_progress_controller()
         progress.begin()
@@ -686,11 +732,16 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
                 # read PendingApproval after a message sent during a run until the run ended; in the runs that recorded
                 # such a message, the thread read Processing at once. When the agent command is part of the agent's
                 # reply to the last message, its own message follows that one, so the message counts as answered then.
+                # Each sign of the agent starting, and each check during a run, goes to _EarlierTurn as well.
                 if state == "Processing":
+                    earlier.started(self._list_messages)
                     started = True
                 elif running:
                     ready = time.monotonic()
+                    if not started:
+                        earlier.run(whole)
                 elif started or self._answered():
+                    earlier.started(lambda: self._list_messages() if whole is None else whole)
                     messages = self._list_messages(skip=self._from) if whole is None else whole
                     if not _nothing_waits(thread_id, state, messages):
                         break
@@ -723,6 +774,12 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
         if state == "Failed":
             raise CLIError(f"The agent's run on thread '{thread_id}' failed."
                            + (f" It said: {_shown_lines(reply)}" if reply else ""))
+        if earlier.ended:
+            logger.warning(
+                "The reply on thread '%s' may be the end of the agent's turn before the last message, not its answer "
+                "to that message: an agent command from that turn finished before the thread showed the agent "
+                "starting on the message. Read the thread with 'az sre thread list-messages --thread-id %s' with the "
+                "same agent options.", thread_id, thread_id)
         if state == "PendingApproval":
             waits = list(_waits_for(thread_id, messages))
             for kind, sentence in waits:

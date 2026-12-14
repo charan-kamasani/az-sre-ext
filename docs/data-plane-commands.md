@@ -340,10 +340,13 @@ REST:
   - `send` printed the agent's answer to the new message and exited 0 (run 4), and so did
     `thread wait` after `send --no-wait` (run 5). Since nothing from the earlier turn came after
     the new message in any of the 12 threads, the CLI takes what follows the last user message as
-    the reply, and doesn't warn that it may be the end of the earlier turn. Those threads ran one
-    kind of agent command, with prompts that asked for nothing else, so an earlier turn's ending
-    written after a message sent during a run, which the CLI couldn't tell from an answer, stays in
-    [Still open](#still-open), item 6.
+    the reply. It warns that the reply may be the end of the earlier turn only when it can't tell:
+    when a check saw an approved agent command from before the last user message run, and that
+    agent command had finished by the first sign of the agent starting on the message, `Processing`
+    or a message after it. No run produced that: in runs 2 to 6, the thread read `Processing` from
+    the first read after the service took the message. Those threads ran one kind of agent command,
+    with prompts that asked for nothing else, so an earlier turn's ending written after a message
+    sent during a run stays in [Still open](#still-open), item 6.
 - Unless `--no-wait` is given, the CLI then waits like `thread wait`. Output as for `create`,
   including when the wait fails after the message was sent.
 
@@ -409,8 +412,10 @@ REST:
   last check that saw the run for the agent to start. `thread wait` and the wait in `create` and
   `send` are the same wait. When the agent command is part of the agent's reply to the last
   message, its own message follows that message. The reply is what follows the last user message;
-  after a message sent during a run, that was the agent's answer to it in every recorded thread
-  (see `send`).
+  after a message sent during a run, that was the agent's answer to it in every recorded thread.
+  When the CLI sees an agent command from the turn before the last message run, and that agent
+  command finishes before the thread shows the agent starting on that message, the CLI warns that
+  the reply may be the end of that turn (see `send`).
 - States seen: `Processing`, `Idle`, `PendingApproval` (also while an agent command waits for
   authorization) and `Waiting` (the agent asked a question; `thread list-needs-attention` shows it
   pending on `Question`). The API reference also lists `Completed` and `Failed`. Neither has been
@@ -1084,8 +1089,10 @@ the earlier commands at tag `data-plane-thread-incident`.
      nothing sent during the run, as in that record's control, and `thread wait --timeout` on a
      thread that reads `PendingApproval` with nothing waiting, which neither run produced;
    - an earlier turn's ending written after a message sent during a run, which the CLI would print
-     as the reply: none came in the 12 threads on Dec 14, which ran one kind of agent command,
-     `az group wait`, with prompts that asked for nothing else;
+     as the reply, with a warning only when the CLI saw that turn's agent command run and it
+     finished before the agent started on the message: none came in the 12 threads on Dec 14,
+     which ran one kind of agent command, `az group wait`, with prompts that asked for nothing
+     else, so the agent ran no other agent command for the new message;
    - `approve --use-my-permissions` for an agent command that runs for longer than the gateway
      waits, which should stop 10 minutes after the decision was sent, and `approve` and `reject`
      with `--approval-id` in upper case;

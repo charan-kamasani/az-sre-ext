@@ -310,6 +310,9 @@ DATA_PLANE_COMMAND_HELP = {
             "without asking. When the thread reads PendingApproval with nothing running or waiting, the CLI command "
             "checks it again every second, and asks only if it still reads that way after "
             f"{_TEXT.NOT_STARTED_SECONDS} seconds. --yes skips the question and that wait.",
+            "If the CLI command sees an approved agent command from the turn before the message run, and that agent "
+            "command finishes before the thread shows the agent starting on the message, the CLI command warns that "
+            "the reply may be the end of that turn.",
             _WRITE_ROLE_HELP,
         ],
     },
