@@ -295,17 +295,20 @@ class ConnectorCliTests(unittest.TestCase):
                 self.assertEqual(code, 0, logs.errors)
                 self.assertEqual("--type text" in logs.warnings, warned, logs.warnings)
 
-    def test_knowledge_file_path_expands_home(self):
-        # A quoted path, such as one with a space, or --file-path=~/... reaches the CLI with its ~.
+    def test_file_path_expands_home(self):
+        # A quoted path, such as one with a space, or --file-path=~/... reaches the CLI with its ~. 'knowledge create'
+        # checks the path before it runs 'connector create'.
         os.makedirs(os.path.join(self.files, "my kb"))
         self._file(os.path.join("my kb", "notes.md"), "# Notes\n")
+        knowledge = ("sre", "knowledge", "create", "--type", "text")
+        connector = ("sre", "connector", "create", "--data-connector-type", "KnowledgeText")
         with patch.dict(os.environ, {"HOME": self.files, "USERPROFILE": self.files}):
-            for name, file_path in (("notes", ["--file-path", "~/my kb/notes.md"]),
-                                    ("notes2", ["--file-path=~/my kb/notes.md"])):
-                with self.subTest(file_path):
+            for name, command, file_path in (("notes", knowledge, ["--file-path", "~/my kb/notes.md"]),
+                                             ("notes2", knowledge, ["--file-path=~/my kb/notes.md"]),
+                                             ("notes3", connector, ["--file-path", "~/my kb/notes.md"])):
+                with self.subTest(command=command[1], file_path=file_path):
                     code, _, logs = self._run(
-                        "sre", "knowledge", "create", "-g", "rg", "--agent-name", "myagent", "-n", name,
-                        "--type", "text", *file_path)
+                        *command, "-g", "rg", "--agent-name", "myagent", "-n", name, *file_path)
                     self.assertEqual(code, 0, logs.errors)
                     self.assertEqual(self.arm.connector(name)["properties"]["extendedProperties"],
                                      {"content": "# Notes\n"})

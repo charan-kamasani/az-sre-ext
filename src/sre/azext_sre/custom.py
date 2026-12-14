@@ -2127,6 +2127,20 @@ def _check_final_auth_endpoint(extended_properties, data_source):
         _validate_authenticated_endpoint(extended_properties.get("endpoint"), data_source)
 
 
+def _home_path(path):
+    """path with a leading ~ read as the home folder, as a shell reads it unquoted. The shell leaves the ~ of a quoted
+    path, such as one with a space, and of --option=~/..., for the CLI command to read."""
+    return os.path.expanduser(path)
+
+
+def _existing_file(path, option):
+    """The file that a path option names, read with _home_path, or an error that names the option."""
+    path = _home_path(path)
+    if not os.path.isfile(path):
+        raise CLIError(f"{option} '{path}' does not exist.")
+    return path
+
+
 class _BearerTokenFileFormat(AAZFileArgTextFormat):
     """Reads --bearer-token-file as UTF-8 text, so the path is all Azure CLI
     sees and logs. Surrounding whitespace, such as a trailing newline, is
@@ -2137,7 +2151,7 @@ class _BearerTokenFileFormat(AAZFileArgTextFormat):
 
     def __call__(self, ctx, value):
         if isinstance(value._data, str):  # pylint: disable=protected-access
-            value._data = os.path.expanduser(value._data)  # pylint: disable=protected-access
+            value._data = _home_path(value._data)  # pylint: disable=protected-access
         return super().__call__(ctx, value)
 
     def read_file(self, file_path):
@@ -2386,9 +2400,7 @@ class _ConnectorConvenienceArgsMixin:
                     "--file-path is only supported for --data-connector-type "
                     "KnowledgeFile or KnowledgeText."
                 )
-            file_path = os.path.expanduser(file_path)
-            if not os.path.isfile(file_path):
-                raise CLIError(f"--file-path '{file_path}' does not exist.")
+            file_path = _existing_file(file_path, "--file-path")
             if connector_type == "KnowledgeFile":
                 with open(file_path, "rb") as handle:
                     content = base64.b64encode(handle.read()).decode("ascii")
@@ -4361,9 +4373,7 @@ class KnowledgeCreate(AAZCommand):
             if not file_path:
                 raise CLIError(f"--file-path is required for --type {kind}.")
             # Checked before 'connector create' runs, so this CLI command reports it as its own error.
-            file_path = os.path.expanduser(file_path)
-            if not os.path.isfile(file_path):
-                raise CLIError(f"--file-path '{file_path}' does not exist.")
+            file_path = _existing_file(file_path, "--file-path")
         if connector_type == "KnowledgeFile":
             _warn_if_knowledge_file_not_indexed(file_path)
         if connector_type == "KnowledgeWebPage" and not (url or data_source):
@@ -6991,9 +7001,7 @@ def _read_skill_md(file_path):
     """
     import yaml
 
-    file_path = os.path.expanduser(file_path)
-    if not os.path.isfile(file_path):
-        raise CLIError(f"--file-path '{file_path}' does not exist.")
+    file_path = _existing_file(file_path, "--file-path")
     with open(file_path, "r", encoding="utf-8-sig") as handle:
         text = handle.read()
 
@@ -7034,12 +7042,10 @@ def _skill_additional_files(skill_md_path, paths):
     """A skill's additionalFiles, in the shape the service stores from --value:
     each file's text, named by its path from the SKILL.md folder, or by its file
     name when it's outside that folder."""
-    folder = os.path.dirname(os.path.abspath(os.path.expanduser(skill_md_path)))
+    folder = os.path.dirname(os.path.abspath(_home_path(skill_md_path)))
     files = []
     for path in paths:
-        path = os.path.expanduser(path)
-        if not os.path.isfile(path):
-            raise CLIError(f"--additional-file '{path}' does not exist.")
+        path = _existing_file(path, "--additional-file")
         try:
             name = os.path.relpath(os.path.abspath(path), folder)
         except ValueError:  # another drive
@@ -8642,9 +8648,7 @@ class SubagentCreate(_PinnedExtensionCreate):
         script_file = _arg_value(getattr(args, "pre_tool_use_script_file", None))
         if not script_file:
             return
-        script_file = os.path.expanduser(script_file)
-        if not os.path.isfile(script_file):
-            raise CLIError(f"--pre-tool-use-script-file '{script_file}' does not exist.")
+        script_file = _existing_file(script_file, "--pre-tool-use-script-file")
         raw_value = _arg_value(getattr(args, "value", None))
         try:
             parsed = json.loads(raw_value) if raw_value else {}
