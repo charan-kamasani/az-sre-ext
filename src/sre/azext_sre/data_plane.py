@@ -2375,10 +2375,10 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
         schema.allow_in_thread = AAZBoolArg(
             options=["--allow-in-thread"],
             help="For a tool call: also let the agent make calls like it in the same thread without asking, the "
-                 "calls that match the approval's promotionPattern. A broad pattern also allows later calls that "
-                 "undo your own changes. approve refuses it for a tool call that needs an approval each time, has no "
-                 "promotionPattern or waits for authorization, and for an agent command it warns and approves only "
-                 "that agent command.",
+                 "calls that match the approval's promotionPattern, which the question names, or with --yes a "
+                 "warning. A broad pattern also allows later calls that undo your own changes. approve refuses it "
+                 "for a tool call that needs an approval each time, has no promotionPattern or waits for "
+                 "authorization, and for an agent command it warns and approves only that agent command.",
         )
         return schema
 
@@ -2453,6 +2453,10 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
                 statement = (f"The agent is waiting for approval to make this tool call in thread '{thread_id}': "
                              f"{call}.{note} Approving lets it make the call with its own identity.{allowed}")
                 _ask(f"{statement} Approve it?", f"{statement} To approve it without the question, use --yes.")
+            elif allow_in_thread:
+                # --yes skipped the question that names the pattern, and a broad pattern allows a lot.
+                logger.warning("Approving tool approval '%s' also lets the agent make calls like it in thread '%s' "
+                               "without asking: %s.", approval_id, thread_id, _shown(approval.get("promotionPattern")))
             return {"approve_scope": "thread"} if allow_in_thread else {}
         if allow_in_thread:
             raise InvalidArgumentValueError(

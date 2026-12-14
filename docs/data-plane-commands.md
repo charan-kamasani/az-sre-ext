@@ -1062,7 +1062,7 @@ that can't say how a decision ended, in `approve` and `reject`, name this CLI co
 | `--approval-id` | Yes | | The `id` of the agent command or tool approval from `approval list`, a GUID | Path |
 | `--yes`, `-y` | No | Off | `approve` only; rejecting runs nothing. Without it, the CLI shows the agent command or tool call and asks first, and without a terminal it fails with an error that shows it and names `--yes`. For one waiting for authorization, `--yes` alone fails and names `--use-my-permissions` | |
 | `--use-my-permissions` | No | Off | `approve` only. Approves an agent command or tool call waiting for authorization without the question, with or without `--yes`; it runs with the caller's own permissions. One waiting with status `Pending` runs with the agent's identity, so it doesn't apply, and the CLI warns | |
-| `--allow-in-thread` | No | Off | `approve` only, for a tool call. Also lets the agent make the calls that match the approval's `promotionPattern` in the same thread without asking. The CLI refuses it for a tool call that needs an approval each time (`perInvocationApproval`), has no `promotionPattern` or waits for authorization, and warns that it doesn't apply to an agent command. A broad pattern allows a lot: in a lab, `RunAzCliWriteCommands(*az containerapp *)` let the agent redo, without asking, a change the user had undone | `approveScope: "thread"` |
+| `--allow-in-thread` | No | Off | `approve` only, for a tool call. Also lets the agent make the calls that match the approval's `promotionPattern` in the same thread without asking. The question names the pattern; with `--yes`, which skips the question, the CLI warns with the pattern instead. The CLI refuses it for a tool call that needs an approval each time (`perInvocationApproval`), has no `promotionPattern` or waits for authorization, and warns that it doesn't apply to an agent command. A broad pattern allows a lot: in a lab, `RunAzCliWriteCommands(*az containerapp *)` let the agent redo, without asking, a change the user had undone | `approveScope: "thread"` |
 
 REST for agent commands (confirmed):
 - The CLI reads the thread's messages for the agent command, to get its `executionType`, its text
@@ -1813,6 +1813,7 @@ agent wrote it; opened outside the portal, it doesn't query the agent's connecto
        agent whose resource name isn't its endpoint's first label;
      - `approval show` keeping a tool approval's `command` as the service returned it, with the
        call as `call`;
+     - the warning that names the pattern `approve --allow-in-thread --yes` allows;
      - a tool approval for a connector's operation set to Ask, such as a Teams post or an Outlook
        email: the tool approvals seen in the live checks and lab runs were for Azure CLI writes and
        a container app restart, while the [handoff guide](portal-cli-handoff.md) now gives

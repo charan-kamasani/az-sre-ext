@@ -832,6 +832,22 @@ class ApprovalCommandTests(AgentApiTestCase):
         prompt.assert_not_called()
         self.assertNotIn("POST", [call[0] for call in self._calls()])
 
+    def test_approve_allow_in_thread_with_yes_warns_with_the_pattern_it_allows(self):
+        # --yes skips the question, which names the pattern, so a warning names it instead: a broad pattern allows a
+        # lot.
+        approve = ("approve", "-t", THREAD, "--approval-id", TOOL_APPROVAL, "--yes")
+        allows = (f"Approving tool approval '{TOOL_APPROVAL}' also lets the agent make calls like it in thread "
+                  f"'{THREAD}' without asking: RunAzCliWriteCommands(*az tag *).")
+        self._route("POST", DECISION, (200, {"status": "Approved"}))
+        self._route("GET", STARTED_STATUS, (200, {"id": STARTED, "status": "Completed"}))
+        for allow in (True, False):
+            with self.subTest(allow_in_thread=allow):
+                self._route("GET", MESSAGES, _tool_call_messages(_tool_record("Pending")),
+                            _tool_call_messages(_tool_record("Approved"), then=[_started("Completed")]))
+                code, _, errors = self._run(*approve, *(("--allow-in-thread",) if allow else ()), group="approval")
+                self.assertEqual(code, 0, errors)
+                self.assertEqual(allows in errors, allow)
+
     def test_approve_authorizes_a_tool_call_with_your_permissions(self):
         approve = ("approve", "-t", THREAD, "--approval-id", TOOL_APPROVAL)
         self._route("GET", OBO_SCOPE, (200, {"scope": None}))

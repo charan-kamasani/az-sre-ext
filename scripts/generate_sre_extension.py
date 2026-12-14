@@ -684,10 +684,10 @@ DATA_PLANE_COMMAND_HELP = {
             "waits for the agent's reply. "
             "--allow-in-thread also lets the agent make later calls like it in the same thread without asking: the "
             "calls that match the approval's promotionPattern, such as RunAzCliWriteCommands(*az tag *). The "
-            "question names the pattern; check how much it allows first, since a broad pattern also allows later "
-            "calls that undo your own changes. approve refuses --allow-in-thread for a tool call that needs an "
-            "approval each time, has no promotionPattern or waits for authorization, and for an agent command it "
-            "warns and approves only that agent command.",
+            "question names the pattern, and with --yes a warning does; check how much it allows first, since a broad "
+            "pattern also allows later calls that undo your own changes. approve refuses --allow-in-thread for a tool "
+            "call that needs an approval each time, has no promotionPattern or waits for authorization, and for an "
+            "agent command it warns and approves only that agent command.",
             _TEXT.TOOL_DECISION_USER_HELP,
             _ADMIN_ROLE_HELP,
         ],
