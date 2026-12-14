@@ -969,7 +969,8 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertEqual(json.loads(output), {"threadId": THREAD, "state": "Idle", "reply": "The tag is there."})
         self.assertNotIn("approval", errors)
 
-        # A message sent during the run, which the agent hasn't answered yet, doesn't change that.
+        # Assumed, not seen live: a message sent during the run, which the agent hasn't answered yet, doesn't change
+        # that.
         later = _message("User", "And then?")
         self._route("GET", MESSAGES, _thread_states(
             *[("PendingApproval", [user, running, later])] * 90, ("Processing", [user, ran, later]),

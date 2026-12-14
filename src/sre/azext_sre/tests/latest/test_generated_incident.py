@@ -81,7 +81,7 @@ class IncidentCommandTests(AgentApiTestCase):
     def test_show_finds_the_incident_by_its_id(self):
         self._route("GET", THREADS, (200, {"value": [_incident(THREAD, "O'Neil-7")]}))
         self.assertEqual(self._invoke("show", "--incident-id", "O'Neil-7", group="incident"), _incident(THREAD, "O'Neil-7"))
-        # Without top, the service returns every thread the filter matches.
+        # The CLI command sends no top.
         self.assertEqual(self._calls(), [("GET", THREADS, {
             "orderby": ["modifiedTimestamp desc"], "filter": ["source eq 'Incident' and incidentId eq 'O''Neil-7'"]})])
 

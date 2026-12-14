@@ -197,8 +197,8 @@ class ApprovalCommandTests(AgentApiTestCase):
         # Approving with your permissions answers once the agent command has run, still saying Running.
         self._route("POST", _command_route("action"), (200, {"status": "Running", "completedTimestamp": "now"}))
         self._route("GET", _command_route("status"), (200, {"id": COMMAND, "status": "Completed"}))
-        # Without the agent-wide oboScope, the agent command's requiredScopes; with it, the oboScope, here another
-        # downstream API's.
+        # Without an oboScope, the agent command's requiredScopes; with one, the oboScope, here another downstream
+        # API's.
         log_analytics = "https://api.loganalytics.io/.default"
         for obo_scope, scope in ((None, ARM), (log_analytics, log_analytics)):
             with self.subTest(obo_scope=obo_scope):
@@ -290,8 +290,10 @@ class ApprovalCommandTests(AgentApiTestCase):
                       f"{THREAD} --approval-id {COMMAND} --use-my-permissions' with the same agent options.", errors)
 
     def test_approve_with_your_permissions_says_when_the_agent_cant_get_them(self):
-        # The service's live answers to the decision with the scope header, for scopes that the agent couldn't get the
-        # caller's permissions for: several at once, a registry's, or the agent API's own.
+        # Answers like the service's to the decision with the scope header: the 200 as a live run got it for a scope
+        # list with a registry's scope, the 401 as a lab run got it for one with the agent API's own scope, and a 400
+        # with Entra ID's AADSTS error, whose message a lab run got for a registry's scope sent alone by hand. The
+        # 400's JSON shape is assumed.
         self._use_a_fake_clock()
         scopes = f"https://management.azure.com/.default,{ARM},https://containerregistry.azure.net/.default"
         self._waiting(_execution(COMMAND, "PendingAuthorization", "az acr repository show -n acr --repository web",
@@ -338,8 +340,9 @@ class ApprovalCommandTests(AgentApiTestCase):
         self.assertIn("The agent's API didn't accept your sign-in (401). Run 'az login' and try again.", errors)
 
     def test_approve_with_your_permissions_reads_again_a_status_that_lags_behind_the_answer(self):
-        # A read right after the answer can still give the status from before the decision. That isn't the agent
-        # saying it couldn't get your permissions, which only an answer of PendingAuthorization says.
+        # In case a read right after the answer still gives the status from before the decision, which no run saw:
+        # that isn't the agent saying the agent command didn't run with your permissions, which only an answer of
+        # PendingAuthorization says.
         self._waiting(_execution(COMMAND, "PendingAuthorization", "az group update -n rg --set tags.a=2",
                                  requiredScopes=ARM))
         self._route("GET", OBO_SCOPE, (200, {"scope": None}))
@@ -606,9 +609,9 @@ class ApprovalCommandTests(AgentApiTestCase):
                 self.assertEqual(self.sleep.call_count, seconds)
 
     def test_approve_waits_10_minutes_in_all_from_the_decision(self):
-        # The service answers a run with your permissions only once it has run the agent command, or found that it
-        # can't get your permissions, so the decision's request can take nearly all of approve's 10 minutes, or time
-        # out. The wait for the agent command's status after it gets only what's left of them.
+        # In the live runs, the service answered a run with your permissions only after it had run the agent command,
+        # or with an answer that it hadn't, so the decision's request can take nearly all of approve's 10 minutes, or
+        # time out. The wait for the agent command's status after it gets only what's left of them.
         self._waiting(_execution(COMMAND, "PendingAuthorization", "az group wait -n rg", requiredScopes=ARM))
         self._route("GET", OBO_SCOPE, (200, {"scope": None}))
         clock = self._use_a_fake_clock()

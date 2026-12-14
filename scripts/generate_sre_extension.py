@@ -260,8 +260,8 @@ DATA_PLANE_GROUP_HELP = {
     ("sre", "approval"): {
         "short": "Approve or reject the agent commands an SRE Agent waits to run.",
         "lines": [
-            "In review mode, the agent can ask before it runs an agent command, such as an Azure CLI, kubectl or "
-            "psql call that changes resources. These CLI commands call the agent's own API, so the agent must be "
+            "In review mode, the agent can ask before it runs an agent command, such as an Azure CLI or kubectl "
+            "call that changes resources. These CLI commands call the agent's own API, so the agent must be "
             "running and you need an SRE Agent role on it. Listing takes any SRE Agent role; approving or rejecting "
             f"takes {_ADMIN_ROLES}. " + _AGENT_URL_HELP,
         ],
@@ -358,15 +358,15 @@ DATA_PLANE_COMMAND_HELP = {
             f"{_TEXT.NOT_STARTED_SECONDS} seconds or is still running {_APPROVAL_WAIT_MINUTES} minutes after the "
             "decision was sent, it exits with an error that names the agent command's status; for "
             "PendingAuthorization, the error gives the CLI command that approves it with --use-my-permissions. If the "
-            "agent can't get your permissions for the agent command, as for a scope its app isn't allowed to ask for, "
-            "the error says so: approving it again won't help, so reject it or give the agent's own identity the "
-            "permission instead.",
+            "service answers that the agent command didn't run with your permissions, as for a scope its app isn't "
+            "allowed to ask for, the error says so: approving it again won't help, so reject it or give the agent's "
+            "own identity the permission instead.",
             _ADMIN_ROLE_HELP,
         ],
     },
     ("sre", "approval", "show-obo-scope"): {
-        "short": "Show the agent-wide scope, if any, for running an agent command with your permissions. Called by "
-                 "'sre approval approve'.",
+        "short": "Show the scope, if any, that the agent's oboScope route gives for running an agent command with "
+                 "your permissions. Called by 'sre approval approve'.",
     },
 }
 DATA_PLANE_EXAMPLES = {

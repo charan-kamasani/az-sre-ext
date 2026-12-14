@@ -18,7 +18,7 @@ from azure.cli.core.aaz import *
 class __CMDGroup(AAZCommandGroup):
     """Approve or reject the agent commands an SRE Agent waits to run.
 
-    In review mode, the agent can ask before it runs an agent command, such as an Azure CLI, kubectl or psql call that changes resources. These CLI commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it. Listing takes any SRE Agent role; approving or rejecting takes Administrator. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
+    In review mode, the agent can ask before it runs an agent command, such as an Azure CLI or kubectl call that changes resources. These CLI commands call the agent's own API, so the agent must be running and you need an SRE Agent role on it. Listing takes any SRE Agent role; approving or rejecting takes Administrator. For an agent outside your subscription, pass its endpoint with --agent-url instead of --resource-group and --agent-name.
     """
     pass
 

@@ -665,9 +665,10 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
             while True:
                 progress.add(message="Waiting for the agent")
                 _, state = self._messages_page(0, 0)
-                # An agent command waiting for a decision, or one that runs, can be anywhere in the thread, as
-                # 'thread send' and 'approval list' find it. So while the thread reads PendingApproval, read all of it.
-                # The reply still starts after the last user message.
+                # An agent command waiting for a decision, or one that runs, may be anywhere in the thread, as
+                # 'thread send' and 'approval list' look for it, although the runs saw them only after the last user
+                # message. So while the thread reads PendingApproval, read all of it. The reply still starts after
+                # the last user message.
                 whole = self._list_messages() if state == "PendingApproval" else None
                 # Until the agent starts on a message just sent, the state can still be Idle, or the Waiting or
                 # PendingApproval from before. So the run is over only after Processing, or once it has answered. While
@@ -786,8 +787,9 @@ class _ThreadState(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMe
     """Not registered: a thread's state and, while it waits for an approval, its messages. 'thread send' runs it to
     name the agent commands and tool calls its message would cancel. 'approval list' runs _ThreadStateAndMessages to
     list the agent commands. Like 'thread wait', both look for them in every message, not only since the last user
-    message. An agent command with status Pending or PendingAuthorization waits for a decision wherever it is in the
-    thread, and 'approval approve' and 'reject' find one in any message."""
+    message. An agent command with status Pending or PendingAuthorization may wait for a decision anywhere in the
+    thread, although the runs saw them only after the last user message, and 'approval approve' and 'reject' find
+    one in any message."""
 
     AZ_NAME = None
     # Whether to read the messages whatever the thread's state.
@@ -933,7 +935,7 @@ class _IncidentFilters:
 class IncidentList(_PagedList, _IncidentFilters, _AgentDataPlaneCommand, _GeneratedThreadList):
     __doc__ = f"""List incidents, most recently active first.
 
-    An incident is a thread whose source is Incident, such as one the agent opened for an alert from its incident platform. --status matches the incident's status on that platform, incidentDetails.incidentStatus in the output, ignoring case. An Azure Monitor incident has none until the agent acknowledges its alert, then acknowledged, and resolved once the alert is resolved. active, new and triggered also match an incident without a status. status.incidentStatus.status can differ, such as new before the agent acknowledges an Azure Monitor alert, or closed for an incident whose status is resolved.
+    An incident is a thread whose source is Incident, such as one the agent opened for an alert from its incident platform. --status matches the incident's status on that platform, incidentDetails.incidentStatus in the output, ignoring case. An Azure Monitor incident has none until the agent acknowledges its alert, if it does; then acknowledged, and resolved once the alert is resolved. active, new and triggered also match an incident without a status. status.incidentStatus.status can differ, such as new before the agent acknowledges an Azure Monitor alert, or closed for an incident whose status is resolved.
     {READ_ROLE_HELP}
 
     :example: List the 10 most recently active incidents
@@ -1057,7 +1059,7 @@ def _approval_item(thread_id, field, execution):
 class ApprovalList(ThreadListNeedsAttention):
     __doc__ = f"""List the agent commands waiting for approval.
 
-    In review mode, the agent can wait for approval before it runs an agent command, such as an Azure CLI, kubectl or psql call that changes resources. This lists the agent commands waiting across the agent, or in one thread with --thread-id. 'az sre approval approve' and 'reject' take an agent command's threadId and id.
+    In review mode, the agent can wait for approval before it runs an agent command, such as an Azure CLI or kubectl call that changes resources. This lists the agent commands waiting across the agent, or in one thread with --thread-id. 'az sre approval approve' and 'reject' take an agent command's threadId and id.
     An agent command with status PendingAuthorization failed with the agent's own identity, such as for lack of a permission, whether it was approved first or, like a read-only agent command, ran without needing approval; approving it runs it once with your permissions. A thread waiting for a tool approval, which isn't an agent command, is named in a warning with the tool; approve or reject that one in the SRE Agent portal.
     {READ_ROLE_HELP}
 
@@ -1231,9 +1233,9 @@ class _DecidesOnCommand(_OnAgentCommand):
         self._decision = {}
         self._unanswered = None
         self._moved = False
-        # The service answers a run with the caller's permissions only once it has run the agent command, or found that
-        # it can't get those permissions, so that request may take all of approve's wait. It answers other decisions at
-        # once, so they keep azure-core's read timeout.
+        # In the live runs, the service answered a run with the caller's permissions only after it had run the agent
+        # command, or with an answer that it hadn't, so that request may take all of approve's wait. It answered other
+        # decisions at once, so they keep azure-core's read timeout.
         options = {"read_timeout": APPROVAL_TIMEOUT_SECONDS} if self._with_your_permissions() else {}
         self._sent_at = time.monotonic()
         try:
@@ -1296,9 +1298,9 @@ class _DecidesOnCommand(_OnAgentCommand):
         status either.
 
         After a decision without an answer, the agent may not have received it. After an answer, a read right after it
-        can still give the status from before the decision. An answer that gives that status itself, such as
-        PendingAuthorization when the agent couldn't get the caller's permissions, settles it, so there's nothing more
-        to wait for."""
+        might still give the status from before the decision, although no run saw that. An answer that gives that
+        status itself, such as PendingAuthorization when the agent command didn't run with the caller's permissions,
+        settles it, so there's nothing more to wait for."""
         return not self._moved and self._decision.get("status") != self._status_before
 
     def _outcome(self):
@@ -1394,8 +1396,9 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
         _ask(question, f"{why} To approve it without the question, use --use-my-permissions.")
 
     def _cant_authorize(self, answer):
-        """The error for an agent command that the agent couldn't get the caller's permissions for, as the service
-        answered, such as for a scope its app isn't allowed to ask for: approving it again would fail the same way."""
+        """The error for an agent command that didn't run with the caller's permissions, as the service answered,
+        such as for a scope list with one that the agent's app isn't allowed to ask for. Approving it again got the
+        same answer in a lab run, so the error says that won't help."""
         thread_id = _arg_value(self.ctx.args.thread_id)
         approval_id = _arg_value(self.ctx.args.approval_id)
         return CLIError(
@@ -1406,9 +1409,9 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
             "agent's own identity the permission the agent command needs.")
 
     def _general_error(self, status, message, page):
-        # With the scope header, a 401, or a 400 with Entra ID's AADSTS error, means that the agent couldn't get the
-        # caller's permissions for that scope, not that the caller's sign-in failed: the requests before the decision,
-        # with the same token, succeeded.
+        # With the scope header, the CLI takes a 401, or a 400 with Entra ID's AADSTS error, to mean that the agent
+        # couldn't get the caller's permissions for that scope, not that the caller's sign-in failed: in the lab runs,
+        # the requests before the decision, with the same token, succeeded.
         if self._with_your_permissions() and (status == 401 or (status == 400 and "AADSTS" in (message or ""))):
             return self._cant_authorize(f"{status}: {_shown((message or 'no details').split(' Trace ID:')[0])}")
         return super()._general_error(status, message, page)
@@ -1425,8 +1428,7 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
 
         Unlike reject, it reads the agent command's status even after an answer. In a live check, the answer to a run
         with the caller's permissions said Running, although the run had already finished. And an answer that says
-        PendingAuthorization ends the wait at once, since it shows that the agent couldn't get the caller's
-        permissions."""
+        PendingAuthorization ends the wait at once: the agent command didn't run with the caller's permissions."""
         start = time.monotonic()
         deadline = self._sent_at + APPROVAL_TIMEOUT_SECONDS
         started = False

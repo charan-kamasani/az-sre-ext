@@ -20,9 +20,8 @@ THREAD_FILTER_FIELDS = "source, title, id, incidentId, incidentStatus, threadOri
 
 # How long, in seconds, 'approval approve' waits in all, from sending the decision until the approved agent command
 # has run; its help gives it in minutes. In the live runs, the service answered a decision that runs the agent command
-# with the caller's permissions only after it had run the agent command, or found that it couldn't get those
-# permissions, so that request's read timeout is the same, and the wait for the agent command's status after it gets
-# what's left.
+# with the caller's permissions only after it had run the agent command, or with an answer that it hadn't, so that
+# request's read timeout is the same, and the wait for the agent command's status after it gets what's left.
 APPROVAL_TIMEOUT_SECONDS = 600
 
 # How long, in seconds, the CLI commands wait for something that usually happens within seconds:

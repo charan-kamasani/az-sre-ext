@@ -168,7 +168,7 @@ model StatusCount {
 // The message fields that hold agent commands. Each kind's routes are under /api/v1/{executionType}. The action route
 // answered 405 for other execution fields of a message, mcpToolExecution and genevaActionExecution, as for a made-up
 // kind (see docs/data-plane-commands.md).
-/** The kinds of agent command that can wait for approval in review mode. */
+/** The kinds of agent command that can wait for approval in review mode. Waiting azCliExecution and kubectlExecution agent commands were seen; a waiting psqlExecution one is to confirm live. */
 union ExecutionType {
   "azCliExecution",
   "kubectlExecution",
@@ -206,7 +206,7 @@ model ExecutionActionRequest {
 model ExecutionActionResult {
   status?: string;
 
-  /** Seen with status PendingAuthorization after a run with the caller's permissions: additional-scope-required, when the agent couldn't get those permissions for the scope. */
+  /** Seen with status PendingAuthorization after a run with the caller's permissions: additional-scope-required, when the command didn't run. docs/data-plane-commands.md gives the scopes that got it. */
   reason?: string;
 
   ...Record<unknown>;
@@ -368,7 +368,7 @@ interface Executions {
   ): Execution | ErrorResponse;
 
   /**
-   * Approve (run) or reject (cancel) an agent command waiting for approval. Approving a Pending command runs it with the agent's own identity, in the background. If that identity can't run it, its status becomes PendingAuthorization; approving it again with the x-sreagent-obo-scope header runs it with the caller's permissions, and returns when the command has finished. When the agent can't get the caller's permissions for that scope, the command doesn't run, and it returns 200 with {"status": "PendingAuthorization", "reason": "additional-scope-required"}, after about 43 seconds in a live run, or 401, or 400 with an Entra ID AADSTS error, although the caller's sign-in is valid. The answer's status can lag: after a run with the caller's permissions it said Running although the run had finished, so after a run, read /status for the result. A cancel's answer said Cancelled, as /status did after it. A missing command returns 404 with {"error": "..."}.
+   * Approve (run) or reject (cancel) an agent command waiting for approval. Approving a Pending command runs it with the agent's own identity, in the background. If that identity can't run it, its status becomes PendingAuthorization; approving it again with the x-sreagent-obo-scope header runs it with the caller's permissions. In the live runs, that call returned when the command had finished, after about 40 seconds, and for a run longer than about 100 seconds a gateway answered 504 while the command ran on. For some scope lists, the command didn't run, and the call returned 200 with {"status": "PendingAuthorization", "reason": "additional-scope-required"}, after about 43 seconds in a live run, or 401, although the caller's sign-in was valid; a scope sent alone by hand got 400 with an Entra ID AADSTS error. docs/data-plane-commands.md gives the scopes. The answer's status can lag: after a run with the caller's permissions it said Running although the run had finished, so after a run, read /status for the result. A cancel's answer said Cancelled, as /status did after it. A missing command returns 404 with {"error": "..."}.
    * @returns The command's status, which can lag behind /status after a run.
    * @errors An error. See the service description for the shapes the service really returns.
    */
