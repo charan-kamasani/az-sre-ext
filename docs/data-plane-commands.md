@@ -689,7 +689,10 @@ REST for agent commands (confirmed):
 - `POST /api/v1/{executionType}/{threadId}/{executionId}/action` with
   `{"action": "run" or "cancel", "user": "<caller's object ID>"}`. `user` is required, but the
   service records the caller from the token. The CLI reads the object ID from the token it sends
-  to the agent.
+  to the agent. In the API checks on Nov 30, with an agent command ID that didn't exist, it
+  answered 404 `{"error": "Execution not found"}` for `azCliExecution`, `kubectlExecution` and
+  `psqlExecution`, and 405 with no body for `mcpToolExecution` and `genevaActionExecution`, other
+  execution fields of a message, as for a made-up kind. Those checks sent the kinds in lower case.
 - **Reject** (`cancel`) returns 200 `{"status": "Cancelled", "cancelledBy", "cancelledById",
   "cancelledTimestamp"}`, and the agent replies that the request was denied. The agent command's tag
   write never happened in the live check. `reject` takes the status from that answer and prints the

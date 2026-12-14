@@ -165,8 +165,9 @@ model StatusCount {
   ...Record<unknown>;
 }
 
-// The message fields that hold agent commands. Each kind's routes are under /api/v1/{executionType}; the other
-// execution fields of a message, such as mcpToolExecution, have no action route (405 in the live checks).
+// The message fields that hold agent commands. Each kind's routes are under /api/v1/{executionType}. The action route
+// answered 405 for other execution fields of a message, mcpToolExecution and genevaActionExecution, as for a made-up
+// kind (see docs/data-plane-commands.md).
 /** The kinds of agent command that can wait for approval in review mode. */
 union ExecutionType {
   "azCliExecution",
@@ -340,11 +341,12 @@ interface ThreadMessages {
   } | ErrorResponse;
 }
 
-// The bodies, the x-sreagent-obo-scope header, the status codes and the response shapes were checked against a
-// running agent on 2026-11-30. That the agent's identity runs a command first, and the caller's permissions only once
-// someone approves running it with them, matches https://learn.microsoft.com/azure/sre-agent/permissions. A command
-// that the agent's identity couldn't run waits for that approval with status PendingAuthorization, whether it was
-// approved first or, like a read-only command, ran without needing approval.
+// docs/data-plane-commands.md records the runs against agents that showed these routes' bodies, the
+// x-sreagent-obo-scope header, their status codes and their response shapes. That the agent's identity runs a command
+// first, and the caller's permissions only once someone approves running it with them, matches
+// https://learn.microsoft.com/azure/sre-agent/permissions. A command that the agent's identity couldn't run waits for
+// that approval with status PendingAuthorization, whether it was approved first or, like a read-only command, ran
+// without needing approval.
 @route("/api/v1/{executionType}/{threadId}/{executionId}")
 interface Executions {
   /**
