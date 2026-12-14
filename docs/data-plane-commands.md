@@ -7,8 +7,9 @@ memory and run history. They ship in the same `az sre` extension (see
 preview, and need an SRE Agent role on the agent.
 
 28 CLI commands are planned: 13 in phase 1, 10 in phase 2 and 5 in phase 3. The 13 phase 1 CLI
-commands, marked **Built** below, are implemented, and live-verified except the changes since a
-live run on 2026-12-11, which [Still open](#still-open) lists for the next live run. Eight are
+commands, marked **Built** below, are implemented. They're live-verified up to e18550e
+(2026-12-11); the changes since have run offline only, and [Still open](#still-open) lists them
+for the next live run. Eight are
 generated from the provisional TypeSpec description under
 [`specification/app/data-plane`](../specification/README.md#agent-data-plane-provisional): six
 `thread` CLI commands, `incident count` and `approval approve`. The other five, `thread wait`,
