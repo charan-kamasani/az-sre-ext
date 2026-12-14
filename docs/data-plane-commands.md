@@ -998,26 +998,22 @@ the earlier commands at tag `data-plane-thread-incident`.
    `approval`). `az vm run-command invoke` waited even with a read-only script. Whether that's the
    rule isn't known, so the `approval` help says only that the agent can ask before it runs an
    agent command, such as an Azure CLI, kubectl or psql call that changes resources.
-6. **What changed after the live run on Dec 11 has run offline only:** that run used a build of
-   the changes up to then. Each check it made matched this plan: the warnings from
-   `thread create`, `send` and `wait` for a tool approval and for an agent command's
-   authorization; `approve --use-my-permissions` when the agent can't get the scopes, which sent
-   the decision once and failed on the agent's answer, saying that approving it again won't help;
-   `approve` when the decision got a gateway's 504, which then read the status and exited 1 for
-   `Failed` and 0 for `Completed`; `reject` taking its status from the agent's answer; and
-   `incident show` with an alert's GUID in upper case and with its resource ID. It also found that
-   a thread reads `PendingApproval` for as long as an approved agent command runs, so
-   `thread wait` stopped, and `send` asked, after 60 seconds of a long run (see `thread wait`). The
-   next live run should check:
-   - `thread wait` and `send` while an approved agent command runs for longer than 60 seconds, and
+6. **What changed after e18550e has run offline only:** the last live run used a build of e18550e.
+   Its report is in two PR comments: [the run, check by check][run-checks], and
+   [the bug it found][run-bug]. The next live run should check:
+   - `thread wait` while an approved agent command runs for longer than 60 seconds, and
      `thread wait --timeout` on a thread that reads `PendingApproval` with nothing waiting;
+   - `thread send` while an approved agent command runs, and what the agent then does with the
+     message, which no run recorded;
    - `approve --use-my-permissions` for an agent command that runs for longer than the gateway
      waits, which should stop 10 minutes after the decision was sent, and `approve` and `reject`
      with `--approval-id` in upper case;
-   - what the run couldn't produce: a `/status` that still reads `PendingAuthorization` right after
-     an answer of `Running`, and a rejection without an answer, since the service answered each
-     cancel within about 2 seconds;
+   - what the last run couldn't produce: a `/status` that still reads `PendingAuthorization` right
+     after an answer of `Running`, and a rejection without an answer;
    - `incident show` with an alert's resource ID under a resource inside a group.
+
+[run-checks]: https://github.com/charan-kamasani/az-sre-ext/pull/99#issuecomment-7637654163
+[run-bug]: https://github.com/charan-kamasani/az-sre-ext/pull/99#issuecomment-7637655043
 
 ## How the commands are built
 
