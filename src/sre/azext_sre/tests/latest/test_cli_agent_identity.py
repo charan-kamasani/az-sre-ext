@@ -82,6 +82,13 @@ def _strip_write_only(agent):
     return view
 
 
+# More requests than any test sends. A loop in a CLI command that doesn't stop would otherwise spin on the fake's
+# answers, which repeat, until something killed the run; past this, the test fails instead. It's an Exception,
+# unlike the agent API fake's _RunawayLoop, since AAZ's LRO poller sends a long-running operation's requests on a
+# thread of its own, and gives the CLI command only an Exception that one raises.
+MAX_REQUESTS = 1000
+
+
 class FakeArm:
     """In-memory Microsoft.App/agents and user-assigned identities."""
 
@@ -94,6 +101,7 @@ class FakeArm:
     def __init__(self):
         self.resources = {}
         self.requests = []
+        self.request_count = 0
         self.injected = []
         self.operations = {}
         self.lro_statuses = ["InProgress", "Succeeded"]
@@ -153,6 +161,9 @@ class FakeArm:
     # ---- transport -----------------------------------------------------------------------
     def send(self, adapter, request, **kwargs):
         del adapter
+        self.request_count += 1
+        if self.request_count > MAX_REQUESTS:
+            raise AssertionError(f"A CLI command sent more than {MAX_REQUESTS} requests.")
         url = urlparse(request.url)
         if url.hostname == "myagent.abc.swedencentral.azuresre.ai":
             self.requests.append((request.method, url.path, None, None))

@@ -20,6 +20,12 @@ from azure.cli.core import get_default_cli
 from azure.cli.core.extension import DevExtension
 from knack.util import CLIError
 
+# More requests than any test sends. A loop in a CLI command that doesn't stop would otherwise spin on the fake's
+# answers, which repeat, until something killed the run; past this, the test fails instead. It's an Exception,
+# unlike the agent API fake's _RunawayLoop, since AAZ's LRO poller sends a long-running operation's requests on a
+# thread of its own, and gives the CLI command only an Exception that one raises.
+MAX_REQUESTS = 1000
+
 
 class ManagedResourceIdentityCliTests(unittest.TestCase):
     SYSTEM_PRINCIPAL = "11111111-1111-1111-1111-111111111111"
@@ -107,6 +113,7 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         # When set, the operation stays InProgress until the event is set.
         self.update_gate = None
         self.unexpected_requests = []
+        self.request_count = 0
 
     def tearDown(self):
         self.assertEqual(self.unexpected_requests, [], "A CLI command made a request the fake doesn't model.")
@@ -139,6 +146,9 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
         has ended. The 202 and the statuses follow a live check's. A 202 with only Location, and a status check that
         fails first, which no run recorded, are there for the tests that ask for them. The operation's last status
         repeats."""
+        self.request_count += 1
+        if self.request_count > MAX_REQUESTS:
+            raise AssertionError(f"A CLI command sent more than {MAX_REQUESTS} requests.")
         url = urlsplit(request.url)
         if url.hostname == "management.azure.com" and request.method == "PATCH" and url.path == self.AGENT_ID:
             return self._update_agent(request)
@@ -152,8 +162,6 @@ class ManagedResourceIdentityCliTests(unittest.TestCase):
                 return self._reply(request, 503, {"error": {"code": "ServiceUnavailable", "message": "Try again."}})
             statuses, configuration = self.operation
             if self.update_gate is not None and not self.update_gate.is_set():
-                if len(self.status_checks) > 3000:
-                    raise AssertionError("The CLI command kept waiting for the agent's update.")
                 self.update_gate.wait(0.01)
                 status = "InProgress"
             else:
