@@ -2974,6 +2974,9 @@ class ConnectorList(_GeneratedConnectorList):
         "--data-connector-type Mcp --github true' (or --mcp-endpoint/"
         "--file-path for other connector types)."
     )
+    # Whether an empty list gets EMPTY_GUIDANCE. 'knowledge list', which runs
+    # this CLI command, turns it off while it does, and gives its own advice.
+    give_empty_guidance = True
 
     def _output(self, *args, **kwargs):
         # The generated List is paginated (AZ_SUPPORT_PAGINATION), so
@@ -2984,7 +2987,7 @@ class ConnectorList(_GeneratedConnectorList):
         value, next_link = super()._output(*args, **kwargs)
         if isinstance(value, list):
             value = [_annotate_connector_consent_status(item) for item in value]
-        if not value and not next_link:
+        if not value and not next_link and self.give_empty_guidance:
             logger.warning(self.EMPTY_GUIDANCE)
         return value, next_link
 
@@ -4486,17 +4489,14 @@ class KnowledgeList(AAZCommand):
         invoke = partial(_cli_invoke, self.cli_ctx)
 
         # 'connector list' advises adding a connector when the agent has none; this CLI command gives its own advice.
-        def skip_connector_advice(record):
-            return record.msg != ConnectorList.EMPTY_GUIDANCE
-
-        logger.addFilter(skip_connector_advice)
+        ConnectorList.give_empty_guidance = False
         try:
             result = invoke(
                 "sre", "connector", "list",
                 "--agent-name", agent_name, "--resource-group", resource_group,
             )
         finally:
-            logger.removeFilter(skip_connector_advice)
+            ConnectorList.give_empty_guidance = True
         items = result if isinstance(result, list) else []
         knowledge_items = [
             item for item in items
