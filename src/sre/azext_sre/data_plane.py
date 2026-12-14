@@ -1974,15 +1974,15 @@ def knowledge_files_by_source(cli_ctx, subscription, resource_group, agent_name,
         files = _KnowledgeListMemoryFiles(cli_ctx=cli_ctx)(command_args={
             "subscription": subscription, "resource_group": resource_group, "agent_name": agent_name,
             "prefix": _KNOWLEDGE_FILE_PREFIX})
-        by_source = {}
-        for file in files:
-            source = _knowledge_source(str(file.get("name") or ""), names)
-            if source:
-                by_source.setdefault(source, []).append(file)
-        return by_source
     except Exception as ex:  # pylint: disable=broad-except
         logger.debug("Listing the knowledge sources without their files in the agent's memory: %s", ex)
         return None
+    by_source = {}
+    for file in files:
+        source = _knowledge_source(str(file.get("name") or ""), names)
+        if source:
+            by_source.setdefault(source, []).append(file)
+    return by_source
 
 
 class _ScheduledTaskListIds(_AgentDataPlaneCommand, _GeneratedScheduledTaskListIds):
