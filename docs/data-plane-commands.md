@@ -301,8 +301,9 @@ REST:
     had run, while the thread read `Processing`, got 422.
   - Otherwise, it reads the thread again every second, as `thread wait` does, sends once the state
     changes, and asks only if the thread still reads `PendingApproval` after 60 seconds.
-- Unless `--no-wait` is given, the CLI then waits like `thread wait`. Output as for `create`,
-  including when the wait fails after the message was sent.
+- Unless `--no-wait` is given, the CLI then waits like `thread wait`, except that an approved agent
+  command that runs doesn't count as the agent starting on the message (see `thread wait`). Output
+  as for `create`, including when the wait fails after the message was sent.
 
 ### az sre thread list-messages (built)
 
@@ -355,6 +356,12 @@ REST:
   follows the last user message. It reads the thread from that user message on, and fails if the
   agent hasn't started within 60 seconds. It also assumes that a sent message is listed by the time
   the call that sends it returns, which the live checks are consistent with (to confirm live).
+- In the wait after `create` or `send` sends a message, an approved agent command that runs
+  doesn't count as the agent starting on the message, since it may have started before it, as when
+  `send` sends during a run. The CLI keeps waiting while it runs, for up to 3600 seconds in all, as
+  `thread wait` does by default, and then as after any message just sent: until the thread reads
+  `Processing` or the agent has answered, with 60 seconds from the end of the run for the agent to
+  start. What the thread reads after a message sent during a run is to confirm live.
 - States seen: `Processing`, `Idle`, `PendingApproval` (also while an agent command waits for
   authorization) and `Waiting` (the agent asked a question; `thread list-needs-attention` shows it
   pending on `Question`). The API reference also lists `Completed` and `Failed`. Neither has been
@@ -1017,8 +1024,8 @@ the earlier commands at tag `data-plane-thread-incident`.
    [the bug it found][run-bug]. The next live run should check:
    - `thread wait` while an approved agent command runs for longer than 60 seconds, and
      `thread wait --timeout` on a thread that reads `PendingApproval` with nothing waiting;
-   - `thread send` while an approved agent command runs, and what the agent then does with the
-     message, which no run recorded;
+   - `thread send` while an approved agent command runs: what the thread reads after the message,
+     and what the agent then does with it, which no run recorded;
    - `approve --use-my-permissions` for an agent command that runs for longer than the gateway
      waits, which should stop 10 minutes after the decision was sent, and `approve` and `reject`
      with `--approval-id` in upper case;
