@@ -1267,7 +1267,13 @@ noted):
   live. The CLI gives that decision a read timeout of 10 minutes, all of approve's wait, as it does
   for an agent command run with the caller's permissions, since the service may answer it only once
   the call has run. `Approved` and `Cancelled` were answered at once, so they keep azure-core's read
-  timeout.
+  timeout. The CLI also reads that decision's outcome as it reads an agent command's run with the
+  caller's permissions: an answer of 401, or 400 with Entra ID's AADSTS error, the tool approval
+  still `PendingAuthorization` after the decision, or the agent command the agent then starts for
+  the call ending `PendingAuthorization`, means that the agent couldn't get the caller's
+  permissions. So `approve` fails, saying that approving it again won't help, and names the tool
+  approval or that agent command to reject. Whether the service answers that way is to confirm
+  live, with the rest of `Authorized`.
 - A decision that gets no answer or a gateway error is checked as an agent command's is: the CLI
   says so in a warning and reads the record, and fails, saying the agent may not have received the
   decision, only if the record still shows the status it had before once that read's 30 seconds
@@ -1794,6 +1800,8 @@ agent wrote it; opened outside the portal, it doesn't query the agent's connecto
        `thread create --no-wait`'s `threadId`, `thread list-needs-attention`'s table for a tool
        approval, the deletes' questions and their errors without a terminal, and
        `thread rename`'s error for a long title;
+     - the errors of an `Authorized` decision on a tool call, the same as for an agent command run
+       with the caller's permissions (see item 2);
      - a tool approval for a connector's operation set to Ask, such as a Teams post or an Outlook
        email: the tool approvals seen in the live checks and lab runs were for Azure CLI writes and
        a container app restart, while the [handoff guide](portal-cli-handoff.md) now gives

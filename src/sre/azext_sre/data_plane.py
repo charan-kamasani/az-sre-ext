@@ -2018,6 +2018,36 @@ class _NoAnswer(CLIError):
         self.reason = reason
 
 
+def _cant_get_your_permissions(status, message):
+    """Whether the agent's API answered a decision sent with the scope header in a way that the CLI takes to mean that
+    the agent couldn't get the caller's permissions for that scope, not that the caller's sign-in failed: a 401, or a
+    400 with Entra ID's AADSTS error. In the lab runs, the requests before the decision, with the same token,
+    succeeded."""
+    return status == 401 or (status == 400 and "AADSTS" in (message or ""))
+
+
+class _CantGetYourPermissions(CLIError):
+    """The answer to a decision on a tool approval sent with the scope header, when _cant_get_your_permissions holds.
+    'approval approve', which ran the decision with _call, gives the error it gives for the same answer to the
+    decision on an agent command (see ApprovalApprove._general_error)."""
+
+    def __init__(self, status, message):
+        super().__init__(f"The agent couldn't get your permissions ({status}: {message or 'no details'}).")
+        self.status = status
+        self.message = message
+
+
+def _decision_options(with_your_permissions):
+    """The options of the request that sends a decision. In the live runs, the service answered a decision that runs an
+    agent command with the caller's permissions only after it had run the agent command, or with an answer that it
+    hadn't, and for an agent command that ran longer than about 100 seconds, a gateway answered 504 while it ran on. So
+    that request may take all of approve's wait. A decision that runs a tool call with the caller's permissions
+    (Authorized) gets the same read timeout, since the service may answer it the same way; no live check has seen a
+    tool approval that waits for authorization. The service answered the other decisions at once, so they keep
+    azure-core's read timeout."""
+    return {"read_timeout": APPROVAL_TIMEOUT_SECONDS} if with_your_permissions else {}
+
+
 class _ApprovalDecide(_AgentDataPlaneCommand, _GeneratedApprovalDecide):
     """Not registered: 'approval approve' and 'reject' run it to decide a tool approval. aaz-dev gives the decision's
     body, an open-ended object, no options, so this takes them."""
@@ -2043,12 +2073,7 @@ class _ApprovalDecide(_AgentDataPlaneCommand, _GeneratedApprovalDecide):
 
     def _execute_operations(self):
         self.pre_operations()
-        # A decision that sends the scope header, Authorized, runs the tool call with the caller's permissions. The
-        # service may answer it only once the call has run, as it does for an agent command, so its read timeout is all
-        # of approve's wait. No live check has seen such a tool approval. The service answered the other decisions at
-        # once, so they keep azure-core's read timeout.
-        options = {"read_timeout": APPROVAL_TIMEOUT_SECONDS} if _arg_value(self.ctx.args.x_sreagent_obo_scope) else {}
-        self.ApprovalsDecide(ctx=self.ctx)(**options)
+        self.ApprovalsDecide(ctx=self.ctx)(**_decision_options(bool(_arg_value(self.ctx.args.x_sreagent_obo_scope))))
         self.post_operations()
 
     def _general_error(self, status, message, page):
@@ -2056,6 +2081,8 @@ class _ApprovalDecide(_AgentDataPlaneCommand, _GeneratedApprovalDecide):
             # The gateway in front of the agent gave up, which can happen after the agent got the decision, so
             # 'approval approve' and 'reject' check the tool approval's status instead.
             return _NoAnswer(f"{status}: {message or 'no details'}")
+        if _arg_value(self.ctx.args.x_sreagent_obo_scope) and _cant_get_your_permissions(status, message):
+            return _CantGetYourPermissions(status, message)
         return super()._general_error(status, message, page)
 
     def _not_found(self, message):
@@ -2176,8 +2203,9 @@ class _DecidesOnCommand(_OnApproval):  # pylint: disable=too-many-instance-attri
                                     self._command[1] if self._command else _arg_value(self.ctx.args.approval_id))
 
     def _with_your_permissions(self):
-        """Whether the decision asks to run the agent command with the caller's permissions, as for an agent command
-        waiting for authorization."""
+        """Whether the decision asks to run the agent command or tool call with the caller's permissions, as for one
+        waiting for authorization. For a tool call, _ApprovalDecide sends the scope header with the decision, and
+        _prepare_tool_call sets it here too, so that both kinds get the same errors."""
         return bool(_arg_value(self.ctx.args.x_sreagent_obo_scope))
 
     def _execute_operations(self):
@@ -2187,11 +2215,7 @@ class _DecidesOnCommand(_OnApproval):  # pylint: disable=too-many-instance-attri
         self._decision = {}
         self._unanswered = None
         self._moved = False
-        # In the live runs, the service answered a run with the caller's permissions only after it had run the agent
-        # command, or with an answer that it hadn't, and for an agent command that ran longer than about 100 seconds,
-        # a gateway answered 504 while it ran on. So that request may take all of approve's wait. The service answered
-        # other decisions at once, so they keep azure-core's read timeout.
-        options = {"read_timeout": APPROVAL_TIMEOUT_SECONDS} if self._with_your_permissions() else {}
+        options = _decision_options(self._with_your_permissions())
         self._sent_at = time.monotonic()
         try:
             if self._tool_approval is not None:
@@ -2208,6 +2232,8 @@ class _DecidesOnCommand(_OnApproval):  # pylint: disable=too-many-instance-attri
             self._unanswered = str(ex)
         except _NoAnswer as ex:
             self._unanswered = ex.reason
+        except _CantGetYourPermissions as ex:
+            raise self._general_error(ex.status, ex.message, False) from ex
         except HttpResponseError as ex:
             status = getattr(ex.response, "status_code", None)
             if status not in agent_api.GATEWAY_STATUSES:
@@ -2437,6 +2463,9 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
             f"permissions, for {_shown(scope)}, because the agent's own identity can't make it.",
             f"The agent's own identity can't make this tool call in thread '{thread_id}': {call}.{note} Approving "
             f"makes it once with your own Azure permissions, for {_shown(scope)}. Approve it?")
+        # The decision sends the header (see _ApprovalDecide). It's set here too, so that the errors after a run with
+        # your permissions are those of an agent command (see _with_your_permissions).
+        self.ctx.args.x_sreagent_obo_scope = scope
         return {"decision": "Authorized", "x_sreagent_obo_scope": scope}
 
     def _ask_to_use_my_permissions(self, why, question):
@@ -2451,23 +2480,34 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
         _ask(question, f"{why} To approve it without the question, use --use-my-permissions.")
 
     def _cant_authorize(self, answer):
-        """The error for an agent command that didn't run with the caller's permissions, as the service answered,
-        such as for a scope list with one that the agent's app isn't allowed to ask for. Approving it again got the
-        same answer in a lab run, so the error says that won't help."""
+        """The error for an agent command or tool call that didn't run with the caller's permissions, as the service
+        answered, such as for a scope list with one that the agent's app isn't allowed to ask for. Approving it again
+        got the same answer in a lab run, so the error says that won't help. For a tool call, it names the agent command
+        the agent started for the call, once there is one, or else the tool approval."""
         thread_id = _arg_value(self.ctx.args.thread_id)
         approval_id = _arg_value(self.ctx.args.approval_id)
+        if self._tool_approval is None:
+            what, needs, reject_id = f"run agent command '{approval_id}'", "the agent command", approval_id
+        elif self._command is None:
+            what, needs, reject_id = f"make the call of tool approval '{approval_id}'", "the call", approval_id
+        else:
+            what = f"run agent command '{self._command[1]}', which it started for tool approval '{approval_id}',"
+            needs, reject_id = "the agent command", self._command[1]
         return CLIError(
-            f"The agent couldn't run agent command '{approval_id}' in thread '{thread_id}' with your permissions "
-            f"({answer}): it needs permissions for {_shown(_arg_value(self.ctx.args.x_sreagent_obo_scope))} that the "
-            "agent couldn't get with your sign-in, so approving it again won't help. Reject it with 'az sre approval "
-            f"reject --thread-id {thread_id} --approval-id {approval_id}' with the same agent options, or give the "
-            "agent's own identity the permission the agent command needs.")
+            f"The agent couldn't {what} in thread '{thread_id}' with your permissions ({answer}): it needs permissions "
+            f"for {_shown(_arg_value(self.ctx.args.x_sreagent_obo_scope))} that the agent couldn't get with your "
+            f"sign-in, so approving it again won't help. Reject it with 'az sre approval reject --thread-id "
+            f"{thread_id} --approval-id {reject_id}' with the same agent options, or give the agent's own identity the "
+            f"permission {needs} needs.")
+
+    def _cant_authorize_after(self, status):
+        """_cant_authorize for a status the decision left: PendingAuthorization after a run with the caller's
+        permissions, with the reason the agent's answer gave, if any."""
+        reason = self._decision.get("reason")
+        return self._cant_authorize(f"{status}: {_shown(reason)}" if reason else status)
 
     def _general_error(self, status, message, page):
-        # With the scope header, the CLI takes a 401, or a 400 with Entra ID's AADSTS error, to mean that the agent
-        # couldn't get the caller's permissions for that scope, not that the caller's sign-in failed: in the lab runs,
-        # the requests before the decision, with the same token, succeeded.
-        if self._with_your_permissions() and (status == 401 or (status == 400 and "AADSTS" in (message or ""))):
+        if self._with_your_permissions() and _cant_get_your_permissions(status, message):
             return self._cant_authorize(f"{status}: {_shown((message or 'no details').split(' Trace ID:')[0])}")
         return super()._general_error(status, message, page)
 
@@ -2549,19 +2589,24 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
         Approved, or Authorized for one that waited for authorization, and one with a command field must have started
         an agent command. Each error names the status, and adds what fits it:
         - after a decision without an answer, when the status didn't move: _DecidesOnCommand._report's error;
+        - a tool approval still PendingAuthorization after a decision that runs the call with the caller's permissions:
+          why approving it again can't work, as for an agent command;
         - a tool approval with another status: how to check on it;
         - a tool call with a command field, when no agent command for it appeared: why the CLI can't tell whether it
           ran;
         - when the wait timed out: the last status read, and whether the agent command had started;
         - PendingAuthorization after a run with the agent's identity: how to approve it with the caller's permissions,
           as 'thread wait' says how to answer the agent;
-        - PendingAuthorization after a run with the caller's permissions: why approving it again can't work;
+        - PendingAuthorization after a run with the caller's permissions, including the agent command the agent
+          started for a tool call approved that way: why approving it again can't work;
         - any other status, such as Failed or Cancelled: the agent command's error, when it has one."""
         super()._report(done)
         thread_id = _arg_value(self.ctx.args.thread_id)
         if self._tool_approval is not None:
             if self._command is None:
                 status = self._result.get("status")
+                if status == "PendingAuthorization" and self._with_your_permissions():
+                    raise self._cant_authorize_after(status)
                 if status not in ("Approved", "Authorized"):
                     raise CLIError(f"{done}, but the tool approval's status is {status}, so the approval hasn't taken "
                                    f"effect. {self._see_status()}")
@@ -2583,8 +2628,7 @@ class ApprovalApprove(_DecidesOnCommand, _AgentDataPlaneCommand, _GeneratedAppro
                            f"seconds{started}. {self._see_status()}")
         if status == "PendingAuthorization":
             if self._with_your_permissions():
-                reason = self._decision.get("reason")
-                raise self._cant_authorize(f"PendingAuthorization: {_shown(reason)}" if reason else status)
+                raise self._cant_authorize_after(status)
             scopes = execution.get("requiredScopes")
             for_scopes = f", for {_shown(scopes)}" if scopes else ""
             raise CLIError(

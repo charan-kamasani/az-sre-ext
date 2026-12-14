@@ -853,20 +853,51 @@ class ApprovalCommandTests(AgentApiTestCase):
         # As for an agent command, a run with your permissions may take all of approve's wait.
         self.assertEqual(self._read_timeouts()[0], 600)
 
-    def test_approve_doesnt_wait_when_the_answer_keeps_the_tool_approvals_status(self):
-        # As for an agent command, an answer that gives the status from before the decision shows that it hasn't moved,
-        # as when the agent couldn't get your permissions. So approve reads the record once, rather than for
-        # DECISION_SECONDS. No tool approval waiting for authorization was seen live.
+    def test_approving_a_tool_call_with_your_permissions_says_when_the_agent_cant_get_them(self):
+        # As for an agent command: with the scope header, a 401, or a 400 with Entra ID's AADSTS error, means that the
+        # agent couldn't get your permissions, not that your sign-in failed. No live check has seen a tool approval
+        # that waits for authorization, so the answers are those an agent command's run got.
+        approve = ("approve", "-t", THREAD, "--approval-id", TOOL_APPROVAL, "--use-my-permissions")
         self._use_a_fake_clock()
         self._route("GET", OBO_SCOPE, (200, {"scope": None}))
-        self._route("POST", DECISION, (200, {"status": "PendingAuthorization"}))
         self._route("GET", MESSAGES, _tool_call_messages(_tool_record("PendingAuthorization")))
-        code, output, errors = self._run("approve", "-t", THREAD, "--approval-id", TOOL_APPROVAL,
-                                         "--use-my-permissions", group="approval")
+        unauthorized = {"title": "Unauthorized", "status": 401}
+        entra = {"error": {"code": "invalid_request",
+                           "message": "AADSTS65002: Consent must be configured via preauthorization. Trace ID: 0a1b2c3d"}}
+        prefix = (f"The agent couldn't make the call of tool approval '{TOOL_APPROVAL}' in thread '{THREAD}' with your "
+                  "permissions")
+        rest = (f"it needs permissions for {ARM} that the agent couldn't get with your sign-in, so approving it again "
+                "won't help. Reject it with 'az sre approval reject --thread-id {thread} --approval-id {approval}' with "
+                "the same agent options, or give the agent's own identity the permission {needs} needs.")
+        for answer, said in (
+                ((401, unauthorized, "application/problem+json"), "(401: Unauthorized)"),
+                ((400, entra), "(400: invalid_request: AADSTS65002: Consent must be configured via preauthorization.)"),
+                # The tool approval still waits for authorization after the decision, as the answer says.
+                ((200, {"status": "PendingAuthorization"}), "(PendingAuthorization)")):
+            with self.subTest(said=said):
+                self.requests.clear()
+                self.sleep.reset_mock()
+                self._route("POST", DECISION, answer)
+                code, output, errors = self._run(*approve, group="approval")
+                self.assertEqual((code, output), (1, ""), errors)
+                self.assertIn(f"{prefix} {said}: " + rest.format(thread=THREAD, approval=TOOL_APPROVAL, needs="the call"),
+                              errors)
+                self.assertNotIn("az login", errors)
+                self.assertEqual([call[0] for call in self._calls()].count("POST"), 1)
+                # The answer itself says so, so approve doesn't wait for the tool approval's status to move.
+                self.sleep.assert_not_called()
+
+        # The agent command the agent starts for the call that waits for authorization ran with your permissions too.
+        self._route("POST", DECISION, (200, {"status": "Authorized"}))
+        self._route("GET", MESSAGES, _tool_call_messages(_tool_record("PendingAuthorization")), _tool_call_messages(
+            _tool_record("Authorized"), then=[_started("PendingAuthorization", requiredScopes=ARM)]))
+        self._route("GET", STARTED_STATUS, (200, {"id": STARTED, "status": "PendingAuthorization", "requiredScopes": ARM}))
+        code, output, errors = self._run(*approve, group="approval")
         self.assertEqual((code, output), (1, ""), errors)
-        self.assertIn(f"Approved tool approval '{TOOL_APPROVAL}' in thread '{THREAD}', but the tool approval's status "
-                      "is PendingAuthorization, so the approval hasn't taken effect.", errors)
-        self.sleep.assert_not_called()
+        self.assertIn(f"The agent couldn't run agent command '{STARTED}', which it started for tool approval "
+                      f"'{TOOL_APPROVAL}', in thread '{THREAD}' with your permissions (PendingAuthorization): "
+                      + rest.format(thread=THREAD, approval=STARTED, needs="the agent command"), errors)
+        self.assertNotIn("--use-my-permissions' with the same agent options", errors)
 
     def test_approve_of_a_tool_call_exits_0_only_when_its_command_completes(self):
         # Approving the call doesn't run its command field: the agent then runs it as an agent command, which can
