@@ -208,6 +208,9 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    error says that the request may or may not have done it and names the CLI
    command that checks. What the CLI command checks before its request goes in
    `_before_sending`, so that an error there isn't taken for the request's.
+   A new wait can use `_poll`, as `thread cancel` does: it checks every
+   second, with progress, until a check gives a result or the wait's timeout
+   passes.
 5. **Test.** Add offline tests in a `test_generated_<group>.py` next to
    [`test_generated_thread.py`](src/sre/azext_sre/tests/latest/test_generated_thread.py),
    in a subclass of its `AgentApiTestCase`, which runs the real CLI against a

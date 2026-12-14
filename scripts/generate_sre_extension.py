@@ -410,9 +410,10 @@ DATA_PLANE_COMMAND_HELP = {
         "short": "Stop the agent's current run on a thread.",
         "lines": [
             "The agent drops the reply it was writing. The CLI command then checks the thread until the agent has "
-            f"stopped, and prints the thread's ID and its state. It fails if the agent is still working after "
-            f"{_TEXT.CANCEL_SECONDS} seconds. While an approved agent command runs, the thread reads PendingApproval, "
-            "and the CLI command keeps checking. Cancelling a thread the agent isn't working on changes nothing.",
+            "stopped, and prints the thread's ID and its state. It fails if the agent is still working after --timeout "
+            f"seconds, {_TEXT.CANCEL_SECONDS} by default, and names the 'az sre thread wait' that keeps waiting. While "
+            "an approved agent command runs, the thread reads PendingApproval, and the CLI command keeps checking. "
+            "Cancelling a thread the agent isn't working on changes nothing.",
             _WRITE_ROLE_HELP,
         ],
     },

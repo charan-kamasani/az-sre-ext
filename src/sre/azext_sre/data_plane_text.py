@@ -35,8 +35,9 @@ APPROVAL_TIMEOUT_SECONDS = 600
 # The help of 'thread wait', 'thread send' and 'approval approve' gives it.
 NOT_STARTED_SECONDS = 60
 
-# How long, in seconds, 'thread cancel' checks the thread for the agent to stop working on it: while the thread reads
-# Processing, or PendingApproval while an approved agent command runs or with nothing waiting. Its help gives it.
+# The default of 'thread cancel --timeout': how long, in seconds, it checks the thread for the agent to stop working on
+# it, while the thread reads Processing, or PendingApproval while an approved agent command runs or with nothing
+# waiting. Its help gives it.
 CANCEL_SECONDS = 60
 
 # Why 'thread delete' asks first: its question starts with it, and so does its error without a terminal.

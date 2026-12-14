@@ -1331,14 +1331,19 @@ class ThreadCommandTests(AgentApiTestCase):
                          [("POST", f"{THREADS}/{THREAD}/cancel"), ("GET", MESSAGES), ("GET", MESSAGES)])
         self.assertEqual(self._arm_lookups(), 1)
 
-        # It also accepts one that doesn't stop the run.
+        # It also accepts one that doesn't stop the run: the CLI command stops checking after --timeout seconds, 60 by
+        # default, and points to 'thread wait'.
         self._route("GET", MESSAGES, (200, {"value": [], "state": "Processing"}))
         self._use_a_fake_clock()
-        self.sleep.reset_mock()
-        code, _, errors = self._run("cancel", "-t", THREAD)
-        self.assertEqual(code, 1)
-        self.assertIn(f"still working on thread '{THREAD}' 60 seconds after the service accepted the cancel", errors)
-        self.assertEqual(sum(call.args[0] for call in self.sleep.call_args_list), 60)
+        for options, seconds in (((), 60), (("--timeout", "5"), 5)):
+            with self.subTest(options=options):
+                self.sleep.reset_mock()
+                code, _, errors = self._run("cancel", "-t", THREAD, *options)
+                self.assertEqual(code, 1)
+                self.assertIn(f"The agent was still working on thread '{THREAD}' after {seconds} seconds. Run "
+                              f"'az sre thread wait --thread-id {THREAD}' with the same agent options to keep waiting.",
+                              errors)
+                self.assertEqual(sum(call.args[0] for call in self.sleep.call_args_list), seconds)
 
     def test_cancel_counts_an_approved_agent_command_that_runs_as_the_agent_working(self):
         # While an approved agent command runs, the thread reads PendingApproval with nothing waiting for a decision.
@@ -1351,7 +1356,7 @@ class ThreadCommandTests(AgentApiTestCase):
         self._use_a_fake_clock()
         code, _, errors = self._run("cancel", "-t", THREAD)
         self.assertEqual(code, 1)
-        self.assertIn(f"still working on thread '{THREAD}' 60 seconds after the service accepted the cancel", errors)
+        self.assertIn(f"The agent was still working on thread '{THREAD}' after 60 seconds.", errors)
 
     def test_cancel_checks_again_a_thread_that_reads_pending_approval_with_nothing_waiting(self):
         # The agent can go on within about a second, as after an approved agent command has run.
@@ -1360,12 +1365,15 @@ class ThreadCommandTests(AgentApiTestCase):
         self._route("GET", MESSAGES, _thread_states(("PendingApproval", [ran]), ("Processing", []), ("Idle", [])))
         self.assertEqual(self._invoke("cancel", "-t", THREAD), {"threadId": THREAD, "state": "Idle"})
 
-        # A thread that still reads that way after 60 seconds counts as stopped.
+        # A thread that still reads that way at the last check, after --timeout seconds, counts as stopped.
         self._route("GET", MESSAGES, _thread_states(("PendingApproval", [ran])))
         self._use_a_fake_clock()
-        self.sleep.reset_mock()
-        self.assertEqual(self._invoke("cancel", "-t", THREAD), {"threadId": THREAD, "state": "PendingApproval"})
-        self.assertEqual(sum(call.args[0] for call in self.sleep.call_args_list), 60)
+        for options, seconds in (((), 60), (("--timeout", "5"), 5)):
+            with self.subTest(options=options):
+                self.sleep.reset_mock()
+                self.assertEqual(self._invoke("cancel", "-t", THREAD, *options),
+                                 {"threadId": THREAD, "state": "PendingApproval"})
+                self.assertEqual(sum(call.args[0] for call in self.sleep.call_args_list), seconds)
 
     def test_rename_sends_the_title_and_fails_for_a_missing_thread(self):
         self._route("POST", f"{THREADS}/{THREAD}/title", (200, {"id": THREAD, "title": "Checkout latency"}))

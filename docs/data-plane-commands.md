@@ -104,7 +104,7 @@ in bold.
 | | `send` | **`--thread-id`**, **`--message`**, `--no-wait`, `--yes`, `--subagent` | `POST /api/v1/threads/{id}/messages`, then waits like `wait` | Standard User | 1 | **Built** |
 | | `list-messages` | **`--thread-id`**, `--top` (all), `--skip` | `GET /api/v1/threads/{id}/messages` | All four roles | 1 | **Built** |
 | | `wait` | **`--thread-id`**, `--timeout` (3600), `--interval` (1) | Polls `GET /api/v1/threads/{id}/messages` until the agent has answered the last message and `state` isn't `Processing` | All four roles | 1 | **Built** |
-| | `cancel` | **`--thread-id`** | `POST /api/v1/threads/{id}/cancel` | Standard User | 2 | **Built** |
+| | `cancel` | **`--thread-id`**, `--timeout` (60) | `POST /api/v1/threads/{id}/cancel`, then polls the thread's state | Standard User | 2 | **Built** |
 | | `rename` | **`--thread-id`**, **`--title`** | `POST /api/v1/threads/{id}/title` | Standard User | 2 | **Built** |
 | | `delete` | **`--thread-id`**, `--yes` | `DELETE /api/v1/threads/{id}` | Administrator only | 2 | **Built** |
 | `thread hook` | `list` | **`--thread-id`** | `GET /api/v1/threads/{id}/hooks` | All four roles | 3 | Planned |
@@ -548,15 +548,17 @@ Stop the agent's current run on a thread.
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
 | `--thread-id`, `-t` | Yes | | The thread's ID | Path |
+| `--timeout` | No | 60 | Seconds to wait for the agent to stop before giving up, which fails the CLI command | |
 
 REST:
 - `POST /api/v1/threads/{threadId}/cancel` (no body) returns 202 with `"Cancellation in progress"`.
   An idle thread also gets 202, and a missing thread gets 404.
-- A 202 doesn't confirm that the run stopped, so the CLI then checks the thread each second until
-  the agent isn't working on it, and fails if it still is after 60 seconds. The agent works on the
+- A 202 doesn't confirm that the run stopped, so the CLI then checks the thread each second, with
+  progress, until the agent isn't working on it, and fails if it still is after `--timeout`
+  seconds, with an error that names the `thread wait` that keeps waiting. The agent works on the
   thread while it reads `Processing`, and while it reads `PendingApproval` because an approved agent
   command runs (see `thread wait`). A thread that reads `PendingApproval` with nothing waiting is
-  checked again, and counts as stopped if it still reads that way after 60 seconds. Output:
+  checked again, and counts as stopped if it still reads that way at the last check. Output:
   `{"threadId", "state"}`.
 - In the live checks the state was `Idle` at the first check. The reply being written was dropped;
   a reasoning summary the agent had finished before the cancel stayed, and nothing more arrived in
@@ -1334,10 +1336,11 @@ the earlier commands at tag `data-plane-thread-incident`.
    runs as the agent working, and checking again a thread that reads `PendingApproval` with nothing
    waiting; `--subagent` sent as the agent spells the name; the error that says `incident create`
    or `scheduled-task run` may have taken effect without a clear answer; the scheduled-task lookup's
-   match in the case given and by ID; `thread delete`'s error without a terminal; `managed-resource
-   grant` and `revoke` saving the managed resources with a PATCH through the generated agent
-   operation, which Azure CLI's poller follows; and what phase 1's later changes to the shared code
-   changed under phase 2's CLI commands, such as the wording of a 403.
+   match in the case given and by ID; `thread delete`'s error without a terminal;
+   `thread cancel --timeout`; `managed-resource grant` and `revoke` saving the managed resources
+   with a PATCH through the generated agent operation, which Azure CLI's poller follows; and what
+   phase 1's later changes to the shared code changed under phase 2's CLI commands, such as the
+   wording of a 403.
 8. **Kusto connectors and `connector test`:** in the phase 2 live check, a Kusto connector made
    with `az sre connector create --data-source` couldn't be tested, because the test route wants
    `extendedProperties.kustoConnectors`. The labs tested no Kusto connector; their service also

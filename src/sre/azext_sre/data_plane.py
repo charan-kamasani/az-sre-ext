@@ -649,7 +649,8 @@ def _nothing_waits(thread_id, state, messages):
     That's so while an approved agent command runs, which callers check first (see _works_on_agent_command). Otherwise,
     a thread can read that for about a second after an approved agent command has run, until the agent goes on. So
     'thread wait' and 'thread send' keep checking such a thread, and take it as waiting for an approval only once it has
-    read that way for NOT_STARTED_SECONDS. 'thread cancel' checks it again too, for up to CANCEL_SECONDS."""
+    read that way for NOT_STARTED_SECONDS. 'thread cancel' checks it again too, and takes it as stopped at its last
+    check."""
     return state == "PendingApproval" and not any(_waits_for(thread_id, messages))
 
 
@@ -714,11 +715,32 @@ class _EarlierTurn:
 
 
 def _timed_out(thread_id, seconds):
-    """The error when --timeout ends 'thread wait' before the agent has stopped working on the thread, whether the
-    thread reads Processing, or PendingApproval while an approved agent command runs or with nothing waiting."""
+    """The error when --timeout ends 'thread wait', or the check that 'thread cancel' makes after the cancel, while the
+    agent still works on the thread. For 'thread wait', that includes a thread that reads PendingApproval with nothing
+    waiting."""
     return CLIError(
         f"The agent was still working on thread '{thread_id}' after {seconds} seconds. Run 'az sre thread wait "
         f"--thread-id {thread_id}' with the same agent options to keep waiting.")
+
+
+def _poll(cli_ctx, check, timeout, message):
+    """Call check(final) every WAIT_INTERVAL_SECONDS, with progress that shows message, until it returns something
+    other than None, and return that. final is True for the last check, timeout seconds after the first; this returns
+    what that one returns, None included."""
+    deadline = time.monotonic() + timeout
+    progress = cli_ctx.get_progress_controller()
+    progress.begin()
+    try:
+        while True:
+            progress.add(message=message)
+            now = time.monotonic()
+            final = now >= deadline
+            result = check(final)
+            if result is not None or final:
+                return result
+            time.sleep(min(WAIT_INTERVAL_SECONDS, deadline - now))
+    finally:
+        progress.end()
 
 
 @register_command("sre thread wait", is_preview=True)
@@ -1147,31 +1169,45 @@ class ThreadCancel(_AgentDataPlaneCommand, _GeneratedThreadCancel):
     ROLES = WRITE_ROLES
     _result = None
 
+    @classmethod
+    def _build_arguments_schema(cls, *args, **kwargs):
+        if cls._args_schema is not None:
+            return cls._args_schema
+        schema = super()._build_arguments_schema(*args, **kwargs)
+        schema.timeout = AAZIntArg(
+            options=["--timeout"],
+            help="Seconds to wait for the agent to stop before giving up.",
+            default=CANCEL_SECONDS,
+            fmt=AAZIntArgFormat(minimum=1),
+        )
+        return schema
+
     def post_operations(self):
         super().post_operations()
         self._result = self._wait_until_stopped(_arg_value(self.ctx.args.thread_id))
 
     def _wait_until_stopped(self, thread_id):
-        """The service accepts a cancel without saying whether the run stopped, so check the thread every
-        WAIT_INTERVAL_SECONDS until the agent isn't working on it, and fail if it still is after CANCEL_SECONDS. The
-        agent works on the thread while it reads Processing, and while it reads PendingApproval because an approved
-        agent command runs (see _works_on_agent_command). A thread that reads PendingApproval with nothing waiting can
-        go on within about a second (see _nothing_waits), so it's checked again too, and counts as stopped if it still
-        reads that way after CANCEL_SECONDS."""
-        start = time.monotonic()
-        while True:
+        """The service accepts a cancel without saying whether the run stopped, so check the thread with _poll until
+        the agent isn't working on it, for up to --timeout seconds. The agent works on the thread while it reads
+        Processing, and while it reads PendingApproval because an approved agent command runs (see
+        _works_on_agent_command). A thread that reads PendingApproval with nothing waiting can go on within about a
+        second (see _nothing_waits), so it's checked again too, and counts as stopped if it still reads that way at the
+        last check."""
+        timeout = _arg_value(self.ctx.args.timeout)
+
+        def stopped(final):
             thread = self._call(_ThreadState, thread_id=thread_id)
             state, messages = thread["state"], thread["messages"]
-            elapsed = time.monotonic() - start
-            working = state == "Processing" or _works_on_agent_command(thread_id, state, messages)
-            if not working and (elapsed >= CANCEL_SECONDS or not _nothing_waits(thread_id, state, messages)):
-                return {"threadId": thread_id, "state": state}
-            if elapsed >= CANCEL_SECONDS:
-                raise CLIError(
-                    f"The agent was still working on thread '{thread_id}' {CANCEL_SECONDS} seconds after the service "
-                    f"accepted the cancel request. Run 'az sre thread cancel --thread-id {thread_id}' with the same "
-                    "agent options to try again.")
-            time.sleep(min(WAIT_INTERVAL_SECONDS, CANCEL_SECONDS - elapsed))
+            if state == "Processing" or _works_on_agent_command(thread_id, state, messages):
+                return None
+            if _nothing_waits(thread_id, state, messages) and not final:
+                return None
+            return {"threadId": thread_id, "state": state}
+
+        result = _poll(self.cli_ctx, stopped, timeout, "Waiting for the agent to stop")
+        if result is None:
+            raise _timed_out(thread_id, timeout)
+        return result
 
     def _output(self, *args, **kwargs):
         return self._result

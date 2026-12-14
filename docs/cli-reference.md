@@ -2402,7 +2402,7 @@ These CLI commands call the agent's own API, so the agent must be running and yo
 
 | Verb | Exact syntax |
 | --- | --- |
-| `cancel` | `az sre thread cancel [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--agent-url <value>]` |
+| `cancel` | `az sre thread cancel [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--agent-url <value>] [--timeout <integer>]` |
 | `create` | `az sre thread create [--agent-name <value>] [--resource-group <value>] [--subagent <value>] --message <value> [--agent-url <value>] [--no-wait]` |
 | `delete` | `az sre thread delete [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--agent-url <value>] [--yes]` |
 | `list` | `az sre thread list [--agent-name <value>] [--resource-group <value>] [--filter <value>] [--orderby <value>] [--skip <integer>] [--top <integer>] [--agent-url <value>] [--title-contains <value>]` |
@@ -2417,11 +2417,11 @@ These CLI commands call the agent's own API, so the agent must be running and yo
 
 Stop the agent's current run on a thread.
 
-The agent drops the reply it was writing. The CLI command then checks the thread until the agent has stopped, and prints the thread's ID and its state. It fails if the agent is still working after 60 seconds. While an approved agent command runs, the thread reads PendingApproval, and the CLI command keeps checking. Cancelling a thread the agent isn't working on changes nothing. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
+The agent drops the reply it was writing. The CLI command then checks the thread until the agent has stopped, and prints the thread's ID and its state. It fails if the agent is still working after --timeout seconds, 60 by default, and names the 'az sre thread wait' that keeps waiting. While an approved agent command runs, the thread reads PendingApproval, and the CLI command keeps checking. Cancelling a thread the agent isn't working on changes nothing. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
 **Syntax**
 
-`az sre thread cancel [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--agent-url <value>]`
+`az sre thread cancel [--agent-name <value>] [--resource-group <value>] --thread-id <value> [--agent-url <value>] [--timeout <integer>]`
 
 | Option / aliases | Type | Required | Default | Allowed values | Description |
 | --- | --- | --- | --- | --- | --- |
@@ -2429,6 +2429,7 @@ The agent drops the reply it was writing. The CLI command then checks the thread
 | `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
 | `-t`, `--thread-id` | String | Yes |  |  | The thread's ID, a GUID. |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
+| `--timeout` | Integer | No | 60 |  | Seconds to wait for the agent to stop before giving up. |
 
 **Examples**
 
