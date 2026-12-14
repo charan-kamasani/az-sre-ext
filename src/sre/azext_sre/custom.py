@@ -1413,7 +1413,8 @@ def _keep_action_identity(args, agent):
 def _agent_action_identity(identity):
     """The agent's only user-assigned identity, or "system" when it has only a
     system-assigned one, as 'agent create' fills in an action configuration's
-    identity."""
+    identity. docs/operations.md, "Default identities: managed resources and
+    actions", says how this differs from _default_agent_identity."""
     user_assigned = [key for key in identity.get("userAssignedIdentities") or {} if isinstance(key, str)]
     if len(user_assigned) == 1:
         return user_assigned[0]
@@ -3668,7 +3669,9 @@ def _resolve_agent_identity(cli_ctx, agent_name, resource_group, identity=None):
 
 def _default_agent_identity(agent_name, assigned):
     """'system' when the agent has a system-assigned identity, or else the
-    resource ID of its only user-assigned identity."""
+    resource ID of its only user-assigned identity, for the managed-resource
+    CLI commands. docs/operations.md, "Default identities: managed resources and
+    actions", says how this differs from _agent_action_identity."""
     principal_id = assigned.get("principalId")
     if isinstance(principal_id, str) and principal_id.strip():
         return "system"

@@ -136,9 +136,10 @@ the labels below.
   the portal assigns roles to the agent's knowledge-graph identity and also adds the scope to the
   agent's managed resources (`properties.knowledgeGraphConfiguration.managedResources`).
   `az sre managed-resource grant` does both as the knowledge-graph identity. It gives the roles to
-  the system-assigned identity unless you pass `--identity`, and when the knowledge graph reads as
-  another identity, it warns and leaves the managed resources alone. Adding the scope edits the
-  agent, so it needs write access to the agent; without it, grant assigns the roles and warns.
+  the system-assigned identity, or, on an agent without one, to its only user-assigned identity,
+  unless you pass `--identity`, and when the knowledge graph reads as another identity, it warns
+  and leaves the managed resources alone. Adding the scope edits the agent, so it needs write
+  access to the agent; without it, grant assigns the roles and warns.
 - **Response plans.** A plan's match rules are saved through Azure Resource Manager and its
   instructions through the agent's own API, so you need access to the agent resource and an SRE
   Agent role.
@@ -363,7 +364,7 @@ connections, and resource-group permission levels.
 | Logs: other providers, such as Datadog or Splunk | Portal | Connectors. |
 | Ask "Check for any errors in the last 24 hours" | Portal, or CLI in preview | New chat. In preview, `az sre thread create -g "$RG" --agent-name "$AGENT" --message "Check for any errors in the last 24 hours"`. |
 | Azure resources: a subscription or management group | CLI | `az sre managed-resource grant -g "$RG" --agent-name "$AGENT" --target-subscription "$SUBSCRIPTION_ID"`, or `--management-group <group>`. It assigns the same roles as the portal, and lists the scope on the Managed resources page when it runs as the knowledge-graph identity: pass that identity as `--identity` when it's a user-assigned one. |
-| Azure resources: a resource group with Reader or Privileged permissions | Portal | Managed resources (`/views/context/managedResourcesGroups`). The portal assigns roles based on the resource types in the group; `--target-resource-group` assigns only Reader and Monitoring Contributor. |
+| Azure resources: a resource group with Reader or Privileged permissions | Portal | Managed resources (`/views/context/managedResourcesGroups`). The portal assigns roles based on the resource types in the group; `--target-rg` assigns only Reader and Monitoring Contributor. |
 | Done and go to agent | Portal | Agent home (`$PORTAL`). |
 
 Create the resource group and the agent. List the models first if you're not sure your region
@@ -565,14 +566,14 @@ post anything.
 ### Run a deep investigation
 
 Learn: [Run a deep investigation](https://learn.microsoft.com/azure/sre-agent/tutorial-deep-investigation).
-**Summary:** Portal. Cancelling also works in preview with `az sre thread cancel`.
+**Summary:** Portal.
 
 | Step | Label | How |
 | --- | --- | --- |
 | Turn on deep investigation in chat, ask, approve, watch and turn it off | Portal | New chat > **+** > Deep investigation. |
 | Turn on deep investigation in a response plan | Portal | Triggers & response plans (`/views/incidents/triggersAndResponsePlans`). `az sre response-plan` has no option for it. |
 | Define the response plan as YAML | Portal | `az sre response-plan` can't set `deepInvestigationEnabled` or `maxAutomatedInvestigationAttempts`. |
-| Cancel a deep investigation | Portal, or CLI in preview | The chat thread. In preview, `az sre thread cancel -g "$RG" --agent-name "$AGENT" --thread-id <thread-id>` stops the agent's current run on the thread. |
+| Cancel a deep investigation | Portal | The chat thread. In preview, `az sre thread cancel -g "$RG" --agent-name "$AGENT" --thread-id <thread-id>` stops the agent's current run on a thread, but whether that stops a deep investigation hasn't been checked yet. |
 
 ### Set up an incident trigger
 
@@ -635,9 +636,10 @@ Learn: [Manage permissions](https://learn.microsoft.com/azure/sre-agent/manage-p
 
 `managed-resource grant` assigns Reader and Monitoring Contributor, one more role than the
 tutorial's Reader, and, as the knowledge-graph identity, lists the scope on the Managed resources
-page. It targets the agent's system-assigned identity; pass `--identity` with a user-assigned
-identity's resource ID to target that one instead, such as the knowledge-graph identity the
-portal gives an agent it creates. As another identity, it leaves the Managed resources page alone:
+page. It targets the agent's system-assigned identity, or, on an agent without one, its only
+user-assigned identity; pass `--identity` with a user-assigned identity's resource ID to target
+another, such as the knowledge-graph identity the portal gives an agent it creates. As another
+identity, it leaves the Managed resources page alone:
 
 ```bash
 az sre managed-resource grant -g "$RG" --agent-name "$AGENT" \

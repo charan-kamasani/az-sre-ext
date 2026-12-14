@@ -1192,7 +1192,8 @@ class ThreadCancel(_AgentDataPlaneCommand, _GeneratedThreadCancel):
         Processing, and while it reads PendingApproval because an approved agent command runs (see
         _works_on_agent_command). A thread that reads PendingApproval with nothing waiting can go on within about a
         second (see _nothing_waits), so it's checked again too, and counts as stopped if it still reads that way at the
-        last check."""
+        last check. A thread that reads Idle counts as stopped, also while an approved agent command runs, as one can
+        after the agent has answered a message sent during the run."""
         timeout = _arg_value(self.ctx.args.timeout)
 
         def stopped(final):

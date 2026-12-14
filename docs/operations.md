@@ -102,7 +102,7 @@ inspection). Status:
 | `--mi-user-assigned` (create only) | Live-verified | Not accepted on `agent update` (service only exposes it on the create/PUT recipe) -- use `az sre identity assign --user-assigned <id>` to add one to an existing agent instead. |
 | `--tags` | Live-verified | Plain pass-through. |
 | `--upgrade-channel` | Live-verified | `Preview`/`Stable` both accepted. |
-| `--action-configuration` | Live-verified; one real enum/server mismatch found, now rejected client-side | `identity` must be the literal string `"system"` (not a resource ID) to reference the agent's own system-assigned identity, or a user-assigned identity's resource ID. **The generated `mode` enum (from Swagger) lists `Autonomous`/`ReadOnly`/`Review`, but the live service only accepts `Autonomous`/`Review` -- `ReadOnly` is rejected with `(InvalidActionMode)`.** `agent create`/`agent update` drop `ReadOnly` from the `mode` choices (`_ActionModeArgMixin` in `custom.py`; generated code untouched), so it fails while arguments are parsed, with an error naming the supported values -- before `agent create` auto-creates a managed identity or anything is sent. Raw generic updates (`--set properties.actionConfiguration.mode=...`) are not checked client-side. Remove the mixin if the service starts accepting `ReadOnly`. `--action-configuration` replaces the whole object, and the service rejects one without an `identity` (`InvalidIdentity`), so on `agent update` the identity and access level it leaves out are the agent's current ones: `--action-configuration "{mode:Review}"` changes only the mode. An agent without an action configuration, as `agent create` leaves one made without `--action-configuration`, gets the identity `agent create` gives one: its only user-assigned identity, or `system` when it has only a system-assigned identity. The service accepts an action configuration without an access level. In a live check on 2026-12-10, a PUT whose action configuration had only a mode failed with `InvalidIdentity`, as had the CLI's PATCH on an agent linked to Application Insights in a lab. With the fix, `{mode:Review}` changed only the mode on such a linked agent, and on an agent without an action configuration, both through a PUT and through a PATCH, it used the agent's only user-assigned identity. |
+| `--action-configuration` | Live-verified; one real enum/server mismatch found, now rejected client-side | `identity` must be the literal string `"system"` (not a resource ID) to reference the agent's own system-assigned identity, or a user-assigned identity's resource ID. **The generated `mode` enum (from Swagger) lists `Autonomous`/`ReadOnly`/`Review`, but the live service only accepts `Autonomous`/`Review` -- `ReadOnly` is rejected with `(InvalidActionMode)`.** `agent create`/`agent update` drop `ReadOnly` from the `mode` choices (`_ActionModeArgMixin` in `custom.py`; generated code untouched), so it fails while arguments are parsed, with an error naming the supported values -- before `agent create` auto-creates a managed identity or anything is sent. Raw generic updates (`--set properties.actionConfiguration.mode=...`) are not checked client-side. Remove the mixin if the service starts accepting `ReadOnly`. `--action-configuration` replaces the whole object, and the service rejects one without an `identity` (`InvalidIdentity`), so on `agent update` the identity and access level it leaves out are the agent's current ones: `--action-configuration "{mode:Review}"` changes only the mode. An agent without an action configuration, as `agent create` leaves one made without `--action-configuration`, gets the identity `agent create` gives one: its only user-assigned identity, or `system` when it has only a system-assigned identity (see [Default identities](#default-identities-managed-resources-and-actions)). The service accepts an action configuration without an access level. In a live check on 2026-12-10, a PUT whose action configuration had only a mode failed with `InvalidIdentity`, as had the CLI's PATCH on an agent linked to Application Insights in a lab. With the fix, `{mode:Review}` changed only the mode on such a linked agent, and on an agent without an action configuration, both through a PUT and through a PATCH, it used the agent's only user-assigned identity. |
 | `--knowledge-graph-configuration` | Live-verified | Same `identity: "system"` convention as `--action-configuration`. |
 | `--log-configuration` | Live-verified, with a real identity-assign interaction bug found | `applicationInsightsConfiguration.connectionString` is write-only (never echoed back on `agent show`), same pattern as connector `extendedProperties`/`dataSource`. `agent update` and `network update` handle this: when the agent already has an App Insights link and you don't pass `--log-configuration`, they send a PATCH without `logConfiguration`, so the existing link is kept (a PUT that omits it would clear the link). Because a PATCH merges, `agent update` adds `null` for whatever the update removed (a property set to `null`, a `--remove`d property, a field missing from a replaced object), so it removes what a PUT would, and `--tags null` sends an empty tag map. Whether the service's PATCH merges or replaces `tags` hasn't been checked live. `sre identity assign`/`sre identity remove` used to fail on such an agent with `(InvalidApplicationInsightsConfiguration) The AppId and ConnectionString fields must be provided together` (live-recorded): they were generated GET-merge-PUT commands, and the GET can never recover the write-only `connectionString`, so the merged PUT re-submitted `appId` alone. They now PATCH only the `identity` block (see the identity section above), so the link isn't sent at all; no workaround is needed. A plain `agent update` PUT (an agent without App Insights) still re-sends `incidentManagementConfiguration` without the write-only `connection-key`; whether the service then clears the key hasn't been checked live. The connection string and the connection key are kept out of `--debug` output and `az.log`: the `agent create`/`agent update` write is sent with HTTP trace logging off, including retries. Typed on the command line, they still show up in the `--debug` argument echo and shell history, so the commands warn; pass the configuration as `@file` instead. |
 | `--incident-management-configuration` | Live-verified, with a real validation message found | `connection-url` must be omitted for production IcM connections (it's auto-wired via the Agent Space proxy); if set for testing it must be an `https://*.microsofticm.com` URL -- any other host is rejected with `(InvalidIcmConnectionUrl)` and a clear, actionable error message. |
@@ -232,7 +232,9 @@ All three commands default to the agent's **system-assigned managed identity
 (SAMI)**, even when its knowledge graph, action configuration, or a connector
 uses a user-assigned managed identity (UAMI). An agent without a SAMI
 defaults to its only UAMI; when it has several, grant, revoke and list fail
-and name them. To target a UAMI, pass its full
+and name them. That differs from the identity an action configuration gets:
+see [Default identities](#default-identities-managed-resources-and-actions).
+To target a UAMI, pass its full
 assigned ARM resource ID as `--identity` on **grant, list, and revoke**:
 
 ```bash
@@ -292,6 +294,32 @@ always the agent itself, so it's omitted), and a
 (the principal is the selected agent identity, reported separately on stderr).
 `-o json`/`-o jsonc`/`-o yaml`/etc. are unaffected and
 still return every field.
+
+### Default identities: managed resources and actions
+
+Two rules pick an agent identity when a CLI command isn't given one. They
+differ on an agent with both a system-assigned and a user-assigned identity,
+such as one `az sre agent create` makes:
+
+- `managed-resource grant`, `revoke` and `list` use the system-assigned
+  identity, or, on an agent without one, its only user-assigned identity
+  (`_default_agent_identity` in `custom.py`). With several user-assigned
+  identities and no system-assigned one, they fail and name them.
+- An action configuration without an identity gets the agent's only
+  user-assigned identity, or `system` when the agent has only a
+  system-assigned one (`_agent_action_identity`). `agent create` fills in its
+  own action configuration this way, and `agent update --action-configuration`
+  does on an agent without an action configuration. With several
+  user-assigned identities, or no managed identity, `agent update` fails
+  before it sends anything.
+
+So on such an agent, `managed-resource grant` without `--identity` gives the
+roles to the system-assigned identity, while the agent's actions run as the
+user-assigned one; pass that identity as `--identity` to give it the roles.
+The managed-resource rule keeps the system-assigned identity even when the
+knowledge graph, the action configuration or a connector uses a user-assigned
+one. The action rule follows `agent create`, which runs the agent's actions as
+the user-assigned identity it creates.
 
 ## Data connectors
 

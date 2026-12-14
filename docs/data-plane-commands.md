@@ -554,17 +554,20 @@ REST:
 - `POST /api/v1/threads/{threadId}/cancel` (no body) returns 202 with `"Cancellation in progress"`.
   An idle thread also gets 202, and a missing thread gets 404.
 - A 202 doesn't confirm that the run stopped, so the CLI then checks the thread each second, with
-  progress, until the agent isn't working on it, and fails if it still is after `--timeout`
-  seconds, with an error that names the `thread wait` that keeps waiting. The agent works on the
-  thread while it reads `Processing`, and while it reads `PendingApproval` because an approved agent
-  command runs (see `thread wait`). A thread that reads `PendingApproval` with nothing waiting is
-  checked again, and counts as stopped if it still reads that way at the last check. Output:
-  `{"threadId", "state"}`.
+  progress, until the agent isn't working on it, and fails if it still is after `--timeout` seconds,
+  with an error that names the `thread wait` that keeps waiting. The agent works on the thread while
+  it reads `Processing`, and while it reads `PendingApproval` because an approved agent command runs
+  (see `thread wait`). A thread that reads `PendingApproval` with nothing waiting is checked again,
+  and counts as stopped if it still reads that way at the last check. A thread that reads `Idle`
+  counts as stopped, also while an approved agent command runs, as a thread did after the agent had
+  answered a message sent during the run (see `thread send`). Output: `{"threadId", "state"}`.
 - In the live checks the state was `Idle` at the first check. The reply being written was dropped;
   a reasoning summary the agent had finished before the cancel stayed, and nothing more arrived in
   the next 20 seconds. Cancelling an idle thread left its messages as they were. Whether a cancel
-  stops an approved agent command that runs, or a deep investigation, as the chat's Stop button
-  does, is to confirm live.
+  stops an approved agent command that runs is to confirm live, and so is whether it stops a deep
+  investigation, which the chat's Stop button cancels, as Microsoft Learn's
+  [tutorial](https://learn.microsoft.com/azure/sre-agent/tutorial-deep-investigation#cancel-a-deep-investigation)
+  says.
 
 ### az sre thread rename (built)
 
