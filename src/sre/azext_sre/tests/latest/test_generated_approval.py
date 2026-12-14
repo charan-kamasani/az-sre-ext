@@ -754,12 +754,14 @@ class ApprovalCommandTests(AgentApiTestCase):
         # An agent command's status comes from its own route, which has its output.
         self.assertEqual(self._invoke("show", "-t", THREAD, "--approval-id", COMMAND, group="approval"),
                          {"id": COMMAND, "status": "Completed", "output": "web-1 Running"})
-        # A tool approval is the record, with the fields kind, toolName and command as 'approval list' gives them.
+        # A tool approval is the record, as the service returned it, with the fields kind, toolName and call, the call as
+        # 'approval list' gives it in its command field. The record's own command field says whether the agent then
+        # runs the call as an agent command, which approve follows: a container app restart has none.
         self.assertEqual(self._invoke("show", "-t", THREAD, "--approval-id", TOOL_APPROVAL, group="approval"),
-                         {**approval, "kind": "toolCall", "toolName": "RunAzCliWriteCommands", "command": TAG_WRITE})
+                         {**approval, "kind": "toolCall", "toolName": "RunAzCliWriteCommands", "call": TAG_WRITE})
         self.assertEqual(self._invoke("show", "-t", THREAD, "--approval-id", SECOND_COMMAND, group="approval"),
                          {**restart, "kind": "toolCall", "toolName": "RestartContainerApp",
-                          "command": "RestartContainerApp(name=web)"})
+                          "call": "RestartContainerApp(name=web)"})
         self.assertEqual([call[1] for call in self._calls()],
                          [MESSAGES, _command_route("status", "kubectlExecution"), MESSAGES, MESSAGES])
         code, _, errors = self._run("show", "-t", THREAD, "--approval-id", OTHER_THREAD, group="approval")

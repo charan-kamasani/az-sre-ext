@@ -1046,9 +1046,11 @@ REST: the thread's messages, to find it, whatever the case of `--approval-id`. F
 command, `GET /api/v1/{executionType}/{threadId}/{executionId}/status`, which has the latest status
 and the agent command's output, with the `id` as the message has it. For a tool approval, the
 record the message holds. The record's own `toolName` is null, with the tool under `display`, so
-the CLI adds `kind` `toolCall`, `toolName` and `command` as `approval list` gives them, and keeps
-the record's other fields. Errors that can't say how a decision ended, in `approve` and `reject`,
-name this CLI command.
+the CLI adds `kind` `toolCall`, `toolName`, and `call`: what the agent waits to do, as
+`approval list` gives it in `command`. It keeps the record's own fields as the service returned
+them, `command` included: the CLI command the agent then runs as an agent command, which `approve`
+follows, or null for a tool call the agent makes itself, such as a container app restart. Errors
+that can't say how a decision ended, in `approve` and `reject`, name this CLI command.
 
 ### az sre approval approve and reject (built)
 
@@ -1809,6 +1811,8 @@ agent wrote it; opened outside the portal, it doesn't query the agent's connecto
        with the caller's permissions (see item 2);
      - `live-report download`'s read of the report's current version by `--agent-name`, for an
        agent whose resource name isn't its endpoint's first label;
+     - `approval show` keeping a tool approval's `command` as the service returned it, with the
+       call as `call`;
      - a tool approval for a connector's operation set to Ask, such as a Teams post or an Outlook
        email: the tool approvals seen in the live checks and lab runs were for Azure CLI writes and
        a container app restart, while the [handoff guide](portal-cli-handoff.md) now gives

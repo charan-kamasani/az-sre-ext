@@ -1850,10 +1850,12 @@ def _flags(text):
 
 
 def _tool_call_fields(record):
-    """What 'approval list' and 'show' add to a tool approval: the fields kind (toolCall), command (the call) and
-    toolName (its tool). The record's own toolName is null: the tool is under display."""
+    """What 'approval list' and 'show' add to a tool approval: kind (toolCall), toolName (its tool) and call, what it
+    lets the agent do as text (see _tool_call_text). The record's own toolName is null: the tool is under display.
+    'approval list' gives call as the item's command field, as an agent command's; 'approval show' keeps the record's
+    own command field, which says whether the agent then runs the call as an agent command."""
     display = record.get("display") if isinstance(record.get("display"), dict) else {}
-    return {"kind": "toolCall", "command": _tool_call_text(record), "toolName": display.get("toolName")}
+    return {"kind": "toolCall", "toolName": display.get("toolName"), "call": _tool_call_text(record)}
 
 
 def _approval_item(thread_id, field, record):
@@ -1867,7 +1869,7 @@ def _approval_item(thread_id, field, record):
     status = record.get("status")
     fields = _tool_call_fields(record)
     return {"threadId": thread_id, "id": record.get("id"), "kind": fields["kind"], "status": status,
-            "command": fields["command"], "description": record.get("description"),
+            "command": fields["call"], "description": record.get("description"),
             # Like an agent command's requiredScopes: what approving it again runs it with.
             "requiredScopes": record.get("oboTokenScope") if status == "PendingAuthorization" else None,
             "createdTimestamp": record.get("createdTimestamp"), "executionType": None,
@@ -1972,7 +1974,7 @@ class _ApprovalShowCommand(_OnApproval, _AgentDataPlaneCommand, _GeneratedApprov
 class ApprovalShow(_OnApproval, _AgentDataPlaneCommand, _GeneratedApprovalShowCommand):
     __doc__ = f"""Show an agent command or a tool approval.
 
-    Finds --approval-id in the thread's messages, whether or not it still waits for approval. For an agent command, it shows its status from the agent and, once it has run, its output: for example, to check on an agent command after 'az sre approval approve' stopped waiting for it. For a tool call, it shows the approval as the agent recorded it, with its status and, once it's decided, who decided it and when, and adds the fields kind (toolCall), toolName (the tool) and command (the call), as 'az sre approval list' gives them.
+    Finds --approval-id in the thread's messages, whether or not it still waits for approval. For an agent command, it shows its status from the agent and, once it has run, its output: for example, to check on an agent command after 'az sre approval approve' stopped waiting for it. For a tool call, it shows the approval as the agent recorded it, with its status and, once it's decided, who decided it and when. It adds the fields kind (toolCall), toolName (the tool) and call (what the agent waits to do, as 'az sre approval list' gives it in its command field). The record's own command field is the CLI command the agent then runs as an agent command, which approve follows; it's null for a tool call the agent makes itself, such as a container app restart.
     {READ_ROLE_HELP}
 
     :example: Check on an agent command after its approval stopped waiting
