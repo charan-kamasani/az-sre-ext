@@ -758,6 +758,8 @@ class _WaitsForReply:
 
     ROLES = WRITE_ROLES
     _reply = None
+    # Whether the request that sends the message is under way: from the end of pre_operations until post_operations.
+    _sending = False
 
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
@@ -772,7 +774,37 @@ class _WaitsForReply:
 
     def pre_operations(self):
         self._reply = None
+        self._sending = False
         super().pre_operations()
+        self._before_sending()
+        self._sending = True
+
+    def _before_sending(self):
+        """What the CLI command checks once it has the agent's endpoint and before it sends the message."""
+
+    def post_operations(self):
+        self._sending = False
+        super().post_operations()
+
+    def _execute_operations(self):
+        try:
+            super()._execute_operations()
+        except ServiceResponseError as ex:
+            if not self._sending:
+                raise
+            raise AzureInternalError(self._may_have_arrived(f"no answer ({ex})")) from ex
+
+    def _general_error(self, status, message, page):
+        # A gateway's 502 or 504 can come back after the agent got the request; a 503 says the service didn't take it.
+        if self._sending and status in agent_api.GATEWAY_STATUSES and status not in agent_api.NOT_TAKEN_STATUSES:
+            return AzureInternalError(self._may_have_arrived(f"{status} ({message or 'no details'})"))
+        return super()._general_error(status, message, page)
+
+    def _may_have_arrived(self, got):
+        """The error for the request that sends the message when what it got from the agent's API, a gateway's 502 or
+        504 or no answer, doesn't tell whether the message arrived. It says how to check, since running the CLI
+        command again could send the message twice."""
+        raise NotImplementedError
 
     def _wait_for_reply(self, thread_id, done):
         """Unless --no-wait, wait like 'thread wait'. done says what the request did; if the wait fails, the error
@@ -842,12 +874,16 @@ class _ThreadStateAndMessages(_ThreadState):
 
 class ThreadCreate(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadCreate):
 
-    def pre_operations(self):
-        super().pre_operations()
+    def _before_sending(self):
         subagent = _arg_value(self.ctx.args.subagent)
         if subagent:
             # The service ignores an unknown subagent. The check reuses the endpoint pre_operations found.
             self._call(_ThreadShowSubagent, subagent_name=subagent)
+
+    def _may_have_arrived(self, got):
+        return (f"The request that starts the thread got {got} from the agent's API, so the thread may or may not "
+                "have been created. Before you run the CLI command again, check with 'az sre thread list --top 5' "
+                "with the same agent options.")
 
     def post_operations(self):
         super().post_operations()
@@ -878,10 +914,15 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
         )
         return schema
 
-    def pre_operations(self):
-        super().pre_operations()
+    def _before_sending(self):
         if not _arg_value(self.ctx.args.yes):
             self._confirm(_arg_value(self.ctx.args.thread_id))
+
+    def _may_have_arrived(self, got):
+        thread_id = _arg_value(self.ctx.args.thread_id)
+        return (f"The message got {got} from the agent's API, so it may or may not have reached the agent. Before "
+                f"you send it again, check with 'az sre thread list-messages --thread-id {thread_id}' with the same "
+                "agent options.")
 
     def _confirm(self, thread_id):
         """Ask first when the thread waits for an approval: the service cancels the pending approvals and the agent

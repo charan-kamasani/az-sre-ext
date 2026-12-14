@@ -5,8 +5,9 @@ arrives, how the service answers the message, and what it reads from then on. Th
 state with --yes, a terminal and --no-wait, and with each answer to the message; the second adds what the agent then
 does. The checks are what send promises, not how its code does it: the reply printed is what the agent wrote after the
 new message, never an earlier turn's; send exits 0 only when the agent answered the message, or with a warning that its
-help documents; it sends the message at most once, and not at all when the user declines or it refuses; no wait goes
-past its limit; and --no-wait returns as soon as the service answers the message.
+help documents; it sends the message at most once, and not at all when the user declines or it refuses; when the
+service's answer leaves it unclear whether the message arrived, it says how to check before sending it again; no wait
+goes past its limit; and --no-wait returns as soon as the service answers the message.
 
 What the thread reads right after a message sent while an approved agent command runs is to confirm live. The model
 has the run end, then the agent take the message up, with or without reading Idle between. It doesn't model an agent
@@ -282,6 +283,10 @@ class ThreadSendMatrixTests(AgentApiTestCase):
             self.assertEqual(output, "")
             if answer == 422:
                 self.assertIn("so it can't take another message yet", errors)
+            else:
+                # The message may have arrived, so the error says how to check before sending it again.
+                self.assertIn("so it may or may not have reached the agent. Before you send it again, check with "
+                              f"'az sre thread list-messages --thread-id {THREAD}'", errors)
             return
         if no_wait:
             self.assertEqual((code, json.loads(output) if output else None), (0, CREATED), errors)

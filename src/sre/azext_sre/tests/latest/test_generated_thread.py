@@ -24,7 +24,7 @@ from azure.cli.core.extension import DevExtension
 from azure.core.credentials import AccessToken
 from knack.prompting import NoTTYException
 from requests import Response
-from requests.exceptions import SSLError
+from requests.exceptions import ReadTimeout, SSLError
 
 from azext_sre import COMMAND_LOADER_CLS, agent_api, data_plane
 
@@ -479,9 +479,47 @@ class ThreadCommandTests(AgentApiTestCase):
                             (201, {"id": THREAD}))
                 code, _, errors = self._run("create", "--message", "Why?", "--no-wait")
                 self.assertNotEqual(code, 0)
-                self.assertIn(f"The agent's API isn't answering ({status}", errors)
+                self.assertIn(f"The request that starts the thread got {status} (Gateway) from the agent's API",
+                              errors)
                 self.assertEqual([call[:2] for call in self._calls()], [("POST", THREADS)])
         self.retry_waits.assert_not_called()
+
+    def test_create_and_send_say_what_may_have_arrived_when_its_request_gets_no_clear_answer(self):
+        # A gateway's 502 or 504 can come back after the agent got the request, and so can a request that gets no
+        # answer at all. Then create and send can't tell whether the thread or the message arrived, and running them
+        # again could send it twice, so they say how to check first. A 503 says the service didn't take the request.
+        timeout = ReadTimeout("Read timed out.")
+        send = ("send", "-t", THREAD, "--message", "And?", "--yes")
+        create = ("create", "--message", "Why?")
+        message_may = ("from the agent's API, so it may or may not have reached the agent. Before you send it again, "
+                       f"check with 'az sre thread list-messages --thread-id {THREAD}' with the same agent options.")
+        thread_may = ("from the agent's API, so the thread may or may not have been created. Before you run the CLI "
+                      "command again, check with 'az sre thread list --top 5' with the same agent options.")
+        for command, route, answer, said in (
+                (send, MESSAGES, (504, None), f"The message got 504 (no details) {message_may}"),
+                (send, MESSAGES, (502, b"Bad gateway", "text/plain"),
+                 f"The message got 502 (Bad gateway) {message_may}"),
+                (send, MESSAGES, timeout, f"The message got no answer (Read timed out.) {message_may}"),
+                (create, THREADS, timeout,
+                 f"The request that starts the thread got no answer (Read timed out.) {thread_may}"),
+                (send, MESSAGES, (503, None), "The agent's API isn't answering (503: no details).")):
+            with self.subTest(command=command[0], answer=answer):
+                self.requests.clear()
+                self._route("POST", route, answer)
+                code, output, errors = self._run(*command)
+                self.assertEqual((code, output), (1, ""), errors)
+                self.assertIn(said, errors)
+                self.assertEqual([call[0] for call in self._calls()], ["POST"])
+
+        # Without --yes, send reads the thread before it sends the message. When that read gets no answer, nothing
+        # was sent, so the error doesn't say the message may have arrived.
+        self.requests.clear()
+        self._route("GET", MESSAGES, timeout)
+        code, _, errors = self._run("send", "-t", THREAD, "--message", "And?")
+        self.assertEqual(code, 1, errors)
+        self.assertIn("Read timed out.", errors)
+        self.assertNotIn("may or may not", errors)
+        self.assertNotIn("POST", [call[0] for call in self._calls()])
 
     def test_a_web_page_instead_of_data_is_explained(self):
         # The agent's API answers a GET on a route it doesn't have with its web app's page and a 200.
@@ -619,21 +657,25 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertEqual([call.args for call in self.sleep.call_args_list], [(25,), (25,), (10,)])
 
     def test_create_and_send_say_how_to_keep_waiting_when_the_wait_fails(self):
-        # The message is already sent, so running the command again would send it twice.
+        # The message is already sent, so running the CLI command again would send it twice. When a request of the wait
+        # gets no answer, the error still says so, not that the message may not have arrived.
         self._route("POST", THREADS, (201, {"id": THREAD}))
         self._route("POST", MESSAGES, (201, {"id": EMPTY_ID}))
-        self._route("GET", MESSAGES, (503, {"error": "Service unavailable"}))
-        for arguments, done in ((("create", "--message", "Why?"), f"Started thread '{THREAD}'"),
-                                (("send", "-t", THREAD, "--message", "And?", "--yes"),
-                                 f"Sent the message to thread '{THREAD}'")):
-            with self.subTest(command=arguments[0]):
-                self.requests.clear()
-                code, _, errors = self._run(*arguments)
-                self.assertEqual(code, 1)
-                self.assertIn(f"{done}, but waiting for the agent's reply failed: The agent's API isn't answering (503",
-                              errors)
-                self.assertIn(f"Run 'az sre thread wait --thread-id {THREAD}' with the same agent options", errors)
-                self.assertEqual([call[0] for call in self._calls()].count("POST"), 1)
+        for answer, said in (((503, {"error": "Service unavailable"}), "The agent's API isn't answering (503"),
+                             (ReadTimeout("Read timed out."), "Read timed out.")):
+            self._route("GET", MESSAGES, answer)
+            for arguments, done in ((("create", "--message", "Why?"), f"Started thread '{THREAD}'"),
+                                    (("send", "-t", THREAD, "--message", "And?", "--yes"),
+                                     f"Sent the message to thread '{THREAD}'")):
+                with self.subTest(command=arguments[0], answer=answer):
+                    self.requests.clear()
+                    code, _, errors = self._run(*arguments)
+                    self.assertEqual(code, 1)
+                    self.assertIn(f"{done}, but waiting for the agent's reply failed: {said}", errors)
+                    self.assertNotIn("may or may not", errors)
+                    self.assertIn(f"Run 'az sre thread wait --thread-id {THREAD}' with the same agent options",
+                                  errors)
+                    self.assertEqual([call[0] for call in self._calls()].count("POST"), 1)
 
         self._route("GET", MESSAGES, KeyboardInterrupt())
         code, _, errors = self._run("create", "--message", "Why?")

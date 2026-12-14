@@ -251,6 +251,12 @@ REST:
   replies were done in 2 to 5 seconds. It may only start after the call returns (to confirm
   live), so unless `--no-wait` is given, the CLI then waits like `thread wait`, which doesn't count
   on that timing.
+- A gateway's 502 or 504 can come back after the agent got the request, as a 504 did for a
+  decision on an agent command in a lab run and in the live run on Dec 11 (see
+  `approval approve`), and so can a request that gets no answer. Then the CLI can't tell whether
+  the thread was created, and running `create` again could start a second one, so it says so and
+  names `thread list` to check first. It doesn't send the request again itself. A 503 or 429 says
+  the service didn't take the request.
 - Output: `{"threadId", "state", "reply"}`, where `reply` is the text of the agent's messages since
   the last user message, without the agent's reasoning summaries, which the service marks with
   `messageType` `Reasoning` and `list-messages` returns. With `--no-wait`, the thread the service
@@ -278,6 +284,9 @@ REST:
 - While the agent is `Processing`, the service returns 422 `{"message": "The agent is currently busy ..."}`;
   the CLI says to run `thread wait` and send again. A missing thread returns 404, and empty text
   returns 400 (the CLI refuses empty text first).
+- After a gateway's 502 or 504, or no answer, the message may or may not have reached the agent,
+  as for `create`, so the CLI says so and names `thread list-messages` to check before sending it
+  again.
 - While the agent waits for an answer to its question (`Waiting`), a sent message answers it: the
   agent went on with the answer, and the question's `status` became `Cancelled`.
 - While the agent waits for an approval (`PendingApproval`), a sent message cancels the pending
