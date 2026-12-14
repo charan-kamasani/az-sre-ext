@@ -2,6 +2,8 @@
 
 import unittest
 
+from requests.exceptions import ReadTimeout
+
 from .test_generated_thread import EMPTY_ID, ENDPOINT, TARGET, THREAD, AgentApiTestCase
 
 
@@ -29,6 +31,33 @@ class ScheduledTaskCommandTests(AgentApiTestCase):
         code, _, errors = self._run("run", "--name", "digest")
         self.assertNotEqual(code, 0)
         self.assertIn("2 scheduled tasks named 'digest'", errors)
+
+    def test_run_says_the_run_may_have_started_when_its_request_gets_no_clear_answer(self):
+        # A gateway's 502 or 504 can come back after the agent got the request, and so can a request that gets no
+        # answer, so running the CLI command again could start a second run.
+        may = ("from the agent's API, so the run may or may not have started. Before you run the CLI command again, "
+               "check with 'az sre automation scheduled-task list-runs' with the same --name and agent options.")
+        self._route("GET", TASKS, (200, [{"id": TASK, "name": "daily-digest"}]))
+        for answer, got in (((502, None), "502 (no details)"), ((504, None), "504 (no details)"),
+                            (ReadTimeout("Read timed out."), "no answer (Read timed out.)")):
+            with self.subTest(got=got):
+                self.requests.clear()
+                self._route("POST", f"{TASKS}/{TASK}/execute", answer)
+                code, output, errors = self._run("run", "--name", "daily-digest")
+                self.assertEqual((code, output), (1, ""), errors)
+                self.assertIn(f"The request that runs the task got {got} {may}", errors)
+                self.assertEqual([call[:2] for call in self._calls()],
+                                 [("GET", TASKS), ("POST", f"{TASKS}/{TASK}/execute")])
+
+        # The task's lookup comes before the request. When it gets no answer, nothing was sent to run the task, so
+        # the error doesn't say the run may have started.
+        self.requests.clear()
+        self._route("GET", TASKS, ReadTimeout("Read timed out."))
+        code, _, errors = self._run("run", "--name", "daily-digest")
+        self.assertEqual(code, 1, errors)
+        self.assertIn("Read timed out.", errors)
+        self.assertNotIn("may or may not", errors)
+        self.assertNotIn("POST", [call[0] for call in self._calls()])
 
     def test_list_runs_fails_for_a_task_name_that_isnt_found(self):
         # The service lists no runs for a task ID it doesn't know, rather than saying the task doesn't exist.

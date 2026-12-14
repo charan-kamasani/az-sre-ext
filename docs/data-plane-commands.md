@@ -171,8 +171,12 @@ A GET, PUT or DELETE that gets a 429, 502, 503 or 504 is sent again up to three 
 and 20 seconds, with a warning each time. When the service sends `Retry-After`, the CLI waits that
 long instead, up to a minute. A POST, which could start the agent twice, is sent again only after a
 429 or 503 with `Retry-After`, which say the service didn't take the request on; a 502 or 504 can
-come back after the agent got it. A 500 is never sent again, since the API answers bad OData with
-one.
+come back after the agent got it, and so can a POST that gets no answer, which isn't sent again
+either. So after either, `thread create` and `send`, `incident create` and
+`automation scheduled-task run`, which could start a second thread, send a message twice, open a
+second incident or start a second run if run again, say that the request may or may not have done
+it and name the CLI command that checks (see `thread create`). A 500 is never sent again, since the
+API answers bad OData with one.
 Redirects aren't followed. The `tool`, `response-plan` and other commands that call the agent's API
 through `custom.py`'s `_data_plane_request` share only these retry rules and the error messages
 (`azext_sre/agent_api.py`): they follow redirects, as Azure CLI's `send_raw_request` does.
@@ -767,6 +771,8 @@ REST:
   `"incidentId": "..."` with `--incident-id`, returns 201 with the new thread, whose `source` is
   `Incident`; the `Location` header has an internal address. A missing title or description
   returns 400 with problem details naming the field. Output: the thread.
+- After a gateway's 502 or 504, or no answer, the incident may or may not have been opened, as for
+  `thread create`, so the CLI says so and names `incident list` to check before running it again.
 - With an incident ID, the thread keeps it as `status.incidentStatus.incidentId`, with an empty
   incident status, so `incident show --incident-id` finds it, and the title becomes
   `#<id>: <title>`. The service accepted a second incident with an ID another one had, as its own
@@ -1091,6 +1097,9 @@ REST:
 - `POST /api/v1/scheduledtasks/{taskId}/execute` returns 200
   `{"message": "Task execution initiated successfully", "execution": {executionTime, threadId, success, durationMs, completed, ...}}`.
   Output: the `execution` object.
+- After a gateway's 502 or 504, or no answer, to that request, the run may or may not have started,
+  as for `thread create`, so the CLI says so and names `list-runs` to check before running it again.
+  An error in the lookup before it keeps its own message, since nothing was sent to run the task.
 - It runs paused tasks too, and the help says so. The task stayed `Paused` afterwards.
 - The run started with `success` true and `completed` false, and `list-runs` showed it with
   `completed` true and its `durationMs` once the agent had stopped working on it. In the labs that
@@ -1314,8 +1323,9 @@ the earlier commands at tag `data-plane-thread-incident`.
    from the incident tables' Status and `approval list`'s Command column, which have run offline
    only. So have the changes since then: `thread cancel` counting an approved agent command that
    runs as the agent working, and checking again a thread that reads `PendingApproval` with nothing
-   waiting; `--subagent` sent as the agent spells the name; and what phase 1's later changes to the
-   shared code changed under phase 2's CLI commands, such as the wording of a 403.
+   waiting; `--subagent` sent as the agent spells the name; the error that says `incident create`
+   or `scheduled-task run` may have taken effect without a clear answer; and what phase 1's later
+   changes to the shared code changed under phase 2's CLI commands, such as the wording of a 403.
 8. **Kusto connectors and `connector test`:** in the phase 2 live check, a Kusto connector made
    with `az sre connector create --data-source` couldn't be tested, because the test route wants
    `extendedProperties.kustoConnectors`. The labs tested no Kusto connector; their service also
@@ -1347,7 +1357,7 @@ What the generator expresses and what `azext_sre/data_plane.py` adds:
 | Checks before sending: GUID thread IDs, `--top` and `--skip` from 0 to 2147483647, no empty message, subagent name, title, description, incident ID or search text, and thread titles up to 500 characters | `--title-contains`, and the warning when there are more threads than `--top`, on `thread list` |
 | Lists returned as plain arrays, without `--max-items` or `--next-token` | Paging in `list-messages` without the reply still being written, the subagent check, the 422 hint, the question `send` asks before it cancels pending approvals, and `thread wait` with its approval and question hints and a reply with only the agent's answer, without a trigger's prompt, which `create` and `send` run, saying how to keep waiting if it fails. Text the agent wrote shows its characters that aren't printable as escapes |
 | Operations only the CLI commands written by hand call: the lookup by alert ID, an agent command's status, the scope for a run with the caller's permissions, and the files in the agent's memory | The incident filter from `--status` and `--title-contains`, and the newest-first order, which `incident list` and `show` send without taking `--orderby`; the warning when there are more incidents than `--top`, as on `thread list`; `incident show`'s pick among several threads and its lookup by alert ID; `approval list` from the attention list and each thread's messages; and for `approve` and `reject`, the agent command found in its thread, the caller's object ID, the question with the agent command's text, its characters that aren't printable shown as escapes, the authorization scope, the long wait and the status they print |
-| | The state check after `thread cancel`, the 204 `thread rename` gets for a missing thread, `knowledge search --top` and its matches as documents, the indexer in `knowledge show-status`, the files in the agent's memory that `knowledge list` adds to its knowledge sources, read from every page and sent once, the scheduled task's ID that `run` and `list-runs` look up by `--name`, the connector names refused before sending, and the definition `connector test` sends and the failed test it reports, with the log's characters that aren't printable shown as escapes |
+| | The state check after `thread cancel`, the 204 `thread rename` gets for a missing thread, `knowledge search --top` and its matches as documents, the indexer in `knowledge show-status`, the files in the agent's memory that `knowledge list` adds to its knowledge sources, read from every page and sent once, the scheduled task's ID that `run` and `list-runs` look up by `--name`, the error that says `incident create` or `run` may have taken effect when its request gets no clear answer, the connector names refused before sending, and the definition `connector test` sends and the failed test it reports, with the log's characters that aren't printable shown as escapes |
 
 The generator only accepts error responses shaped like `{"error": {"code", "message"}}`, so the
 other shapes can't be declared. It also has no hook for options that change which route is called,

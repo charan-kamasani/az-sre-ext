@@ -878,38 +878,36 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
         return {"threadId": thread_id, "state": state, "reply": reply}
 
 
-class _WaitsForReply:
-    """For the CLI commands that send the agent a message: the --subagent check, --no-wait, and otherwise 'thread wait'
-    after the request.
+class _NotIdempotent:
+    """For a CLI command whose request would do it again if it were sent again: start a second thread, send a message
+    twice, open a second incident or start a second run. A gateway's 502 or 504 can come back after the agent got the
+    request, and so can a request that gets no answer, and the CLI doesn't send such a request again. Then its error
+    says that the request may or may not have done it, and names the CLI command that checks. A 503 or 429 says the
+    service didn't take the request, so its error doesn't change.
 
-    Put it before _AgentDataPlaneCommand in the bases, so that its ROLES replaces _AgentDataPlaneCommand's. Its hooks
-    call super(), so the hooks of the classes after it still run."""
+    The request is under way from the end of pre_operations, after _before_sending, until post_operations. Only an
+    error then is the request's: what the CLI command reads or checks before it, such as a scheduled task's lookup,
+    and what it does after it, such as 'thread wait', keep their own errors.
 
-    ROLES = WRITE_ROLES
-    _reply = None
-    # Whether the request that sends the message is under way: from the end of pre_operations until post_operations.
+    Put it before _AgentDataPlaneCommand in the bases, so that its _general_error replaces _AgentDataPlaneCommand's.
+    Its hooks call super(), so the hooks of the classes after it still run."""
+
+    # What the request does, such as "starts the thread", and what it may or may not have done then.
+    REQUEST = None
+    MAY_HAVE = None
+    # The CLI command that checks, with the options to give it.
+    CHECK = None
+    # Whether the request is under way.
     _sending = False
 
-    @classmethod
-    def _build_arguments_schema(cls, *args, **kwargs):
-        if cls._args_schema is not None:
-            return cls._args_schema
-        schema = super()._build_arguments_schema(*args, **kwargs)
-        schema.no_wait = AAZBoolArg(
-            options=["--no-wait"],
-            help="Return as soon as the service accepts the message, without waiting for the agent's reply.",
-        )
-        return schema
-
     def pre_operations(self):
-        self._reply = None
         self._sending = False
         super().pre_operations()
         self._before_sending()
         self._sending = True
 
     def _before_sending(self):
-        """What the CLI command checks once it has the agent's endpoint and before it sends the message."""
+        """What the CLI command checks once it has the agent's endpoint and before it sends its request."""
 
     def post_operations(self):
         self._sending = False
@@ -930,10 +928,39 @@ class _WaitsForReply:
         return super()._general_error(status, message, page)
 
     def _may_have_arrived(self, got):
-        """The error for the request that sends the message when what it got from the agent's API, a gateway's 502 or
-        504 or no answer, doesn't tell whether the message arrived. It says how to check, since running the CLI
-        command again could send the message twice."""
-        raise NotImplementedError
+        """The error when what the request got from the agent's API, got, doesn't tell whether the agent got it."""
+        return (f"The request that {self.REQUEST} got {got} from the agent's API, so {self.MAY_HAVE}. Before you run "
+                f"the CLI command again, check with {self._check()}.")
+
+    def _check(self):
+        """The CLI command that shows whether the request did it, with the options to give it."""
+        return self.CHECK
+
+
+class _WaitsForReply(_NotIdempotent):
+    """For the CLI commands that send the agent a message, a request that isn't idempotent (see _NotIdempotent): the
+    --subagent check, --no-wait, and otherwise 'thread wait' after the request.
+
+    Put it before _AgentDataPlaneCommand in the bases, so that its ROLES replaces _AgentDataPlaneCommand's. Its hooks
+    call super(), so the hooks of the classes after it still run."""
+
+    ROLES = WRITE_ROLES
+    _reply = None
+
+    @classmethod
+    def _build_arguments_schema(cls, *args, **kwargs):
+        if cls._args_schema is not None:
+            return cls._args_schema
+        schema = super()._build_arguments_schema(*args, **kwargs)
+        schema.no_wait = AAZBoolArg(
+            options=["--no-wait"],
+            help="Return as soon as the service accepts the message, without waiting for the agent's reply.",
+        )
+        return schema
+
+    def pre_operations(self):
+        self._reply = None
+        super().pre_operations()
 
     def _check_subagent(self):
         """The service ignores an unknown subagent, so check that --subagent exists before sending. The check reuses
@@ -1015,13 +1042,12 @@ class _ThreadStateAndMessages(_ThreadState):
 
 class ThreadCreate(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadCreate):
 
+    REQUEST = "starts the thread"
+    MAY_HAVE = "the thread may or may not have been created"
+    CHECK = "'az sre thread list --top 5' with the same agent options"
+
     def _before_sending(self):
         self._check_subagent()
-
-    def _may_have_arrived(self, got):
-        return (f"The request that starts the thread got {got} from the agent's API, so the thread may or may not "
-                "have been created. Before you run the CLI command again, check with 'az sre thread list --top 5' "
-                "with the same agent options.")
 
     def post_operations(self):
         super().post_operations()
@@ -1040,6 +1066,9 @@ def _still_working(thread_id):
 
 class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
 
+    REQUEST = "sends the message"
+    MAY_HAVE = "the message may or may not have reached the agent"
+
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
         if cls._args_schema is not None:
@@ -1057,11 +1086,9 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
         if not _arg_value(self.ctx.args.yes):
             self._confirm(_arg_value(self.ctx.args.thread_id))
 
-    def _may_have_arrived(self, got):
-        thread_id = _arg_value(self.ctx.args.thread_id)
-        return (f"The message got {got} from the agent's API, so it may or may not have reached the agent. Before "
-                f"you send it again, check with 'az sre thread list-messages --thread-id {thread_id}' with the same "
-                "agent options.")
+    def _check(self):
+        return (f"'az sre thread list-messages --thread-id {_arg_value(self.ctx.args.thread_id)}' with the same agent "
+                "options")
 
     def _confirm(self, thread_id):
         """Ask first when the thread waits for an approval: the service cancels the pending approvals and the agent
@@ -1247,9 +1274,12 @@ class IncidentCount(_IncidentFilters, _AgentDataPlaneCommand, _GeneratedIncident
     pass
 
 
-class IncidentCreate(_AgentDataPlaneCommand, _GeneratedIncidentCreate):
+class IncidentCreate(_NotIdempotent, _AgentDataPlaneCommand, _GeneratedIncidentCreate):
 
     ROLES = WRITE_ROLES
+    REQUEST = "opens the incident"
+    MAY_HAVE = "the incident may or may not have been opened"
+    CHECK = "'az sre incident list --top 5' with the same agent options"
 
 
 class _IncidentShowByAlertId(_AgentDataPlaneCommand, _GeneratedIncidentShowByAlertId):
@@ -1997,7 +2027,11 @@ class _ScheduledTaskByName:
         self.ctx.args.task_id = matches[0].get("id")
 
 
-class ScheduledTaskRun(_ScheduledTaskByName, _AgentDataPlaneCommand, _GeneratedScheduledTaskRun):
+class ScheduledTaskRun(_NotIdempotent, _ScheduledTaskByName, _AgentDataPlaneCommand, _GeneratedScheduledTaskRun):
+
+    REQUEST = "runs the task"
+    MAY_HAVE = "the run may or may not have started"
+    CHECK = "'az sre automation scheduled-task list-runs' with the same --name and agent options"
 
     def _output(self, *args, **kwargs):
         # The service wraps the run: {"message": "Task execution initiated successfully", "execution": {...}}.

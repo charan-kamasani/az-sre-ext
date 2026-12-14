@@ -198,6 +198,13 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    A list paged with `--top` and `--skip` also takes the `_PagedList` mixin,
    before `_AgentDataPlaneCommand` like the other mixins. It warns when there
    are more items than `--top`, since the API returns no next-page link.
+   A CLI command whose request could do something twice if it were sent again,
+   such as open a second incident, takes the `_NotIdempotent` mixin, as
+   `thread create` and `send` do through `_WaitsForReply`. After a 502 or 504,
+   or no answer, each of which can come after the agent got the request, its
+   error says that the request may or may not have done it and names the CLI
+   command that checks. What the CLI command checks before its request goes in
+   `_before_sending`, so that an error there isn't taken for the request's.
 5. **Test.** Add offline tests in a `test_generated_<group>.py` next to
    [`test_generated_thread.py`](src/sre/azext_sre/tests/latest/test_generated_thread.py),
    in a subclass of its `AgentApiTestCase`, which runs the real CLI against a

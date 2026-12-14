@@ -550,15 +550,17 @@ class ThreadCommandTests(AgentApiTestCase):
         timeout = ReadTimeout("Read timed out.")
         send = ("send", "-t", THREAD, "--message", "And?", "--yes")
         create = ("create", "--message", "Why?")
-        message_may = ("from the agent's API, so it may or may not have reached the agent. Before you send it again, "
-                       f"check with 'az sre thread list-messages --thread-id {THREAD}' with the same agent options.")
+        message_may = ("from the agent's API, so the message may or may not have reached the agent. Before you run "
+                       f"the CLI command again, check with 'az sre thread list-messages --thread-id {THREAD}' with "
+                       "the same agent options.")
         thread_may = ("from the agent's API, so the thread may or may not have been created. Before you run the CLI "
                       "command again, check with 'az sre thread list --top 5' with the same agent options.")
         for command, route, answer, said in (
-                (send, MESSAGES, (504, None), f"The message got 504 (no details) {message_may}"),
+                (send, MESSAGES, (504, None), f"The request that sends the message got 504 (no details) {message_may}"),
                 (send, MESSAGES, (502, b"Bad gateway", "text/plain"),
-                 f"The message got 502 (Bad gateway) {message_may}"),
-                (send, MESSAGES, timeout, f"The message got no answer (Read timed out.) {message_may}"),
+                 f"The request that sends the message got 502 (Bad gateway) {message_may}"),
+                (send, MESSAGES, timeout,
+                 f"The request that sends the message got no answer (Read timed out.) {message_may}"),
                 (create, THREADS, timeout,
                  f"The request that starts the thread got no answer (Read timed out.) {thread_may}"),
                 (send, MESSAGES, (503, None), "The agent's API isn't answering (503: no details).")):

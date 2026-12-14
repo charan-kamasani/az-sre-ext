@@ -319,8 +319,8 @@ class ThreadSendMatrixTests(AgentApiTestCase):
                 self.assertIn("so it can't take another message yet", errors)
             else:
                 # The message may have arrived, so the error says how to check before sending it again.
-                self.assertIn("so it may or may not have reached the agent. Before you send it again, check with "
-                              f"'az sre thread list-messages --thread-id {THREAD}'", errors)
+                self.assertIn("so the message may or may not have reached the agent. Before you run the CLI command "
+                              f"again, check with 'az sre thread list-messages --thread-id {THREAD}'", errors)
             return
         if no_wait:
             self.assertEqual((code, json.loads(output) if output else None), (0, PRINTED), errors)

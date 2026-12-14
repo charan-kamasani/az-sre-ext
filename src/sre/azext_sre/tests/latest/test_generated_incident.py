@@ -3,6 +3,8 @@
 import json
 import unittest
 
+from requests.exceptions import ReadTimeout
+
 from .test_generated_thread import (
     NOT_FOUND, SUBSCRIPTION, THREAD, THREADS, AgentApiTestCase, _numbered_id, _pages)
 
@@ -208,6 +210,29 @@ class IncidentCommandTests(AgentApiTestCase):
                      group="incident")
         self.assertEqual(json.loads(self.requests[-1].body),
                          {"title": "Disk full", "description": "web-1", "incidentId": "INC0012345"})
+
+    def test_create_says_the_incident_may_have_been_opened_when_its_request_gets_no_clear_answer(self):
+        # A gateway's 502 or 504 can come back after the agent got the request, and so can a request that gets no
+        # answer, so running the CLI command again could open a second incident. A 503 says the agent's API didn't
+        # take the request on.
+        may = ("from the agent's API, so the incident may or may not have been opened. Before you run the CLI command "
+               "again, check with 'az sre incident list --top 5' with the same agent options.")
+        for answer, got in (((502, b"<html>Bad Gateway</html>", "text/html"), "502 (no details)"),
+                            ((504, None), "504 (no details)"),
+                            (ReadTimeout("Read timed out."), "no answer (Read timed out.)")):
+            with self.subTest(got=got):
+                self.requests.clear()
+                self._route("POST", INCIDENTS, answer)
+                code, output, errors = self._run("create", "--title", "Disk full", "--description", "web-1",
+                                                 group="incident")
+                self.assertEqual((code, output), (1, ""), errors)
+                self.assertIn(f"The request that opens the incident got {got} {may}", errors)
+                self.assertEqual([call[0] for call in self._calls()], ["POST"])
+        self._route("POST", INCIDENTS, (503, b"<html>Service Unavailable</html>", "text/html"))
+        code, _, errors = self._run("create", "--title", "Disk full", "--description", "web-1", group="incident")
+        self.assertNotEqual(code, 0)
+        self.assertIn("The agent's API isn't answering (503: no details).", errors)
+        self.assertNotIn("may or may not", errors)
 
     def test_create_names_the_roles_that_can_open_an_incident(self):
         self._route("POST", INCIDENTS, (403, None))
