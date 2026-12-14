@@ -19,6 +19,7 @@ class ListRuns(AAZCommand):
     """List a scheduled task's runs, newest first.
 
     Each run's threadId is the thread the agent worked in; 'az sre thread list-messages' shows what it did. success is false for a run that was cancelled, but true for one that finished without doing the task's job, so check the thread for that.
+    --name is the task's name or its ID. When several tasks have the name, the error lists their IDs.
     Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
     :example: List a scheduled task's runs

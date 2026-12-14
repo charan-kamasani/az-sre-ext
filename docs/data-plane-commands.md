@@ -1087,13 +1087,19 @@ Run a scheduled task now, even if it's paused.
 
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
-| `--name`, `-n` | Yes | | The task's name | Looked up, then path |
+| `--name`, `-n` | Yes | | The task's name, or its ID | Looked up, then path |
 
 REST:
 - The CLI finds the task's ID by name with `GET /api/v1/scheduledtasks`, which returns a bare array
-  of `{id, name, status, cronExpression, threadId, ...}`. A task created through Azure Resource
-  Manager has its resource's name there. The CLI matches the name ignoring case, as Azure Resource
-  Manager does, and fails if no task, or more than one, has it.
+  of `{id, name, status, cronExpression, threadId, ...}`. In every recorded case, a task's name
+  there was its resource name in Azure Resource Manager: for tasks created through Azure Resource
+  Manager, through the agent's own API, and by the agent in a chat. Whether that holds however a
+  task was created is to confirm live: an HTTP trigger created through the agent's own API has its
+  ID as its resource name instead.
+- The CLI takes the task with the name in the case given; if none has it, the task with the name
+  in another case, as Azure Resource Manager matches names; and if none has that, the task with
+  `--name` as its ID. When several tasks match, it fails and lists their IDs, which `--name`
+  takes, and when none does, it fails with code 3.
 - `POST /api/v1/scheduledtasks/{taskId}/execute` returns 200
   `{"message": "Task execution initiated successfully", "execution": {executionTime, threadId, success, durationMs, completed, ...}}`.
   Output: the `execution` object.
@@ -1121,13 +1127,13 @@ REST:
 
 | Option | Required | Default | Description | Sent as |
 |---|---|---|---|---|
-| `--name`, `-n` | Yes | | The task's name | Looked up, then path |
+| `--name`, `-n` | Yes | | The task's name, or its ID | Looked up as for `run`, then path |
 
 REST:
 - `GET /api/v1/scheduledtasks/{taskId}/executions` returns a bare array of the `execution` objects
   above, newest first. Each run's thread has `source: "ScheduledTask"`, so `thread list-messages`
   shows what happened.
-- An unknown ID returns 200 `[]`, so the CLI fails when the name doesn't resolve.
+- An unknown ID returns 200 `[]`, so the CLI fails when `--name` doesn't resolve.
 
 ## connector (existing group)
 
@@ -1315,17 +1321,19 @@ the earlier commands at tag `data-plane-thread-incident`.
    with other characters, and whether an incident's title has a length limit; what PDF and Office
    files' search matches look like, and what `connector show-status`'s `requiredAction` says when
    the user must act; whether `thread cancel` stops an approved agent command that runs, or a
-   deep investigation; and whether the service matches a message's `agent` ignoring case. In the
-   labs, `requiredAction` was null for every connector, and a web page knowledge source's file was
-   never indexed: it stayed `isIndexed` false for 47 to more than 70 minutes, with an
+   deep investigation; whether the service matches a message's `agent` ignoring case; and whether
+   a scheduled task's name on the agent's API is its resource name however the task was created.
+   In the labs, `requiredAction` was null for every connector, and a web page knowledge source's
+   file was never indexed: it stayed `isIndexed` false for 47 to more than 70 minutes, with an
    `errorReason` that names an unsupported format among the possible reasons.
    Phase 2's changes in behavior from the lab runs ran on a disposable agent on Dec 9 and 10, apart
    from the incident tables' Status and `approval list`'s Command column, which have run offline
    only. So have the changes since then: `thread cancel` counting an approved agent command that
    runs as the agent working, and checking again a thread that reads `PendingApproval` with nothing
    waiting; `--subagent` sent as the agent spells the name; the error that says `incident create`
-   or `scheduled-task run` may have taken effect without a clear answer; and what phase 1's later
-   changes to the shared code changed under phase 2's CLI commands, such as the wording of a 403.
+   or `scheduled-task run` may have taken effect without a clear answer; the scheduled-task lookup's
+   match in the case given and by ID; and what phase 1's later changes to the shared code changed
+   under phase 2's CLI commands, such as the wording of a 403.
 8. **Kusto connectors and `connector test`:** in the phase 2 live check, a Kusto connector made
    with `az sre connector create --data-source` couldn't be tested, because the test route wants
    `extendedProperties.kustoConnectors`. The labs tested no Kusto connector; their service also

@@ -1991,7 +1991,7 @@ class _ScheduledTaskListIds(_AgentDataPlaneCommand, _GeneratedScheduledTaskListI
 
 class _ScheduledTaskByName:
     """For the CLI commands that take a scheduled task's --name, as the other scheduled-task CLI commands do. The
-    agent's API takes the task's ID instead, so this finds it.
+    agent's API takes the task's ID instead, so this finds the task with that name, or with --name as its ID.
 
     Put it before _AgentDataPlaneCommand in the bases, so that its ROLES replaces _AgentDataPlaneCommand's. Its
     _build_arguments_schema calls super(), and its pre_operations calls super() first, so that the agent's endpoint
@@ -2006,24 +2006,29 @@ class _ScheduledTaskByName:
         schema = super()._build_arguments_schema(*args, **kwargs)
         schema.task_id._registered = False
         schema.task_id._required = False
-        schema.name = AAZStrArg(options=["--name", "-n"], help="The task's name.", required=True)
+        schema.name = AAZStrArg(options=["--name", "-n"], help="The task's name, or its ID.", required=True)
         return schema
 
     def pre_operations(self):
         super().pre_operations()
         name = _arg_value(self.ctx.args.name)
         tasks = [task for task in self._call(_ScheduledTaskListIds) or [] if isinstance(task, dict)]
-        # Azure Resource Manager, which the other scheduled-task CLI commands use, ignores the case of names.
-        matches = [task for task in tasks if str(task.get("name") or "").lower() == name.lower()]
+        # The name in its own case first, which picks one task even when another has the name in another case. Then
+        # the name ignoring case, as Azure Resource Manager, which the other scheduled-task CLI commands use, does; then
+        # the task's ID.
+        matches = ([task for task in tasks if task.get("name") == name]
+                   or [task for task in tasks if str(task.get("name") or "").lower() == name.lower()]
+                   or [task for task in tasks if str(task.get("id") or "").lower() == name.lower()])
         if not matches:
             raise ResourceNotFoundError(
                 f"Scheduled task '{name}' wasn't found on the agent. " + self._hint(
                     "List its scheduled tasks with 'az sre automation scheduled-task list'.",
                     "Check the name with the agent's owner."))
         if len(matches) > 1:
+            ids = ", ".join(str(task.get("id")) for task in matches)
             raise CLIError(
                 f"The agent has {len(matches)} scheduled tasks named '{name}', so the CLI can't tell which one you "
-                "mean.")
+                f"mean. Pass the ID of the one you mean as --name: {ids}.")
         self.ctx.args.task_id = matches[0].get("id")
 
 

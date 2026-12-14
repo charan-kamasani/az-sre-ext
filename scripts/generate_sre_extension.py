@@ -221,6 +221,9 @@ _MEMORY_READ_ROLE_HELP = _ROLES.MEMORY_READ_ROLE_HELP
 _SCHEDULED_TASK_ROLE_HELP = _ROLES.SCHEDULED_TASK_ROLE_HELP
 _CONNECTOR_READ_ROLE_HELP = _ROLES.CONNECTOR_READ_ROLE_HELP
 _CONNECTOR_WRITE_ROLE_HELP = _ROLES.CONNECTOR_WRITE_ROLE_HELP
+# The --name that data_plane.py's _ScheduledTaskByName gives 'scheduled-task run' and 'list-runs'.
+_SCHEDULED_TASK_NAME_HELP = (
+    "--name is the task's name or its ID. When several tasks have the name, the error lists their IDs.")
 # Argument options and help, keyed by command and argument variable. An empty
 # group puts the argument with the others instead of under its body object's
 # name. Help given here replaces the description in main.tsp, so give it only
@@ -459,6 +462,7 @@ DATA_PLANE_COMMAND_HELP = {
             "threadId is the thread the agent works in, which 'az sre thread wait' can wait on. 'az sre automation "
             "scheduled-task list-runs' shows the run with completed true and its duration once the agent has "
             "stopped working on it, which can be while the thread waits for an approval.",
+            _SCHEDULED_TASK_NAME_HELP,
             _SCHEDULED_TASK_ROLE_HELP,
         ],
     },
@@ -468,6 +472,7 @@ DATA_PLANE_COMMAND_HELP = {
             "Each run's threadId is the thread the agent worked in; 'az sre thread list-messages' shows what it did. "
             "success is false for a run that was cancelled, but true for one that finished without doing the task's "
             "job, so check the thread for that.",
+            _SCHEDULED_TASK_NAME_HELP,
             _SCHEDULED_TASK_ROLE_HELP,
         ],
     },

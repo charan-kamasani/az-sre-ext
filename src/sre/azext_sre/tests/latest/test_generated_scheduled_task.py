@@ -27,10 +27,29 @@ class ScheduledTaskCommandTests(AgentApiTestCase):
         self.assertEqual([call[:2] for call in self._calls()], [("GET", TASKS), ("POST", f"{TASKS}/{TASK}/execute")])
         self.assertEqual(self._arm_lookups(), 1)
 
-        self._route("GET", TASKS, (200, [{"id": EMPTY_ID, "name": "Digest"}, {"id": TASK, "name": "digest"}]))
-        code, _, errors = self._run("run", "--name", "digest")
-        self.assertNotEqual(code, 0)
-        self.assertIn("2 scheduled tasks named 'digest'", errors)
+    def test_a_name_matches_in_its_own_case_first_and_the_task_id_matches_too(self):
+        # Two names that differ only in case, and two the same. The API gives IDs in lower case.
+        ids = ("0000000a-0000-4000-8000-00000000000a", "0000000b-0000-4000-8000-00000000000b",
+               "0000000c-0000-4000-8000-00000000000c", "0000000d-0000-4000-8000-00000000000d")
+        tasks = [{"id": ids[0], "name": "Digest"}, {"id": ids[1], "name": "digest"},
+                 {"id": ids[2], "name": "nightly"}, {"id": ids[3], "name": "nightly"}]
+        self._route("GET", TASKS, (200, tasks))
+        for task_id in ids:
+            self._route("GET", f"{TASKS}/{task_id}/executions", (200, []))
+        for given, task_id in (("digest", ids[1]), (ids[1].upper(), ids[1]), (ids[3], ids[3])):
+            with self.subTest(given=given):
+                self.requests.clear()
+                self._invoke("list-runs", "--name", given)
+                self.assertEqual(self._calls()[-1][:2], ("GET", f"{TASKS}/{task_id}/executions"))
+        # Without a single match, the error lists the IDs, which --name takes.
+        for given, matched in (("DIGEST", ids[:2]), ("nightly", ids[2:])):
+            with self.subTest(given=given):
+                self.requests.clear()
+                code, _, errors = self._run("list-runs", "--name", given)
+                self.assertNotEqual(code, 0)
+                self.assertIn(f"The agent has 2 scheduled tasks named '{given}', so the CLI can't tell which one you "
+                              f"mean. Pass the ID of the one you mean as --name: {matched[0]}, {matched[1]}.", errors)
+                self.assertEqual([call[:2] for call in self._calls()], [("GET", TASKS)])
 
     def test_run_says_the_run_may_have_started_when_its_request_gets_no_clear_answer(self):
         # A gateway's 502 or 504 can come back after the agent got the request, and so can a request that gets no

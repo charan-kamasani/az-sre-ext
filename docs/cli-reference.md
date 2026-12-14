@@ -3137,7 +3137,7 @@ List scheduled tasks.
 
 List a scheduled task's runs, newest first.
 
-Each run's threadId is the thread the agent worked in; 'az sre thread list-messages' shows what it did. success is false for a run that was cancelled, but true for one that finished without doing the task's job, so check the thread for that. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
+Each run's threadId is the thread the agent worked in; 'az sre thread list-messages' shows what it did. success is false for a run that was cancelled, but true for one that finished without doing the task's job, so check the thread for that. --name is the task's name or its ID. When several tasks have the name, the error lists their IDs. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
 **Syntax**
 
@@ -3148,7 +3148,7 @@ Each run's threadId is the thread the agent worked in; 'az sre thread list-messa
 | `--agent-name` | String | No |  |  | Name of the SRE Agent. |
 | `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
-| `--name`, `-n` | String | Yes |  |  | The task's name. |
+| `--name`, `-n` | String | Yes |  |  | The task's name, or its ID. |
 
 **Examples**
 
@@ -3206,7 +3206,7 @@ Resume a paused scheduled task.
 
 Run a scheduled task now.
 
-Runs the task even when it's paused, and prints the run as it starts, with completed false. Its threadId is the thread the agent works in, which 'az sre thread wait' can wait on. 'az sre automation scheduled-task list-runs' shows the run with completed true and its duration once the agent has stopped working on it, which can be while the thread waits for an approval. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
+Runs the task even when it's paused, and prints the run as it starts, with completed false. Its threadId is the thread the agent works in, which 'az sre thread wait' can wait on. 'az sre automation scheduled-task list-runs' shows the run with completed true and its duration once the agent has stopped working on it, which can be while the thread waits for an approval. --name is the task's name or its ID. When several tasks have the name, the error lists their IDs. Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
 **Syntax**
 
@@ -3217,7 +3217,7 @@ Runs the task even when it's paused, and prints the run as it starts, with compl
 | `--agent-name` | String | No |  |  | Name of the SRE Agent. |
 | `--resource-group`, `-g` | String | No |  |  | Name of resource group. You can configure the default group using `az configure --defaults group=<name>` |
 | `--agent-url` | String | No |  |  | Endpoint of an agent outside your subscription, such as `https://<agent>.<hash>.<region>.azuresre.ai`. Use it instead of --resource-group and --agent-name. --resource-group is ignored with it, so a default group can stay configured. The agent's owner can get it with 'az sre endpoint show'. |
-| `--name`, `-n` | String | Yes |  |  | The task's name. |
+| `--name`, `-n` | String | Yes |  |  | The task's name, or its ID. |
 
 **Examples**
 
