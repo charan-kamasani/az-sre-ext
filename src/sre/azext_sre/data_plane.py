@@ -118,7 +118,7 @@ from .aaz.latest.sre.thread.hook import List as _GeneratedThreadHookList
 from .custom import (
     RESPONSE_PLAN_LIST_CRITERIA, RESPONSE_PLAN_TEXT_CRITERIA, _add_response_plan_match_args, _agent_endpoint_origin,
     _arg_value, _check_agent_target, _check_connector_name, _is_azuresre_https_url, _is_knowledge_type,
-    _token_object_id, _validate_agent_url)
+    _require_route_segment, _token_object_id, _validate_agent_url)
 from .data_plane_text import (
     APPROVAL_TIMEOUT_SECONDS, CANCEL_SECONDS, DEFAULT_THREAD_ORDER, KNOWLEDGE_FILE_DELETE_WARNING, NOT_STARTED_SECONDS,
     REPLY_GRACE_SECONDS, TEXT_VALUES_NOTE, THREAD_DELETE_WARNING, THREAD_FILTER_FIELDS, TOOL_DECISION_USER_HELP)
@@ -248,6 +248,21 @@ class _AgentApiOperation:
     skips the check for the agent web app's page."""
 
     CLIENT_TYPE = AGENT_API_CLIENT
+
+    @staticmethod
+    def serialize_url_param(name, value, required=True, skip_quote=False, **kwargs):
+        """Refuse a value for the route's path that would change the route, for every route on the agent's API, before
+        the request is built (see _require_route_segment). The CLI commands that take a name in a route check it
+        first, before the endpoint lookup, with what the name is; this also covers the others. The error names the
+        option the value came from. A value sent unquoted, such as a file's path in a thread, may hold slashes, so
+        each segment between them is checked instead."""
+        raw = value.to_serialized_data() if hasattr(value, "to_serialized_data") else value
+        if raw is not None and has_value(raw):
+            options = getattr(getattr(value, "_schema", None), "_options", None)
+            what = f"value for {max(options, key=len)}" if options else f"value for {name}"
+            for segment in (str(raw).split("/") if skip_quote else (str(raw),)):
+                _require_route_segment(segment, what)
+        return AAZHttpOperation.serialize_url_param(name, value, required=required, skip_quote=skip_quote, **kwargs)
 
     def __call__(self, *args, retry=True, **kwargs):
         options = {
@@ -612,18 +627,6 @@ def _shown_lines(text):
     """Like _shown, for longer text such as a question or a reply, but keeping its line breaks and tabs."""
     lines = str(text).replace("\r\n", "\n").split("\n")
     return "\n".join("\t".join(_shown(part) for part in line.split("\t")) for line in lines)
-
-
-def _check_path_name(value, what):
-    """Refuse a value that goes in a route's path as one segment, before any request, when it would address something
-    else: requests drops '.' and '..' segments and an empty one leaves the route's own path, so '--name ..' would
-    reach the route's parent. '/' and '\\' would change the path too, and control characters can't be sent. The same
-    rule as custom.py's _require_extension_name."""
-    if (not str(value).strip(" .") or "/" in value or "\\" in value
-            or any(ord(char) < 32 or ord(char) == 127 for char in value)):
-        raise InvalidArgumentValueError(
-            f"'{_shown(value)}' isn't a valid {what}: it can't be empty or only dots, or contain '/', '\\' or "
-            "control characters.")
 
 
 # What Azure CLI says when it can't ask a question.
@@ -1168,7 +1171,7 @@ class _WaitsForReply(_NotIdempotent):
         isn't known."""
         subagent = _arg_value(self.ctx.args.subagent)
         if subagent:
-            found = self._call(_ThreadShowSubagent, subagent_name=subagent)
+            found = self._call(_ThreadShowSubagent, subagent=subagent)
             name = found.get("name") if isinstance(found, dict) else None
             if isinstance(name, str) and name != subagent and name.casefold() == subagent.casefold():
                 self.ctx.args.subagent = name
@@ -1202,7 +1205,7 @@ class _ThreadShowSubagent(_AgentDataPlaneCommand, _GeneratedThreadShowSubagent):
     """Not registered: 'thread create --subagent' and 'thread send --subagent' run it."""
 
     def _not_found(self, message):
-        name = _arg_value(self.ctx.args.subagent_name)
+        name = _arg_value(self.ctx.args.subagent)
         return InvalidArgumentValueError(
             f"Subagent '{name}' doesn't exist on the agent. " + self._hint(
                 "List its subagents with 'az sre subagent list', or leave out --subagent to use the main agent.",
@@ -1507,7 +1510,7 @@ class _TogglesHook:
     _hook = None
 
     def pre_operations(self):
-        _check_path_name(_arg_value(self.ctx.args.name), "hook name")
+        _require_route_segment(_arg_value(self.ctx.args.name), "hook name")
         super().pre_operations()
 
     def post_operations(self):
@@ -2872,7 +2875,7 @@ class KnowledgeFileDelete(_AgentDataPlaneCommand, _GeneratedKnowledgeFileDelete)
         f"{KNOWLEDGE_FILE_DELETE_WARNING} To delete the file anyway, use --yes.", ("name",)))
 
     def pre_operations(self):
-        _check_path_name(_arg_value(self.ctx.args.name), "file name")
+        _require_route_segment(_arg_value(self.ctx.args.name), "file name")
         super().pre_operations()
 
     def _not_found(self, message):
@@ -3149,7 +3152,7 @@ class ResponsePlanPreview(_AgentDataPlaneCommand, _GeneratedResponsePlanPreview)
     def pre_operations(self):
         name = _arg_value(self.ctx.args.name)
         if name is not None:
-            _check_path_name(name, "response plan name")
+            _require_route_segment(name, "response plan name")
         super().pre_operations()
 
     def _criteria(self):
@@ -3269,7 +3272,7 @@ class _OnLiveReports:
     def pre_operations(self):
         report_id = _optional_arg(self.ctx.args, "report_id")
         if report_id is not None:
-            _check_path_name(report_id, "report ID")
+            _require_route_segment(report_id, "report ID")
         super().pre_operations()
         # A CLI command that _call runs on another's behalf gets the name that one found, since it has only the
         # endpoint.

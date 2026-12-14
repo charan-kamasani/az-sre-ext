@@ -490,6 +490,21 @@ class ThreadCommandTests(AgentApiTestCase):
                     self.assertIn("isn't a valid hook name", errors)
         self.assertEqual(self.requests, [])
 
+    def test_every_route_refuses_a_path_value_that_changes_it(self):
+        # Not only the CLI commands that check a name themselves: a value that goes in any route's path, such as
+        # --subagent in the route that 'thread create' and 'send' check it with, is refused before the request is sent
+        # if it's empty or only dots, which requests drops, or holds '/', '\' or control characters. (--thread-id
+        # takes only a GUID.)
+        for command in (("create", "--message", "Hi"), ("send", "-t", THREAD, "--message", "Hi")):
+            for subagent in (".", "..", "a/b", "a\\b"):
+                with self.subTest(command=command[0], subagent=subagent):
+                    self.requests.clear()
+                    code, _, errors = self._run(*command, "--subagent", subagent)
+                    self.assertNotEqual(code, 0)
+                    self.assertIn(f"{subagent!r} isn't a valid value for --subagent: it can't be empty or only "
+                                  "dots, or contain '/', '\\' or control characters.", errors)
+                    self.assertEqual(self._calls(), [])
+
     def test_download_file_saves_the_file_the_agents_reply_links(self):
         # The reply links /api/files/<path>, which gets 400 as written; the path works after the thread's ID, with its
         # slashes. The pipeline would fail to decode a type such as image/png, and a web page is a file here.

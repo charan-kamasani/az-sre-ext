@@ -330,6 +330,9 @@ DATA_PLANE_ARGS = {
     },
     (("sre", "approval", "show-command"), "$Path.threadId"): _THREAD_ID_ARG,
     (("sre", "approval", "show-command"), "$Path.executionId"): {"options": ["approval-id"]},
+    # Only 'thread create --subagent' and 'send --subagent' run it, so a value the agent's API refuses for its route
+    # names the option they take.
+    (("sre", "thread", "show-subagent"), "$Path.subagentName"): {"options": ["subagent"]},
     (("sre", "approval", "approve"), "$Path.threadId"): _THREAD_ID_ARG,
     (("sre", "approval", "approve"), "$Path.executionId"): {
         "options": ["approval-id"],

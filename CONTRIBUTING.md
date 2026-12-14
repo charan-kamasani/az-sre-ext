@@ -164,8 +164,12 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    `--agent-url`, the https `*.azuresre.ai` check on the endpoint before a
    token is sent, and readable errors, and it runs the generated operations
    through `_AgentApiOperation`: the client that takes `--agent-url` and
-   checks the endpoint, no redirects, and `agent_api.py`'s rules for sending
-   a request again. A test fails if a generated CLI command that calls the
+   checks the endpoint, no redirects, `agent_api.py`'s rules for sending
+   a request again, and the refusal of a value for the route's path that
+   would change the route, such as `..` or one with `/`. A CLI command that
+   takes a name in the route also checks it in `pre_operations`, before the
+   endpoint lookup, with `_require_route_segment` and what the name is, so
+   its error says so. A test fails if a generated CLI command that calls the
    agent's API is exposed without this subclass.
    In the bases, mixins that change the CLI command, such as
    `_WaitsForReply` or `_PagedList`, go before `_AgentDataPlaneCommand`, and

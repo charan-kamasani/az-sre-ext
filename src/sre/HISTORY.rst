@@ -14,6 +14,7 @@ Release History
 * With `-o table`, `thread hook list`, `response-plan preview` and `live-report list` show a few columns, and `approval list` shows each item's kind.
 * Each example of the data-plane CLI commands shows one CLI command, and `thread hook list`'s works in bash and zsh as written.
 * `thread create`, `send` and `wait` leave a tool approval's card out of the agent's reply, and list each agent command or tool call waiting for a decision on a line of its own, with its approval ID. The `thread send` CLI command they give for answering the agent's question quotes the answer. `thread create --no-wait` adds the thread's ID as `threadId`. `thread list-needs-attention -o table` points to `approval list` for a tool approval's ID. The questions of `thread delete` and `knowledge file delete` name what they delete, and so do their errors without a terminal. `thread rename` refuses a title over 500 characters by its length.
+* `thread create` and `send` refuse a `--subagent` that would change the route the CLI checks it with, such as `..` or one with a `/`, before sending anything. Every data-plane CLI command refuses such a value for a route's path.
 
 1.0.1b1
 ++++++

@@ -53,8 +53,8 @@ class ShowSubagent(AAZCommand):
         # define Arg Group ""
 
         _args_schema = cls._args_schema
-        _args_schema.subagent_name = AAZStrArg(
-            options=["--subagent-name"],
+        _args_schema.subagent = AAZStrArg(
+            options=["--subagent"],
             help="The subagent's name.",
             required=True,
         )
@@ -107,7 +107,7 @@ class ShowSubagent(AAZCommand):
         def url_parameters(self):
             parameters = {
                 **self.serialize_url_param(
-                    "subagentName", self.ctx.args.subagent_name,
+                    "subagentName", self.ctx.args.subagent,
                     required=True,
                 ),
             }

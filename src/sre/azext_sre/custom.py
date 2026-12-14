@@ -6385,18 +6385,23 @@ def _extension_arm_request(cli_ctx, extension_type, *args, **kwargs):
         raise
 
 
-def _require_extension_name(name):
-    """Reject a name that would address something other than one item.
-
-    Both APIs put the name in the URL path. An empty name or '.' addresses
-    the whole collection, '..' its parent, and '/' or '\\' another path.
-    """
-    if (not isinstance(name, str) or not name.strip(" .") or "/" in name or "\\" in name
-            or any(ord(char) < 32 or ord(char) == 127 for char in name)):
+def _require_route_segment(value, what):
+    """Refuse a value that goes in a route's path as one segment and would address something else, before it's sent,
+    and return it. requests drops '.' and '..' segments and an empty one leaves the route's own path, so an empty name
+    or '.' addresses the whole collection and '..' its parent; '/' and '\\' change the path too, and control
+    characters can't be sent. what names the value in the error, such as "name" or "hook name"."""
+    if (not isinstance(value, str) or not value.strip(" .") or "/" in value or "\\" in value
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)):
         raise InvalidArgumentValueError(
-            f"{name!r} isn't a valid name. A name can't be empty or only dots, "
-            "or contain '/', '\\' or control characters.")
-    return name
+            f"{value!r} isn't a valid {what}: it can't be empty or only dots, or contain '/', '\\' or control "
+            "characters.")
+    return value
+
+
+def _require_extension_name(name):
+    """Reject a name that would address something other than one item: both APIs put the name in the URL path (see
+    _require_route_segment)."""
+    return _require_route_segment(name, "name")
 
 
 def _direct_extension_path(extension_type, extension_name=None):
