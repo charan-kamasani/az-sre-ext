@@ -707,11 +707,11 @@ REST for agent commands (confirmed):
   after the answer can also still give the status from before the decision, such as
   `PendingAuthorization`. So until the status moves, the CLI counts the agent command as not
   started, unless the answer itself gives that status.
-  - The CLI stops waiting with an error that names the last status it saw: after 60 seconds if
-    the agent command is still `Pending`, since it hasn't started, and once 10 minutes have passed
-    since it sent the decision if it's still `Running`. In the live checks and the lab runs,
-    approved agent commands left `Pending` within about 10 seconds, so an agent command that stays
-    `Pending` after it's approved is covered offline only (to confirm live).
+  - The CLI stops waiting with an error that names the last status it saw: 60 seconds after the
+    decision's request ended if the agent command is still `Pending`, since it hasn't started, and
+    in any case once 10 minutes have passed since it sent the decision. In the live checks and the
+    lab runs, approved agent commands left `Pending` within about 10 seconds, so an agent command
+    that stays `Pending` after it's approved is covered offline only (to confirm live).
   - If the agent's own identity can't run the agent command, the status becomes
     `PendingAuthorization` and the item lists its `requiredScopes`. `approve` then exits with an
     error that names that status and gives the CLI command that approves it with
@@ -760,7 +760,8 @@ REST for agent commands (confirmed):
     that approving it again won't help, and says to reject it or to give the agent's own identity
     the permission instead. A read of `/status` that still says `PendingAuthorization` after an
     answer of `Running` doesn't count: the CLI reads it again, and if it doesn't move within 60
-    seconds, exits with the status it last saw.
+    seconds, or by the end of `approve`'s 10 minutes if that comes first, exits with the status it
+    last saw.
   - If the agent command ends with a status other than `Completed`, such as `Failed` or
     `Cancelled`, it didn't complete, so `approve` exits with an error that gives the status and the
     agent command's `error`. `Failed` was seen live, both for an agent command run with the agent's
@@ -783,9 +784,10 @@ REST for agent commands (confirmed):
   as `approve` does after an answer, and reports how the agent command ended. Its messages then
   start with "Sent the decision on agent command ..." instead of "Approved" or "Rejected", since
   the agent may not have received it. It fails, saying the agent may not have received the
-  decision, only if the status stays what it was before the decision for 60 seconds. When the
-  decision is interrupted, the CLI says it may have taken effect, and names the CLI command that
-  shows the agent command's status.
+  decision, only if the status is still what it was before the decision when it stops reading it:
+  60 seconds after the decision's request ended, or, for `approve`, when its 10 minutes end, if
+  that comes first. When the decision is interrupted, the CLI says it may have taken effect, and
+  names the CLI command that shows the agent command's status.
 - In the live check, Reader got 403 from both `approve` and `reject`, the agent command stayed
   `Pending`, and `approval list` worked.
 

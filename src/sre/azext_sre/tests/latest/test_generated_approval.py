@@ -502,7 +502,7 @@ class ApprovalCommandTests(AgentApiTestCase):
         # status tells.
         self._route("GET", OBO_SCOPE, (200, {"scope": None}))
         self._use_a_fake_clock()
-        not_received = "after 60 seconds, so the agent may not have received the decision."
+        not_received = "hasn't changed since, so the agent may not have received it."
         timeout = requests.exceptions.ReadTimeout("Read timed out.")
         for command, before, flags, answer, answered, statuses, code, said in (
                 # The agent may not have received the decision, so the error doesn't say it approved.
@@ -516,12 +516,12 @@ class ApprovalCommandTests(AgentApiTestCase):
                 ("approve", "PendingAuthorization", ("--use-my-permissions",), (504, None), "504: no details",
                  ("PendingAuthorization", "Running", "Completed"), 0, None),
                 ("approve", "PendingAuthorization", ("--use-my-permissions",), (504, None), "504: no details",
-                 ("PendingAuthorization",), 1, f"the agent command is still PendingAuthorization {not_received}"),
+                 ("PendingAuthorization",), 1, f"the agent command's status, PendingAuthorization, {not_received}"),
                 ("approve", "Pending", ("--yes",), (502, None), "502: no details", ("Pending",), 1,
-                 f"the agent command is still Pending {not_received}"),
+                 f"the agent command's status, Pending, {not_received}"),
                 ("reject", "Pending", (), (504, None), "504: no details", ("Pending", "Cancelled"), 0, None),
                 ("reject", "Pending", (), (504, None), "504: no details", ("Pending",), 1,
-                 f"the agent command is still Pending {not_received}")):
+                 f"the agent command's status, Pending, {not_received}")):
             with self.subTest(command=command, answered=answered, statuses=statuses):
                 self.requests.clear()
                 self._waiting(_execution(COMMAND, before, "az cosmosdb update -n db", requiredScopes=ARM))
@@ -539,6 +539,36 @@ class ApprovalCommandTests(AgentApiTestCase):
                 else:
                     self.assertEqual(json.loads(output)["status"], statuses[-1])
                 self.assertEqual([call[0] for call in self._calls()].count("POST"), 1)
+
+    def test_approve_stops_reading_a_status_that_hasnt_moved_when_its_10_minutes_end(self):
+        # A run with your permissions whose request ends without an answer after all of approve's 10 minutes leaves no
+        # time to wait for the status to move: approve reads it once and stops.
+        self._waiting(_execution(COMMAND, "PendingAuthorization", "az group wait -n rg", requiredScopes=ARM))
+        self._route("GET", OBO_SCOPE, (200, {"scope": None}))
+        clock = self._use_a_fake_clock()
+
+        def times_out(_query):
+            clock[0] += 600
+            raise requests.exceptions.ReadTimeout("Read timed out.")
+        self._route("POST", _command_route("action"), times_out)
+        self._route("GET", _command_route("status"), (200, {"id": COMMAND, "status": "PendingAuthorization"}))
+        code, output, errors = self._run(*APPROVE, "--use-my-permissions", group="approval")
+        self.assertEqual((code, output), (1, ""), errors)
+        self.assertIn(f"The agent didn't answer the decision on agent command '{COMMAND}' (Read timed out.), and the "
+                      "agent command's status, PendingAuthorization, hasn't changed since, so the agent may not have "
+                      "received it.", errors)
+        self.assertEqual([call[:2] for call in self._calls()].count(("GET", _command_route("status"))), 1)
+        self.sleep.assert_not_called()
+
+    def test_reject_reads_a_status_that_hasnt_moved_for_60_seconds(self):
+        self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))
+        self._use_a_fake_clock()
+        self._route("POST", _command_route("action"), (504, None))
+        self._route("GET", _command_route("status"), (200, {"id": COMMAND, "status": "Pending"}))
+        code, _, errors = self._run("reject", "-t", THREAD, "--approval-id", COMMAND, group="approval")
+        self.assertEqual(code, 1, errors)
+        self.assertIn("the agent command's status, Pending, hasn't changed since", errors)
+        self.assertEqual(sum(call.args[0] for call in self.sleep.call_args_list), 60)
 
     def test_approve_says_it_approved_when_checking_on_the_command_fails(self):
         self._waiting(_execution(COMMAND, "Pending", "az group update -n rg --set tags.a=1"))

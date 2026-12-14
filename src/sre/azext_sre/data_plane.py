@@ -1313,13 +1313,13 @@ class _DecidesOnCommand(_OnAgentCommand):
 
     def _report(self, done):  # pylint: disable=unused-argument
         """Fail when the agent may not have received the decision: it didn't answer, and the agent command's status
-        hasn't moved for NOT_STARTED_SECONDS. Overrides call this first, then fail unless their own outcome holds, with
-        an error that starts with done."""
+        still hadn't moved when the wait for it ended. Overrides call this first, then fail unless their own outcome
+        holds, with an error that starts with done."""
         if self._not_received():
             raise CLIError(
                 f"The agent didn't answer the decision on agent command '{_arg_value(self.ctx.args.approval_id)}' "
-                f"({self._unanswered}), and the agent command is still {self._result.get('status')} after "
-                f"{NOT_STARTED_SECONDS} seconds, so the agent may not have received the decision. {self._see_status()}")
+                f"({self._unanswered}), and the agent command's status, {self._result.get('status')}, hasn't changed "
+                f"since, so the agent may not have received it. {self._see_status()}")
 
     def _output(self, *args, **kwargs):  # pylint: disable=unused-argument
         return self._result
