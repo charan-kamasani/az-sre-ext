@@ -1,9 +1,9 @@
 """A matrix of `sre thread send` runs, through the real Azure CLI, against a model of a thread on the agent's API.
 
 The model plays the thread over the fake clock that the CLI command's waits move: what it reads before the message
-arrives, how the service answers the message, and what it reads from then on. The first matrix crosses each starting
-state with --yes, a terminal and --no-wait, and with each answer to the message; the second adds what the agent then
-does. The checks are what send promises, not how its code does it: the reply printed is what the agent wrote after the
+arrives, how the service answers the message, and what it reads from then on. Each starting state has two tests: one
+crosses it with --yes, a terminal and --no-wait, and with each answer to the message, and the other with what the agent
+then does. The checks are what send promises, not how its code does it: the reply printed is what the agent wrote after the
 new message, never an earlier turn's; send exits 0 only when the agent answered the message, or with a warning that its
 help documents; it sends the message at most once, and not at all when the user declines or it refuses; when the
 service's answer leaves it unclear whether the message arrived, it says how to check before sending it again; it logs
@@ -27,6 +27,7 @@ starting on the message, to check when the CLI warns.
 """
 
 import json
+import re
 from collections import namedtuple
 from unittest.mock import patch
 
@@ -352,27 +353,37 @@ class ThreadSendMatrixTests(AgentApiTestCase):
             if message["text"] and message["author"]["role"] == "SREAgent":
                 self.assertNotIn(message["text"], reply)
 
-    def test_each_start_flag_and_answer_to_the_message(self):
-        # Each starting state, with and without --yes, a terminal and --no-wait, and each answer the service can give
-        # the message. Where the message is sent and taken, the agent then answers it. Nothing is sent once the user
-        # declines, or without a terminal to ask in, and --no-wait matters only once the service takes the message:
-        # any other answer fails before the wait.
-        for name, start in STARTS.items():
-            scenario = next(iter(_scenarios(name == RUNNING).values()))
-            for yes in (False, True):
-                for terminal in ("yes", "no", "none") if start.asks and not yes else ("none",):
-                    sent = not start.asks or yes or terminal == "yes"
-                    for answer_name, (answer, arrives) in ANSWERS.items() if sent else [("201", (201, True))]:
-                        for no_wait in (False, True) if sent and answer == 201 else (False,):
-                            with self.subTest(start=name, yes=yes, terminal=terminal, no_wait=no_wait,
-                                              answer=answer_name):
-                                self._check(start, scenario, yes, terminal, no_wait, answer, arrives)
+    def _each_flag_and_answer(self, name):
+        """From the starting state name, with and without --yes, a terminal and --no-wait, and each answer the service
+        can give the message. Where the message is sent and taken, the agent then answers it. Nothing is sent once the
+        user declines, or without a terminal to ask in, and --no-wait matters only once the service takes the message:
+        any other answer fails before the wait."""
+        start = STARTS[name]
+        scenario = next(iter(_scenarios(name == RUNNING).values()))
+        for yes in (False, True):
+            for terminal in ("yes", "no", "none") if start.asks and not yes else ("none",):
+                sent = not start.asks or yes or terminal == "yes"
+                for answer_name, (answer, arrives) in ANSWERS.items() if sent else [("201", (201, True))]:
+                    for no_wait in (False, True) if sent and answer == 201 else (False,):
+                        with self.subTest(yes=yes, terminal=terminal, no_wait=no_wait, answer=answer_name):
+                            self._check(start, scenario, yes, terminal, no_wait, answer, arrives)
 
-    def test_each_start_and_what_the_agent_then_does(self):
-        for name, start in STARTS.items():
-            for scenario_name, scenario in _scenarios(name == RUNNING).items():
-                with self.subTest(start=name, scenario=scenario_name):
-                    self._check(start, scenario, True, "none", False, 201, True)
+    def _what_the_agent_then_does(self, name):
+        """From the starting state name, each thing the agent can do after the message."""
+        start = STARTS[name]
+        for scenario_name, scenario in _scenarios(name == RUNNING).items():
+            with self.subTest(scenario=scenario_name):
+                self._check(start, scenario, True, "none", False, 201, True)
+
+
+# A test of each kind for each starting state, named for it: a failure names its starting state, and its subtests name
+# the rest of the cell.
+for _name in STARTS:
+    _slug = re.sub(r"\W+", "_", _name).strip("_").lower()
+    setattr(ThreadSendMatrixTests, f"test_each_flag_and_answer_from_{_slug}",
+            lambda self, name=_name: self._each_flag_and_answer(name))
+    setattr(ThreadSendMatrixTests, f"test_what_the_agent_then_does_from_{_slug}",
+            lambda self, name=_name: self._what_the_agent_then_does(name))
 
 
 # The recorded runs asked the agent to run a wait with its Azure CLI tool, and to reply DONE once it had finished.
