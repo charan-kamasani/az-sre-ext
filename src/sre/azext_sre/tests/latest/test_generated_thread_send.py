@@ -620,9 +620,10 @@ class EarlierTurnTests(_SequenceTestCase):
 
     def test_the_earlier_turns_run_still_runs_when_the_agent_starts_on_the_message(self):
         # The agent starts on the message while the run goes on, as in the live runs: the thread reads Processing, or
-        # lists the answer while it still reads PendingApproval. The whole thread is read once, at that first sign, so
-        # the run may end before the answer, as in the second and fourth sequences. The reply is the answer, without
-        # the warning.
+        # lists the answer while it reads PendingApproval or Idle. The whole thread is read once, at that first sign,
+        # so the run may end before the answer, as in the second and fourth sequences. In the last two, the wait has
+        # found the last user message before that read, and the run's agent command comes before that message, so the
+        # read must still start at the beginning of the thread. The reply is the answer, without the warning.
         during = [_read(0, "PendingApproval")]
         sequences = {
             "Processing, then the answer during the run": [
@@ -643,6 +644,12 @@ class EarlierTurnTests(_SequenceTestCase):
                 _read(0, "PendingApproval", PONG_ASK), _read(1, "Processing", PONG_ASK),
                 _read(2, "PendingApproval", PONG_ASK), _read(2.5, "Processing", PONG_ASK, ended=True),
                 _read(3.5, "Idle", PONG_ASK, PONG, ended=True)],
+            "the answer listed with Idle during the run": [
+                _read(0, "PendingApproval", PONG_ASK), _read(1, "Idle", PONG_ASK, PONG),
+                _read(60, "Idle", PONG_ASK, PONG, ended=True)],
+            "Idle, then PendingApproval during the run, then Processing": [
+                _read(0, "Idle", PONG_ASK), _read(1, "PendingApproval", PONG_ASK), _read(2, "Processing", PONG_ASK),
+                _read(3.5, "Idle", PONG_ASK, PONG), _read(60, "Idle", PONG_ASK, PONG, ended=True)],
         }
         for name, after in sequences.items():
             with self.subTest(sequence=name, waits="send"):
