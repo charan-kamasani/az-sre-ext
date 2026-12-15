@@ -681,6 +681,14 @@ def _runs_before_last_message(messages):
     return bool(users) and any(_runs(message) for message in messages[:users[-1]])
 
 
+def _unsettled(message):
+    """Whether the message holds what 'thread wait' reads from a thread's earlier messages and what can still change: an
+    agent command that waits for a decision or runs, or a tool call that waits for an approval (see _waits_for and
+    _works_on_agent_command)."""
+    return any(isinstance(message.get(field), dict) and message[field].get("status") in (*_WAITING_STATUSES, "Running")
+               for field in (*_EXECUTION_FIELDS, "approval"))
+
+
 class _EarlierTurn:
     """Whether the reply that 'thread wait' finds after the thread's last user message may be the end of the turn
     before that message, rather than the agent's answer to it.
@@ -763,6 +771,8 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
     # Whether a check before the wait saw an approved agent command run before the last user message (see
     # _WaitAfterRun).
     RUN_SEEN = False
+    # The messages at the start of the thread that _whole_thread keeps from its last read.
+    _settled = ()
 
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
@@ -794,6 +804,19 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
     def _output(self, *args, **kwargs):
         return self._result
 
+    def _whole_thread(self):
+        """Every message in the thread. The first call reads the whole thread, one request per MESSAGES_PAGE_SIZE
+        messages. A later one keeps the messages before the first that the call before found unsettled (see
+        _unsettled), and reads the thread again from there, so a long thread is read whole once. It also moves _from to
+        the last user message or trigger's prompt."""
+        messages = [*self._settled, *self._list_messages(skip=len(self._settled))]
+        first = next((index for index, message in enumerate(messages) if _unsettled(message)), len(messages))
+        self._settled = messages[:first]
+        prompts = [index for index, message in enumerate(messages) if _is_prompt(message)]
+        if prompts:
+            self._from = prompts[-1]
+        return messages
+
     def _answered(self):
         """Whether a complete message follows the thread's last user message or trigger's prompt.
 
@@ -821,6 +844,7 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
         # Whether the reply may be the end of the turn before the last message (see _EarlierTurn).
         earlier = _EarlierTurn(self.RUN_SEEN)
         self._from = 0
+        self._settled = ()
         progress = self.cli_ctx.get_progress_controller()
         progress.begin()
         try:
@@ -829,9 +853,9 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
                 _, state = self._messages_page(0, 0)
                 # An agent command waiting for a decision, or one that runs, may be anywhere in the thread, as
                 # 'thread send' and 'approval list' look for it, although the runs saw them only after the last user
-                # message. So while the thread reads PendingApproval, read all of it. The reply still starts after the
-                # last user message or trigger's prompt.
-                whole = self._list_messages() if state == "PendingApproval" else None
+                # message. So while the thread reads PendingApproval, read all of it, though a long thread only once
+                # (see _whole_thread). The reply still starts after the last user message or trigger's prompt.
+                whole = self._whole_thread() if state == "PendingApproval" else None
                 running = whole is not None and _works_on_agent_command(thread_id, state, whole)
                 # Until the agent starts on a message just sent, the state can still be Idle, or the Waiting or
                 # PendingApproval from before. So the run is over only after Processing, or once it has answered. While
@@ -843,14 +867,14 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
                 # reply to the last message, its own message follows that one, so the message counts as answered then.
                 # Each sign of the agent starting, and each check during a run, goes to _EarlierTurn as well.
                 if state == "Processing":
-                    earlier.started(self._list_messages)
+                    earlier.started(self._whole_thread)
                     started = True
                 elif running:
                     ready = time.monotonic()
                     if not started:
                         earlier.run(whole)
                 elif started or self._answered():
-                    earlier.started(lambda: self._list_messages() if whole is None else whole)
+                    earlier.started(lambda: self._whole_thread() if whole is None else whole)
                     messages = self._list_messages(skip=self._from) if whole is None else whole
                     if not _nothing_waits(thread_id, state, messages):
                         break

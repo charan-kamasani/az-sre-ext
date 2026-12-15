@@ -709,6 +709,70 @@ class ThreadCommandTests(AgentApiTestCase):
         self.assertEqual(self._invoke("wait", "-t", THREAD)["reply"], "That's all.")
         self.assertEqual(reads(), [*range(0, 2600, 100)])
 
+    def test_wait_on_a_long_thread_during_an_approved_run_reads_it_once_then_from_the_run(self):
+        # While the thread reads PendingApproval, the CLI looks for an agent command that waits or runs anywhere in the
+        # thread. Only the first such check reads the whole thread; a later one reads again from the first message whose
+        # status can still change, here the agent command that runs, and keeps the messages before it. The reply is read
+        # from the last user message on. Each check starts with a request for the state alone.
+        def reads_by_check():
+            checks = []
+            for _, _, query in self._calls():
+                if query["top"] == ["0"]:
+                    checks.append([])
+                else:
+                    checks[-1].append(int(query["skip"][0]))
+            return checks
+
+        def run(status):
+            return _message("SREAgent", "", azCliExecution={"status": status, "command": "az group wait -n rg"})
+
+        ask, answer = _message("User", "Run the wait, then say so."), _message("SREAgent", "Done.")
+        # Nothing was sent during the run, so the agent command follows the last user message.
+        self._route("GET", MESSAGES, _thread_states(
+            ("PendingApproval", [*_conversation(2498), ask, run("Running")]),
+            ("PendingApproval", [*_conversation(2498), ask, run("Running")]),
+            ("PendingApproval", [*_conversation(2498), ask, run("Running")]),
+            ("Processing", [*_conversation(2498), ask, run("Completed")]),
+            ("Idle", [*_conversation(2498), ask, run("Completed"), answer])))
+        self.assertEqual(self._invoke("wait", "-t", THREAD)["reply"], "Done.")
+        self.assertEqual(reads_by_check(), [[*range(0, 2600, 100)], [2499], [2499], [], [2498]])
+
+        # A message was sent during the run, so the agent command comes before the last user message, and the check at
+        # the first sign of a start reads from it too, to see whether it still runs.
+        sent = _message("User", "And then?")
+        self.requests.clear()
+        self._route("GET", MESSAGES, _thread_states(
+            ("PendingApproval", [*_conversation(2497), ask, run("Running"), sent]),
+            ("PendingApproval", [*_conversation(2497), ask, run("Running"), sent]),
+            ("Processing", [*_conversation(2497), ask, run("Running"), sent]),
+            ("Idle", [*_conversation(2497), ask, run("Running"), sent, answer])))
+        self.assertEqual(self._invoke("wait", "-t", THREAD)["reply"], "Done.")
+        self.assertEqual(reads_by_check(), [[*range(0, 2600, 100)], [2498], [2498], [2499]])
+
+    def test_wait_reads_again_an_approval_that_still_waited(self):
+        # A message sent while the agent waits for an approval cancels it. If a check after the message reads the
+        # approval while it still waits, a later check reads it again, since its status can still change: when the agent
+        # then waits for another approval, the warning names only that one.
+        ask, sent = _message("User", "Tag the group."), _message("User", "Set the owner instead.")
+        owner = "az group update -n rg --set tags.owner=me"
+        new = _message("SREAgent", "", azCliExecution={"status": "Pending", "command": owner})
+        tag = "az group update -n rg --set tags.env=test"
+        approvals = {
+            "an agent command": (_message("SREAgent", "", azCliExecution={"status": "Pending", "command": tag}),
+                                 _message("SREAgent", "", azCliExecution={"status": "Cancelled", "command": tag}), tag),
+            "a tool call": (_tool_approval("RestartContainerApp"),
+                            _tool_approval("RestartContainerApp", status="Cancelled"), "RestartContainerApp"),
+        }
+        for name, (waiting, cancelled, named) in approvals.items():
+            with self.subTest(approval=name):
+                self._route("GET", MESSAGES, _thread_states(
+                    ("PendingApproval", [ask, waiting, sent]), ("Processing", [ask, cancelled, sent]),
+                    ("PendingApproval", [ask, cancelled, sent, new])))
+                code, _, errors = self._run("wait", "-t", THREAD)
+                self.assertEqual(code, 0, errors)
+                self.assertIn(f"before it runs: {owner}.", errors)
+                self.assertNotIn(named, errors)
+
     def test_wait_gives_up_when_the_agent_doesnt_start(self):
         self._route("GET", MESSAGES, (200, {"value": [_message("User", "Why?")], "state": "Idle"}))
         self._use_a_fake_clock()
