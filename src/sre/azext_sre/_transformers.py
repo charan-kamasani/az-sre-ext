@@ -17,9 +17,9 @@
 #     user confusion, so -o table resolves it to the portal name.
 #   - 'sre thread list', 'thread create --no-wait', 'thread
 #     list-needs-attention', 'incident list', 'incident create', 'incident
-#     show' and 'approval list': az's default table leaves out every field
-#     named id, so it showed no thread or approval ID to act on, and it
-#     showed the threads' evaluatedTimestamp and
+#     show', 'approval list' and 'live-report list': az's default table
+#     leaves out every field named id, so it showed no thread, approval or
+#     report ID to act on, and it showed the threads' evaluatedTimestamp and
 #     trajectoryGeneratedTimestamp, which read 0001-01-01T00:00:00 on every
 #     thread seen. Their tables show the IDs in columns named after the
 #     options that take them, such as ThreadId for --thread-id. 'sre
@@ -29,6 +29,9 @@
 #   - 'sre incident count': az's default table leaves out lists, and both
 #     of its counts are lists, so it showed nothing. Its table has a row per
 #     count.
+#   - 'sre thread hook list' and 'response-plan preview': az's default table
+#     shows every field, such as each hook's long description and each Azure
+#     Monitor incident's resource IDs, too wide for a terminal.
 # Every other 'sre ... list' command (hook, knowledge, tool, skill, plugin,
 # automation, incident-filter) returns a generic Microsoft.App/agents/*
 # extension resource with no such wire-name mismatch, which already
@@ -170,19 +173,31 @@ def thread_list_table_format(result):
 def thread_create_table_format(result):
     """Curated columns for 'sre thread create' -o table. With --no-wait, the CLI command prints the new thread,
     shown in the columns of 'sre thread list' for its ID. Otherwise it prints the agent's reply with the thread's ID,
-    shown as Azure CLI's default table shows it for 'sre thread wait' and 'send': its fields in alphabetical order."""
-    if "threadId" in result:
+    shown as Azure CLI's default table shows it for 'sre thread wait' and 'send': its fields in alphabetical order.
+    Both have a threadId, so the reply tells them apart."""
+    if "reply" in result:
         return OrderedDict(sorted(result.items()))
     return _thread_row(result)
 
 
+# What the needs-attention table shows as the ApprovalId of an item that waits for an approval but names no agent
+# command, such as a tool approval. In a live check, a tool approval's item had pendingOn Approval and executionId
+# null, and nothing else that identifies the approval. 'approval list' lists it with its ID, which the table would need
+# a read of each such thread's messages to find.
+_SEE_APPROVAL_LIST = "(see az sre approval list)"
+
+
 def needs_attention_table_format(result):
     """Curated columns for 'sre thread list-needs-attention' -o table: the item's thread, the ID of an agent command
-    waiting for approval, which 'sre approval approve' and 'reject' take, what the item waits for, and the thread's
-    title."""
+    waiting for approval, which 'sre approval approve' and 'reject' take, or for another approval, such as a tool
+    approval's, where to find it, what the item waits for, and the thread's title."""
+    def approval_id(item):
+        if item.get("executionId") or "approval" not in str(item.get("pendingOn") or "").lower():
+            return item.get("executionId")
+        return _SEE_APPROVAL_LIST
     return [
         _row(("ThreadId", item.get("threadId")),
-             ("ApprovalId", item.get("executionId")),
+             ("ApprovalId", approval_id(item)),
              ("PendingOn", item.get("pendingOn")),
              ("Title", item.get("title")))
         for item in result
@@ -228,12 +243,14 @@ def incident_count_table_format(result):
 
 
 def approval_list_table_format(result):
-    """Curated columns for 'sre approval list' -o table: the two IDs 'sre approval approve' and 'reject' take, the
-    agent command's status, the agent command, shortened, and the agent's description of it, which is often as
-    general as "Updating Azure resource". -o json and the question 'approve' asks show the whole agent command."""
+    """Curated columns for 'sre approval list' -o table: the two IDs 'sre approval approve' and 'reject' take, whether
+    it's an agent command or a tool call, its status, its command field, shortened, and the agent's description of
+    it, which is often as general as "Updating Azure resource". -o json and the question 'approve' asks show the whole
+    command field."""
     return [
         _row(("ThreadId", item.get("threadId")),
              ("ApprovalId", item.get("id")),
+             ("Kind", item.get("kind")),
              ("Status", item.get("status")),
              ("Command", _short_command(item.get("command"))),
              ("Description", item.get("description")))
@@ -257,6 +274,46 @@ def _short_command(command):
     return first
 
 
+def thread_hook_list_table_format(result):
+    """Curated columns for 'sre thread hook list' -o table: the name 'sre thread hook enable' and 'disable' take,
+    whether the hook runs in the thread, when it can, and when it runs. Each hook's description, which can be long, is
+    in -o json."""
+    return [
+        _row(("Name", item.get("name")),
+             ("IsActive", item.get("isActive")),
+             ("ActivationMode", item.get("activationMode")),
+             ("EventType", item.get("eventType")))
+        for item in result
+    ]
+
+
+def response_plan_preview_table_format(result):
+    """Curated columns for 'sre response-plan preview' -o table: each incident's ID on its platform, priority, status,
+    when it was created, and its title. Azure Monitor's incidents have two dozen fields, several of them long resource
+    IDs, which are in -o json."""
+    return [
+        _row(("IncidentId", item.get("id")),
+             ("Priority", item.get("priority")),
+             ("Status", item.get("status")),
+             ("Created", _short_timestamp(item.get("createdAt"))),
+             ("Title", item.get("title")))
+        for item in result
+    ]
+
+
+def live_report_list_table_format(result):
+    """Curated columns for 'sre live-report list' -o table: the report ID the other 'sre live-report' CLI commands take,
+    its name, its current version, when it last changed, and the thread where the agent wrote it."""
+    return [
+        _row(("ReportId", item.get("id")),
+             ("Name", item.get("name")),
+             ("Version", item.get("currentVersionNumber")),
+             ("Updated", _short_timestamp(item.get("updatedAt"))),
+             ("AuthoringThreadId", item.get("authoringThreadId")))
+        for item in result
+    ]
+
+
 # Maps AZ_NAME -> table transformer, applied in commands.py right after each
 # custom.py or data_plane.py AAZCommand recipe is instantiated.
 TABLE_TRANSFORMERS = {
@@ -273,4 +330,7 @@ TABLE_TRANSFORMERS = {
     "sre incident show": incident_table_format,
     "sre incident count": incident_count_table_format,
     "sre approval list": approval_list_table_format,
+    "sre thread hook list": thread_hook_list_table_format,
+    "sre response-plan preview": response_plan_preview_table_format,
+    "sre live-report list": live_report_list_table_format,
 }

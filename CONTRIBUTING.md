@@ -150,9 +150,11 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    A route that's only called by another CLI command goes in
    `DATA_PLANE_UNREGISTERED_COMMANDS`, and a CLI command that should ask
    before it runs gets the question in `DATA_PLANE_CONFIRMATIONS`. In
-   `data_plane.py`, its `AZ_CONFIRMATION` then asks that question with
-   `_ask`, as `thread delete`'s does, so that without a terminal the error
-   says what the question was about.
+   `data_plane.py`, its `AZ_CONFIRMATION` then asks that question through
+   `_asks_first`, as `thread delete`'s does, so that without a terminal the
+   error says what the question was about. A `{name}` in the question is the
+   value of that argument, which `_asks_first` fills in from the arguments
+   it's given.
 3. **Generate.** Run the generator as described above. The diff should touch
    only the Swagger, the new CLI command's files, its group's `__init__.py`
    (and `__cmd_group.py` for a new group) and `docs/cli-reference.md`, and a
@@ -162,8 +164,12 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    `--agent-url`, the https `*.azuresre.ai` check on the endpoint before a
    token is sent, and readable errors, and it runs the generated operations
    through `_AgentApiOperation`: the client that takes `--agent-url` and
-   checks the endpoint, no redirects, and `agent_api.py`'s rules for sending
-   a request again. A test fails if a generated CLI command that calls the
+   checks the endpoint, no redirects, `agent_api.py`'s rules for sending
+   a request again, and the refusal of a value for the route's path that
+   would change the route, such as `..` or one with `/`. A CLI command that
+   takes a name in the route also checks it in `pre_operations`, before the
+   endpoint lookup, with `_require_route_segment` and what the name is, so
+   its error says so. A test fails if a generated CLI command that calls the
    agent's API is exposed without this subclass.
    In the bases, mixins that change the CLI command, such as
    `_WaitsForReply` or `_PagedList`, go before `_AgentDataPlaneCommand`, and
@@ -211,6 +217,10 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    A new wait can use `_poll`, as `thread cancel` does: it checks every
    second, with progress, until a check gives a result or the wait's timeout
    passes.
+   A CLI command that saves a file takes the `_SavesFile` mixin, which adds
+   `--file` and `--overwrite`, as `thread download-file` does. Its `_save`
+   writes the file beside `--file` and then moves it into place, so a failed
+   write leaves no partial file.
 5. **Test.** Add offline tests in a `test_generated_<group>.py` next to
    [`test_generated_thread.py`](src/sre/azext_sre/tests/latest/test_generated_thread.py),
    in a subclass of its `AgentApiTestCase`, which runs the real CLI against a

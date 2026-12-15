@@ -38,7 +38,7 @@ import re
 import sys
 import uuid
 from functools import partial
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, urlencode, urlparse
 
 # 'requests' is imported eagerly here (rather than left to its normal lazy
 # import inside azure.cli.core.util.send_raw_request) to avoid a real,
@@ -110,7 +110,8 @@ from .aaz.latest.sre.identity import Wait as _GeneratedIdentityWait
 from . import agent_api
 from .agent_api import DataPlaneRouteUnavailableError
 from .data_plane_text import (
-    AUTOMATION_GROUP_HELP, CONNECTOR_GROUP_HELP, KNOWLEDGE_GROUP_HELP, SCHEDULED_TASK_GROUP_HELP)
+    AUTOMATION_GROUP_HELP, CONNECTOR_GROUP_HELP, KNOWLEDGE_GROUP_HELP, RESPONSE_PLAN_GROUP_HELP,
+    SCHEDULED_TASK_GROUP_HELP)
 from .roles import MEMORY_READ_ROLES, ROLES as _AGENT_ROLES, role_names
 
 logger = get_logger(__name__)
@@ -4913,10 +4914,17 @@ class GetConnection(AAZCommand):
 
 @register_command("sre usage list")
 class ListUsage(AAZCommand):
-    """List monthly or daily agent-unit usage for an SRE Agent.
+    """List monthly or daily agent-unit usage for an SRE Agent, or each thread's.
+
+    --by-thread lists each thread's agent units (value), most first, with the days it used them and where it came from (source, such as Thread or Incident). --start-time and --end-time limit the days, up to 60 days apart; without them, the service picks the days. --daily with --by-thread lists each thread's usage for each day instead.
+    The monthly and daily totals can lag what --by-thread lists, and --by-thread also lists threads that have since been deleted.
 
     :example: List this month's usage for an agent
         az sre usage list --agent-name myagent --resource-group myrg
+
+    :example: List which threads used the most agent units in the first week of December
+        az sre usage list --agent-name myagent --resource-group myrg --by-thread \\
+            --start-time 2026-12-01 --end-time 2026-12-07
     """
 
     _args_schema = None
@@ -4934,8 +4942,22 @@ class ListUsage(AAZCommand):
         schema.resource_group = AAZResourceGroupNameArg(required=True)
         schema.daily = AAZBoolArg(
             options=["--daily"],
-            help="Report daily usage (dailyusages) instead of monthly (usages).",
+            help="Report daily usage (dailyusages) instead of monthly (usages). With --by-thread, each thread's "
+                 "usage for each day.",
             default=False,
+        )
+        schema.by_thread = AAZBoolArg(
+            options=["--by-thread"],
+            help="Report each thread's usage (dailyUsageDetails), most first.",
+            default=False,
+        )
+        schema.start_time = AAZStrArg(
+            options=["--start-time"],
+            help="With --by-thread, the first day to report, such as 2026-12-01.",
+        )
+        schema.end_time = AAZStrArg(
+            options=["--end-time"],
+            help="With --by-thread, the last day to report, up to 60 days after --start-time.",
         )
         cls._args_schema = schema
         return schema
@@ -4945,6 +4967,12 @@ class ListUsage(AAZCommand):
         name = _arg_value(self.ctx.args.name)
         resource_group = _arg_value(self.ctx.args.resource_group)
         daily = _arg_value(self.ctx.args.daily)
+        by_thread = _arg_value(self.ctx.args.by_thread)
+        window = {key: _arg_value(arg) for key, arg in (
+            ("startTime", self.ctx.args.start_time), ("endTime", self.ctx.args.end_time))}
+        window = {key: value for key, value in window.items() if value}
+        if window and not by_thread:
+            raise InvalidArgumentValueError("--start-time and --end-time apply only with --by-thread.")
 
         agent_id = (
             f"/subscriptions/{self.ctx.subscription_id}/resourceGroups/{resource_group}"
@@ -4955,15 +4983,44 @@ class ListUsage(AAZCommand):
 
         # Return the items, not the raw page, so -o table can show them, and
         # follow nextLink like 'agent list-models' does.
-        suffix = "dailyusages" if daily else "usages"
+        if by_thread:
+            path = f"{agent_id}/dailyUsageDetails"
+            if window:
+                path += "?" + urlencode(window)
+        else:
+            path = f"{agent_id}/{'dailyusages' if daily else 'usages'}"
         items = []
-        page = _arm_request(self.cli_ctx, "GET", f"{agent_id}/{suffix}", API_VERSION)
+        page = _arm_request(self.cli_ctx, "GET", path, API_VERSION)
         while True:
             items.extend((page or {}).get("value") or [])
             next_link = (page or {}).get("nextLink")
             if not next_link:
-                return items
+                return _usage_by_thread(items) if by_thread and not daily else items
             page = _arm_request(self.cli_ctx, "GET", next_link, API_VERSION)
+
+
+def _usage_by_thread(rows):
+    """Each thread's usage, from its daily rows: one item per thread, source and meter, with the sum of their values
+    and the days they cover, the largest sum first."""
+    threads = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        meter = row.get("name") if isinstance(row.get("name"), dict) else {}
+        key = (row.get("threadId"), row.get("source"), meter.get("value"))
+        item = threads.setdefault(key, {
+            "threadId": row.get("threadId"), "source": row.get("source"), "name": row.get("name"), "value": 0,
+            "dates": []})
+        value = row.get("value")
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            item["value"] += value
+        if row.get("date") and row["date"] not in item["dates"]:
+            item["dates"].append(row["date"])
+    for item in threads.values():
+        # Summing floats leaves noise in the last digits.
+        item["value"] = round(item["value"], 6)
+        item["dates"].sort()
+    return sorted(threads.values(), key=lambda item: item["value"], reverse=True)
 
 
 @register_command_group("sre agent")
@@ -4996,7 +5053,7 @@ class _EndpointGroup(AAZCommandGroup):
 class _UsageGroup(AAZCommandGroup):
     """Read an SRE Agent's usage and billing stats.
 
-    Token counts and request counts, for a month or broken down by day.
+    Token counts and request counts, for a month or broken down by day or by thread.
     Use 'sre usage list' to see how much an agent has used.
     """
 
@@ -6328,18 +6385,23 @@ def _extension_arm_request(cli_ctx, extension_type, *args, **kwargs):
         raise
 
 
-def _require_extension_name(name):
-    """Reject a name that would address something other than one item.
-
-    Both APIs put the name in the URL path. An empty name or '.' addresses
-    the whole collection, '..' its parent, and '/' or '\\' another path.
-    """
-    if (not isinstance(name, str) or not name.strip(" .") or "/" in name or "\\" in name
-            or any(ord(char) < 32 or ord(char) == 127 for char in name)):
+def _require_route_segment(value, what):
+    """Refuse a value that goes in a route's path as one segment and would address something else, before it's sent,
+    and return it. requests drops '.' and '..' segments and an empty one leaves the route's own path, so an empty name
+    or '.' addresses the whole collection and '..' its parent; '/' and '\\' change the path too, and control
+    characters can't be sent. what names the value in the error, such as "name" or "hook name"."""
+    if (not isinstance(value, str) or not value.strip(" .") or "/" in value or "\\" in value
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)):
         raise InvalidArgumentValueError(
-            f"{name!r} isn't a valid name. A name can't be empty or only dots, "
-            "or contain '/', '\\' or control characters.")
-    return name
+            f"{value!r} isn't a valid {what}: it can't be empty or only dots, or contain '/', '\\' or control "
+            "characters.")
+    return value
+
+
+def _require_extension_name(name):
+    """Reject a name that would address something other than one item: both APIs put the name in the URL path (see
+    _require_route_segment)."""
+    return _require_route_segment(name, "name")
 
 
 def _direct_extension_path(extension_type, extension_name=None):
@@ -7615,10 +7677,7 @@ def _incident_filter_toggle_schema(cls, schema):
 # the filter through incidentFilterId. The portal grid lists the filter.
 @register_command_group("sre response-plan")
 class _ResponsePlanGroup(AAZCommandGroup):
-    """Route incidents to a subagent (portal: Triggers & response plans).
-
-    Match criteria use ARM; linked instructions use the agent API.
-    """
+    __doc__ = RESPONSE_PLAN_GROUP_HELP
 
 
 RESPONSE_PLAN_PLATFORMS = ("AzMonitor", "PagerDuty", "ServiceNow", "Icm")
@@ -7732,8 +7791,9 @@ def _response_plan_save_handlers(cli_ctx, agent_name, resource_group, handlers, 
     return result
 
 
-def _add_response_plan_criteria_args(schema):
-    """Match criteria and handler options shared by response-plan create/update."""
+def _add_response_plan_match_args(schema):
+    """The match criteria of response-plan create and update that aren't Azure Monitor's own, which
+    'response-plan preview' takes too."""
     schema.priorities = AAZListArg(
         options=["--priority"],
         help="Space-separated priority or severity levels to match (for example Sev0 Sev1 or P1 P2"
@@ -7764,6 +7824,11 @@ def _add_response_plan_criteria_args(schema):
         + (" (IcM team IDs are numeric)" if _show_internal_features() else "") + ". Portal: Owning team.",
     )
     schema.owning_teams.Element = AAZStrArg()
+
+
+def _add_response_plan_criteria_args(schema):
+    """Match criteria and handler options shared by response-plan create/update."""
+    _add_response_plan_match_args(schema)
     schema.merge_enabled = AAZBoolArg(
         options=["--merge-enabled"],
         help="Merge related incidents into one investigation thread. Service default: true.",

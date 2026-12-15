@@ -11,14 +11,27 @@
 from azure.cli.core.aaz import *
 
 
-class ListMemoryFiles(AAZCommand):
-    """List the files in the agent's memory, a page at a time, with whether each is indexed. Called by 'sre knowledge list'.
+@register_command(
+    "sre live-report download",
+    is_preview=True,
+)
+class Download(AAZCommand):
+    """Save a version of a live report as an HTML file.
+
+    Saves the report's current version, or the one --version names, to --file. The page is the report as the agent wrote it: opened outside the SRE Agent portal, it doesn't query the agent's connectors.
+    Needs a running agent and the SRE Agent Reader or Administrator role on it.
+
+    :example: Save a live report's current version
+        az sre live-report download -g myrg --agent-name myagent --report-id <report-id> --file report.html
+
+    :example: Save its first version
+        az sre live-report download -g myrg --agent-name myagent --report-id <report-id> --version 1 --file report-v1.html
     """
 
     _aaz_info = {
         "version": "2026-11-20-preview",
         "resources": [
-            ["data-plane:microsoft.app", "/api/v1/agentmemory/files", "2026-11-20-preview"],
+            ["data-plane:microsoft.app", "/api/v1/agents/{}/reports/{}/versions/{}", "2026-11-20-preview"],
         ]
     }
 
@@ -53,23 +66,29 @@ class ListMemoryFiles(AAZCommand):
         # define Arg Group ""
 
         _args_schema = cls._args_schema
-        _args_schema.continuation_token = AAZStrArg(
-            options=["--continuation-token"],
-            help="The previous page's continuationToken, for the page after it.",
+        _args_schema.agent_id = AAZStrArg(
+            options=["--agent-id"],
+            help="The agent's name.",
+            required=True,
         )
-        _args_schema.page_size = AAZIntArg(
-            options=["--page-size"],
-            help="The number of files a page holds.",
+        _args_schema.report_id = AAZStrArg(
+            options=["--report-id"],
+            help="The report's ID, which starts with livereport-, as 'az sre live-report list' lists it.",
+            required=True,
         )
-        _args_schema.prefix = AAZStrArg(
-            options=["--prefix"],
-            help="Only files whose names start with this, such as knowledge_ for the files of knowledge sources.",
+        _args_schema.version = AAZIntArg(
+            options=["--version"],
+            help="The version to download, as 'az sre live-report list-versions' lists it. Default: the current one.",
+            required=True,
+            fmt=AAZIntArgFormat(
+                minimum=1,
+            ),
         )
         return cls._args_schema
 
     def _execute_operations(self):
         self.pre_operations()
-        self.AgentMemoryListFiles(ctx=self.ctx)()
+        self.LiveReportsGetVersion(ctx=self.ctx)()
         self.post_operations()
 
     @register_callback
@@ -84,7 +103,7 @@ class ListMemoryFiles(AAZCommand):
         result = self.deserialize_output(self.ctx.vars.instance, client_flatten=True)
         return result
 
-    class AgentMemoryListFiles(AAZHttpOperation):
+    class LiveReportsGetVersion(AAZHttpOperation):
         CLIENT_TYPE = "AAZMicrosoftAppDataPlaneClient_sre"
 
         def __call__(self, *args, **kwargs):
@@ -98,7 +117,7 @@ class ListMemoryFiles(AAZCommand):
         @property
         def url(self):
             return self.client.format_url(
-                "/api/v1/agentmemory/files",
+                "/api/v1/agents/{agentId}/reports/{reportId}/versions/{versionNumber}",
                 **self.url_parameters
             )
 
@@ -111,16 +130,19 @@ class ListMemoryFiles(AAZCommand):
             return "ODataV4Format"
 
         @property
-        def query_parameters(self):
+        def url_parameters(self):
             parameters = {
-                **self.serialize_query_param(
-                    "continuationToken", self.ctx.args.continuation_token,
+                **self.serialize_url_param(
+                    "agentId", self.ctx.args.agent_id,
+                    required=True,
                 ),
-                **self.serialize_query_param(
-                    "pageSize", self.ctx.args.page_size,
+                **self.serialize_url_param(
+                    "reportId", self.ctx.args.report_id,
+                    required=True,
                 ),
-                **self.serialize_query_param(
-                    "prefix", self.ctx.args.prefix,
+                **self.serialize_url_param(
+                    "versionNumber", self.ctx.args.version,
+                    required=True,
                 ),
             }
             return parameters
@@ -154,8 +176,8 @@ class ListMemoryFiles(AAZCommand):
             return cls._schema_on_200
 
 
-class _ListMemoryFilesHelper:
-    """Helper class for ListMemoryFiles"""
+class _DownloadHelper:
+    """Helper class for Download"""
 
 
-__all__ = ["ListMemoryFiles"]
+__all__ = ["Download"]

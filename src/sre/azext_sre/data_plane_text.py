@@ -22,14 +22,19 @@ THREAD_FILTER_FIELDS = "source, title, id, incidentId, incidentStatus, threadOri
 # has run; its help gives it in minutes. In the live runs, the service answered a decision that runs the agent command
 # with the caller's permissions only after it had run the agent command, or with an answer that it hadn't, and for an
 # agent command that ran longer than about 100 seconds, a gateway answered 504 while it ran on. So that request's read
-# timeout is the same, and the wait for the agent command's status after it gets what's left.
+# timeout is the same, and the wait for the agent command's status after it gets what's left. A decision that runs a
+# tool call with the caller's permissions (Authorized) gets the same read timeout. For a tool call, the waits for its
+# record to show the decision, and for the agent command the agent starts for it to appear, start and run, get what's
+# left too.
 APPROVAL_TIMEOUT_SECONDS = 600
 
 # How long, in seconds, the CLI commands wait for something that usually happens within seconds:
 # - 'thread wait', for the agent to start on the last message, counted from the wait's start or from its last check
 #   that saw an approved agent command run;
 # - 'thread wait' and 'thread send', for a thread that reads PendingApproval with nothing waiting or running to go on;
-# - 'approval approve', for the approved agent command to start running;
+# - 'approval approve', for the approved agent command to start running, counted from the end of the decision's
+#   request. For a tool call, that includes the waits for its record to show the decision and for the agent command
+#   the agent starts for it to appear;
 # - 'approval approve' and 'reject', for the agent command's status to move from the one before the decision, when the
 #   agent's answer doesn't settle it.
 # The help of 'thread wait', 'thread send' and 'approval approve' gives it.
@@ -48,8 +53,21 @@ CANCEL_SECONDS = 60
 # seconds, couldn't be ruled out. The help of 'thread wait' gives it.
 REPLY_GRACE_SECONDS = 5
 
-# Why 'thread delete' asks first: its question starts with it, and so does its error without a terminal.
-THREAD_DELETE_WARNING = "Deleting a thread also deletes the scheduled tasks that run in it."
+# What 'thread delete' and 'knowledge file delete' say before they delete: their questions start with it, and so do
+# their errors without a terminal. A {name} in braces is the value of that argument, which data_plane.py fills in
+# through _asks_first. A live report the agent wrote in a thread keeps its link to the thread.
+THREAD_DELETE_WARNING = (
+    "Deleting thread '{thread_id}' also deletes the scheduled tasks that run in it, and the live reports the agent "
+    "wrote in it keep pointing to the deleted thread.")
+KNOWLEDGE_FILE_DELETE_WARNING = "The agent will no longer find the content of '{name}'."
+
+# Who the agent's record of a decision on a tool call names, as the help of 'approval approve' and 'reject' says.
+TOOL_DECISION_USER_HELP = (
+    "For a tool call, the agent's record of the decision names you by your object ID: the CLI sends it, and the agent "
+    "stores it as both decisionUser.userId and decisionUser.displayName. 'az sre approval show' shows that record. The "
+    "portal's records name the user by an ID too: the PUID claim of the user's token, or the object ID when there's "
+    "none. The agent's answer to the decision names you from your token, in decisionMakerName and decisionMakerId."
+)
 
 # The help of the groups whose class custom.py defines, which replaces the generated group when the extension loads:
 # the class takes it as its docstring, and the generator gives the generated group the same help, with the lines
@@ -69,4 +87,9 @@ SCHEDULED_TASK_GROUP_HELP = """Manage scheduled tasks that run the agent on a cr
 
 Runs the agent against a prompt, optionally bounded to a time window or
 a maximum run count.
+"""
+RESPONSE_PLAN_GROUP_HELP = """Route incidents to a subagent (portal: Triggers & response plans).
+
+Match criteria use ARM; linked instructions and 'sre response-plan preview'
+use the agent API.
 """
