@@ -25,6 +25,8 @@ from requests import Response
 from azure.cli.core import get_default_cli
 from azure.cli.core.extension import DevExtension
 
+from .cli_output import notices
+
 SUBSCRIPTION = "00000000-0000-0000-0000-000000000000"
 AGENT_ID = f"/subscriptions/{SUBSCRIPTION}/resourceGroups/rg/providers/Microsoft.App/agents/myagent"
 ENDPOINT_HOST = "myagent--1a2b.cafe.swedencentral.azuresre.ai"
@@ -288,12 +290,12 @@ class _ResponsePlanCliTests:
                 self.assertEqual(warning in errors, warned, errors)
 
     def test_create_without_instructions_succeeds_when_instructions_cant_be_read(self):
-        with self.subTest("agent without the handler API: warn and skip"):
+        with self.subTest("agent without the handler API: skip without a warning"):
             self.azure.fail("GET", "agent", "incidentHandlers", 200, "<!doctype html><html></html>",
                             content_type="text/html; charset=utf-8")
             code, _, errors = self._az("create", "-n", "p", "--platform", "AzMonitor", "--subagent", "responder")
             self.assertEqual(code, 0, errors)
-            self.assertIn("doesn't expose response-plan instructions", errors)
+            self.assertEqual(notices(errors), [])
             self.assertIn("p", self.azure.filters)
         with self.subTest("no role on the agent's own API"):
             self.azure.failures.clear()
@@ -301,6 +303,19 @@ class _ResponsePlanCliTests:
             code, _, errors = self._az("create", "-n", "q", "--platform", "AzMonitor", "--subagent", "responder")
             self.assertEqual(code, 0, errors)
             self.assertIn("q", self.azure.filters)
+
+    def test_show_and_delete_skip_instructions_quietly_on_an_agent_without_the_handler_api(self):
+        self._plan("p")
+        self.azure.fail("GET", "agent", "incidentHandlers", 200, "<!doctype html><html></html>",
+                        content_type="text/html; charset=utf-8")
+        code, output, errors = self._az("show", "-n", "p")
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(json.loads(output)["handlers"], [])
+        self.assertEqual(notices(errors), [])
+        code, _, errors = self._az("delete", "-n", "p", "--yes")
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(notices(errors), [])
+        self.assertNotIn("p", self.azure.filters)
 
     def test_create_refuses_another_plans_instructions_id(self):
         other = {"id": "b", "customInstructions": "Instructions of plan a"}

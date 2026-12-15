@@ -1056,7 +1056,14 @@ class ManagedResourceCommandTests(unittest.TestCase):
     """End-to-end (mocked) tests for grant/revoke/list -- confirms both
     MANAGED_RESOURCE_ROLES are always applied together (the portal gives no
     role choice), and that the agent's own principalId is always the
-    assignee while the external scope is whatever the caller targets."""
+    assignee while the external scope is whatever the caller targets. The
+    agent's managed resources already match, so no agent update is sent;
+    test_managed_resource_identity.py covers those."""
+
+    @staticmethod
+    def _agent(*scopes):
+        return {"id": "/subscriptions/sub-guid/resourceGroups/myrg/providers/Microsoft.App/agents/myagent",
+                "properties": {"knowledgeGraphConfiguration": {"identity": "system", "managedResources": list(scopes)}}}
 
     def test_roles_are_reader_and_monitoring_contributor(self):
         self.assertEqual(MANAGED_RESOURCE_ROLES, ["Reader", "Monitoring Contributor"])
@@ -1072,6 +1079,8 @@ class ManagedResourceCommandTests(unittest.TestCase):
             calls.append(args)
             if args[:3] == ("sre", "identity", "show"):
                 return {"principalId": "agent-principal-id"}
+            if args[:3] == ("sre", "agent", "show"):
+                return self._agent("/subscriptions/sub-guid")
             if args[:2] == ("account", "show"):
                 return {"id": "sub-guid"}
             if args[:3] == ("role", "assignment", "list"):
@@ -1107,6 +1116,8 @@ class ManagedResourceCommandTests(unittest.TestCase):
             calls.append(args)
             if args[:3] == ("sre", "identity", "show"):
                 return {"principalId": "agent-principal-id"}
+            if args[:3] == ("sre", "agent", "show"):
+                return self._agent()
             return {"result": "deleted"}
 
         with patch.object(AAZCommand, "_handler", lambda self, command_args: None), \
@@ -1130,16 +1141,19 @@ class ManagedResourceCommandTests(unittest.TestCase):
             calls.append(args)
             if args[:3] == ("sre", "identity", "show"):
                 return {"principalId": "agent-principal-id"}
+            if args[:3] == ("sre", "agent", "show"):
+                return self._agent()
             return [{"roleDefinitionName": "Reader"}]
 
         with patch.object(AAZCommand, "_handler", lambda self, command_args: None), \
              patch("azext_sre.custom._cli_invoke", fake_cli_invoke):
             result = command._handler({})
 
-        self.assertEqual(result, [{"roleDefinitionName": "Reader"}])
+        self.assertEqual(result, [{"roleDefinitionName": "Reader", "managedResource": False}])
+        role_assignment_calls = [c for c in calls if c[:2] == ("role", "assignment")]
         self.assertEqual(
-            calls[-1], ("role", "assignment", "list", "--assignee-object-id", "agent-principal-id", "--all",
-                        "--fill-principal-name", "false"),
+            role_assignment_calls, [("role", "assignment", "list", "--assignee-object-id", "agent-principal-id",
+                                     "--all", "--fill-principal-name", "false")],
         )
 
     def test_grant_raises_when_agent_has_no_identity(self):
@@ -4485,14 +4499,18 @@ class AgentUpdateCliTests(unittest.TestCase):
         self.assertEqual(method, "PATCH")
         self.assertEqual(body["properties"]["monthlyAgentUnitLimit"], 2000)
 
-    def test_put_keeps_the_existing_monthly_unit_limit(self):
+    def test_put_keeps_the_existing_monthly_unit_limit_and_feature_flags(self):
+        # The generated model has neither, so the PUT would leave them out: in the labs, an update without
+        # --experimental-settings turned the agent's feature flags off.
         del self.agent["properties"]["logConfiguration"]
         self.agent["properties"]["monthlyAgentUnitLimit"] = 700
+        self.agent["properties"]["experimentalSettings"] = {"EnableWorkspaceTools": True}
         code, errors = self._invoke("--tags", "env=test")
         self.assertEqual(code, 0, errors)
         method, body = self.requests[-1]
         self.assertEqual(method, "PUT")
         self.assertEqual(body["properties"]["monthlyAgentUnitLimit"], 700)
+        self.assertEqual(body["properties"]["experimentalSettings"], {"EnableWorkspaceTools": True})
 
 
 class ShowNetworkTests(unittest.TestCase):
@@ -5674,7 +5692,7 @@ class ConnectionShowDefaultAudienceTests(unittest.TestCase):
         with patch.object(AAZCommand, "_handler", lambda self, command_args: None), \
              patch("azext_sre.custom._cli_invoke", fake_cli_invoke), \
              tempfile.TemporaryDirectory() as tmp_dir, \
-             patch("azext_sre.custom._CONNECTIONS_FILE", os.path.join(tmp_dir, "sreAgentConnections.json")):
+             patch.dict(os.environ, {"AZURE_CONFIG_DIR": tmp_dir}):
             result = command._handler({})
         return result
 
@@ -5705,14 +5723,14 @@ class ConnectionShowDefaultAudienceTests(unittest.TestCase):
 
         with patch.object(AAZCommand, "_handler", lambda self, command_args: None), \
              patch("azext_sre.custom._cli_invoke", fake_cli_invoke), \
-             tempfile.TemporaryDirectory() as tmp_dir:
+             tempfile.TemporaryDirectory() as tmp_dir, \
+             patch.dict(os.environ, {"AZURE_CONFIG_DIR": tmp_dir}):
             path = os.path.join(tmp_dir, "sreAgentConnections.json")
             for bad in ("{not json", "[1, 2]"):
                 with open(path, "w", encoding="utf-8") as handle:
                     handle.write(bad)
-                with patch("azext_sre.custom._CONNECTIONS_FILE", path):
-                    with self.assertRaises(CLIError):
-                        command._handler({})
+                with self.assertRaises(CLIError):
+                    command._handler({})
                 with open(path, "r", encoding="utf-8") as handle:
                     self.assertEqual(handle.read(), bad)
 
@@ -5889,12 +5907,13 @@ class TableTransformerTests(unittest.TestCase):
     def test_managed_resource_list_format_curates_expected_columns(self):
         from azext_sre._transformers import managed_resource_list_table_format
 
-        rows = managed_resource_list_table_format([self._ROLE_ASSIGNMENT])
+        rows = managed_resource_list_table_format([dict(self._ROLE_ASSIGNMENT, managedResource=True)])
         self.assertEqual(
             list(rows[0].items()),
             [
                 ("Scope", "/subscriptions/sub/resourceGroups/myrg/providers/Microsoft.App/agents/myagent"),
                 ("Role", "SRE Agent Administrator"),
+                ("ManagedResource", True),
                 ("PrincipalType", "User"),
                 ("GrantedOn", "2026-11-03T18:10:42Z"),
             ],

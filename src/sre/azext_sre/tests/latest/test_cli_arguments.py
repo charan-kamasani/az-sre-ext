@@ -145,6 +145,19 @@ class CliArgumentEnforcementTests(unittest.TestCase):
         self.assertEqual(options["--data-connector-type"], "KnowledgeWebPage")
         self._assert_rejected(arguments + ["--type", "bogus"], "--type", "bogus")
 
+    def test_knowledge_file_path_is_checked_before_connector_create_runs(self):
+        arguments = [
+            "sre", "knowledge", "create", "--agent-name", "myagent", "--resource-group", "myrg",
+            "--name", "notes", "--type", "text", "--file-path",
+        ]
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}):
+            with open(os.path.join(home, "notes.md"), "w", encoding="utf-8") as handle:
+                handle.write("# Notes\n")
+            command, options = self._accepted_call(arguments + ["~/notes.md"])
+            self.assertEqual(command, ("sre", "connector", "create"))
+            self.assertEqual(os.path.normcase(options["--file-path"]), os.path.normcase(os.path.join(home, "notes.md")))
+            self._assert_rejected(arguments + ["~/missing.md"], "--file-path", "does not exist")
+
     def test_connector_type_sends_managed_connectors_to_the_portal(self):
         # Only the command handler produces this message, so it needs no accepted twin.
         for verb in ("create", "update"):

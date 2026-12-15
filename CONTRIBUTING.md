@@ -121,7 +121,10 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    map the route and method to its name in `DATA_PLANE_COMMANDS`, then add its
    help to `DATA_PLANE_COMMAND_HELP`, ending with `_READ_ROLE_HELP`,
    `_WRITE_ROLE_HELP` or `_ADMIN_ROLE_HELP`, which `src/sre/azext_sre/roles.py`
-   builds from the roles in `READ_ROLES`, `WRITE_ROLES` or `ADMIN_ROLES`. Add its examples to `DATA_PLANE_EXAMPLES`, option
+   builds from the roles in `READ_ROLES`, `WRITE_ROLES` or `ADMIN_ROLES`. A
+   CLI command that needs another tuple of roles gets a sentence built the
+   same way in `roles.py`, as `MEMORY_READ_ROLE_HELP` is. Add its examples to
+   `DATA_PLANE_EXAMPLES`, option
    names and groups to `DATA_PLANE_ARGS`, and body objects to flatten to
    `DATA_PLANE_FLATTEN_ARGS`. An option's help comes from its description in
    `main.tsp`; help in `DATA_PLANE_ARGS` replaces it, so add it there only
@@ -139,12 +142,21 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    az shows only an option's short help, so anything longer about an option
    goes in the command's help.
    A new group also needs `DATA_PLANE_GROUP_HELP` and
-   `DATA_PLANE_PREVIEW_GROUPS`. A route that's only called by another command
-   goes in `DATA_PLANE_UNREGISTERED_COMMANDS`.
+   `DATA_PLANE_PREVIEW_GROUPS`. A group that `custom.py` also registers, such
+   as `knowledge`, needs `DATA_PLANE_GROUP_HELP` too. Its class in `custom.py`
+   wins when the extension loads, so the class and the generated group take
+   their help from one text in `data_plane_text.py`, as `KNOWLEDGE_GROUP_HELP`
+   is: the class as its docstring, and the generator through `_group_help()`.
+   A route that's only called by another CLI command goes in
+   `DATA_PLANE_UNREGISTERED_COMMANDS`, and a CLI command that should ask
+   before it runs gets the question in `DATA_PLANE_CONFIRMATIONS`. In
+   `data_plane.py`, its `AZ_CONFIRMATION` then asks that question with
+   `_ask`, as `thread delete`'s does, so that without a terminal the error
+   says what the question was about.
 3. **Generate.** Run the generator as described above. The diff should touch
-   only the Swagger, the new command's files, its group's `__init__.py` and
-   `docs/cli-reference.md`, and a second run should show no diff. Never edit
-   `aaz/latest` by hand.
+   only the Swagger, the new CLI command's files, its group's `__init__.py`
+   (and `__cmd_group.py` for a new group) and `docs/cli-reference.md`, and a
+   second run should show no diff. Never edit `aaz/latest` by hand.
 4. **Customize.** In `data_plane.py`, subclass the generated CLI command
    with `_AgentDataPlaneCommand` before it in the bases. That adds
    `--agent-url`, the https `*.azuresre.ai` check on the endpoint before a
@@ -164,11 +176,14 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    `pre_operations`, call `super()`, so the hooks of the classes after it
    still run.
    To run another route, such as one that only another CLI command calls,
-   subclass its generated CLI command the same way and run it with `_call`,
-   as `thread create --subagent` runs `_ThreadShowSubagent`. If that
-   generated CLI command is registered, set `AZ_NAME = None` on the subclass,
-   as `_ThreadState` does, so `commands.py` doesn't register it in the
-   CLI command's place.
+   subclass its generated CLI command the same way and run it with `_call`, as
+   `thread create --subagent` runs `_ThreadShowSubagent`. If that generated
+   CLI command is registered, set `AZ_NAME = None` on the subclass, as
+   `_ThreadState` does, so `commands.py` doesn't register it in the CLI
+   command's place. An ARM CLI command in `custom.py` that adds something from
+   the agent's API, as `knowledge list` adds its knowledge sources' files,
+   calls a function in `data_plane.py` that runs such a CLI command, imported
+   inside the method, since `data_plane.py` imports `custom.py`.
    Without `@register_command`, the subclass keeps the
    generated name, help, examples and preview flag, and `commands.py`
    registers it. A CLI command written by hand on another generated CLI
@@ -186,6 +201,16 @@ in `src/sre/azext_sre/data_plane.py`. To add one:
    A list paged with `--top` and `--skip` also takes the `_PagedList` mixin,
    before `_AgentDataPlaneCommand` like the other mixins. It warns when there
    are more items than `--top`, since the API returns no next-page link.
+   A CLI command whose request could do something twice if it were sent again,
+   such as open a second incident, takes the `_NotIdempotent` mixin, as
+   `thread create` and `send` do through `_WaitsForReply`. After a 502 or 504,
+   or no answer, each of which can come after the agent got the request, its
+   error says that the request may or may not have done it and names the CLI
+   command that checks. What the CLI command checks before its request goes in
+   `_before_sending`, so that an error there isn't taken for the request's.
+   A new wait can use `_poll`, as `thread cancel` does: it checks every
+   second, with progress, until a check gives a result or the wait's timeout
+   passes.
 5. **Test.** Add offline tests in a `test_generated_<group>.py` next to
    [`test_generated_thread.py`](src/sre/azext_sre/tests/latest/test_generated_thread.py),
    in a subclass of its `AgentApiTestCase`, which runs the real CLI against a

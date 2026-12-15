@@ -12,7 +12,7 @@ from azure.cli.core.aaz import *
 
 
 class ShowSubagent(AAZCommand):
-    """Show a subagent through the agent's API. Called by 'sre thread create --subagent'.
+    """Show a subagent through the agent's API. Called by 'sre thread create --subagent' and 'send --subagent'.
     """
 
     _aaz_info = {

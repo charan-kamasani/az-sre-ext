@@ -2,9 +2,9 @@
 # Copyright (c) Microsoft Corporation. All rights reserved.
 # Licensed under the MIT License. See License.txt in the project root for license information.
 # --------------------------------------------------------------------------------------------
-"""Help text and values that scripts/generate_sre_extension.py puts in the generated data-plane CLI commands, and that
-data_plane.py uses too. This module imports nothing, so the generator loads it by path without Azure CLI, as it loads
-roles.py."""
+"""Help text and values that scripts/generate_sre_extension.py puts in the generated CLI commands and groups, and
+that data_plane.py or custom.py uses too. This module imports nothing, so the generator loads it by path without
+Azure CLI, as it loads roles.py."""
 
 # The end of the help of an option that takes free text. AAZ reads a value that starts with a single quote, or is
 # exactly null or ??, as shorthand syntax, and Azure CLI's shorthand guide says how to pass one as written. Installed
@@ -34,3 +34,39 @@ APPROVAL_TIMEOUT_SECONDS = 600
 #   agent's answer doesn't settle it.
 # The help of 'thread wait', 'thread send' and 'approval approve' gives it.
 NOT_STARTED_SECONDS = 60
+
+# The default of 'thread cancel --timeout': how long, in seconds, it checks the thread for the agent to stop working on
+# it, while the thread reads Processing, or PendingApproval while an approved agent command runs or with nothing
+# waiting. Its help gives it.
+CANCEL_SECONDS = 60
+
+# How long, in seconds, 'thread wait' checks again when the thread reads Idle or Waiting with no reply listed after the
+# last message, before it prints the reply as it is with a warning. It limits that wait in 'thread wait', where it never
+# goes past --timeout, and so in the wait of 'thread create' and 'thread send'. No live run recorded such a read after
+# Processing: in the run aimed at it, each answer's timeStamp, which the service sets when the message completes, came
+# 0.04 to 0.47 seconds before the first Idle read, and a window shorter than the gaps between its reads, about 0.3
+# seconds, couldn't be ruled out. The help of 'thread wait' gives it.
+REPLY_GRACE_SECONDS = 5
+
+# Why 'thread delete' asks first: its question starts with it, and so does its error without a terminal.
+THREAD_DELETE_WARNING = "Deleting a thread also deletes the scheduled tasks that run in it."
+
+# The help of the groups whose class custom.py defines, which replaces the generated group when the extension loads:
+# the class takes it as its docstring, and the generator gives the generated group the same help, with the lines
+# after the first joined into one.
+CONNECTOR_GROUP_HELP = "Connect an SRE Agent to an external data source it can query or act on."
+KNOWLEDGE_GROUP_HELP = """Add files or web pages the agent can read and reason over, and search the agent's memory.
+
+Use 'sre knowledge create --type file' or '--type webpage' to add one.
+Repository knowledge sources use 'sre repo connect' instead.
+"""
+AUTOMATION_GROUP_HELP = """Manage agent automations.
+
+Covers scheduled tasks and HTTP triggers. Response plans live under
+'az sre response-plan' instead.
+"""
+SCHEDULED_TASK_GROUP_HELP = """Manage scheduled tasks that run the agent on a cron timer.
+
+Runs the agent against a prompt, optionally bounded to a time window or
+a maximum run count.
+"""

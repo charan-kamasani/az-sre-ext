@@ -1,14 +1,15 @@
 """A matrix of `sre thread send` runs, through the real Azure CLI, against a model of a thread on the agent's API.
 
 The model plays the thread over the fake clock that the CLI command's waits move: what it reads before the message
-arrives, how the service answers the message, and what it reads from then on. The first matrix crosses each starting
-state with --yes, a terminal and --no-wait, and with each answer to the message; the second adds what the agent then
-does. The checks are what send promises, not how its code does it: the reply printed is what the agent wrote after the
+arrives, how the service answers the message, and what it reads from then on. Each starting state has two tests: one
+crosses it with --yes, a terminal and --no-wait, and with each answer to the message, and the other with what the agent
+then does. The checks are what send promises, not how its code does it: the reply printed is what the agent wrote after the
 new message, never an earlier turn's; send exits 0 only when the agent answered the message, or with a warning that its
 help documents; it sends the message at most once, and not at all when the user declines or it refuses; when the
-service's answer leaves it unclear whether the message arrived, it says how to check before sending it again; it warns
-that the reply may be the end of an earlier turn only where the sequence calls for it; no wait goes past its limit; and
---no-wait returns as soon as the service answers the message.
+service's answer leaves it unclear whether the message arrived, it says how to check before sending it again; it logs
+only the warning or the error that the cell calls for, so it warns that the reply may be the end of an earlier turn only
+where the sequence calls for it; no wait goes past its limit; and --no-wait returns as soon as the service answers the
+message.
 
 A message sent while an approved agent command runs follows what the first live run of Dec 14 recorded (see the plan's
 `thread send` section): the thread reads Processing as soon as the service takes the message, the agent answers it
@@ -18,26 +19,31 @@ sequences no run recorded as guards, named so: a thread that reads PendingApprov
 it, until the run ends, in which the CLI can't tell whether the reply is the answer and so warns.
 
 RecordedSequenceTests plays the recorded sequences themselves, through send and through 'thread wait' after it,
-started at several points: a run with nothing sent during it, a message sent during a run, a second message while the
-agent works on the first, a second message once the agent has answered the first, and, from the second live run, the
-earlier turn's agent command ending while one that the message asked for runs or waits for approval. EarlierTurnTests
+started at several points: a message listed while the thread still reads Idle, a run with nothing sent during it, a
+message sent during a run, a second message while the agent works on the first, a second message once the agent has
+answered the first, and, from the second live run of Dec 14, the earlier turn's agent command ending while one that the
+message asked for runs or waits for approval. EarlierTurnTests
 plays sequences no run recorded, in which the earlier turn's run ends before, or after, the first sign of the agent
 starting on the message, to check when the CLI warns.
 """
 
 import json
+import re
 from collections import namedtuple
 from unittest.mock import patch
 
 import requests
 from knack.prompting import NoTTYException
 
+from .cli_output import notices
 from .test_generated_thread import EMPTY_ID, MESSAGES, THREAD, AgentApiTestCase, _message, _tool_approval
 
 NEW = "Tag the group env=test."
 SENT = _message("User", NEW)
 # What the service answered a message it took, live: the message, with an empty ID.
 CREATED = {"id": EMPTY_ID, "text": NEW, "author": {"role": "User"}}
+# What 'thread send --no-wait' prints for it: the message with its thread's ID, and without the empty ID.
+PRINTED = {"threadId": THREAD, "text": NEW, "author": {"role": "User"}}
 # The limit of the wait after the message: 'thread wait's default --timeout, which send keeps.
 WAIT_LIMIT = 3600
 # How long send checks a thread that reads PendingApproval with nothing waiting before it asks.
@@ -274,6 +280,13 @@ ANSWERS = {
 
 class ThreadSendMatrixTests(AgentApiTestCase):
 
+    def _assert_logged(self, logged, *texts):
+        """That the CLI command logged one line holding each of texts, a warning or its error, or with no texts,
+        nothing."""
+        self.assertEqual(len(logged), 1 if texts else 0, logged)
+        for text in texts:
+            self.assertIn(text, logged[0])
+
     def _check(self, start, scenario, yes, terminal, no_wait, answer, arrives):
         """Run 'thread send' once against a fresh thread and clock, and check what it promises."""
         self.requests.clear()
@@ -289,6 +302,7 @@ class ThreadSendMatrixTests(AgentApiTestCase):
                   "none": {"side_effect": NoTTYException}}[terminal]
         with patch("knack.prompting.prompt_y_n", **prompt) as asked:
             code, output, errors = self._run("send", "-t", THREAD, "--message", NEW, *flags)
+        logged = notices(errors)
 
         asks = start.asks is not None and not yes
         self.assertEqual(asked.called, asks, errors)
@@ -301,7 +315,7 @@ class ThreadSendMatrixTests(AgentApiTestCase):
                 # Declined, or no terminal to ask in: nothing is sent, and the wait before the question had its limit.
                 self.assertEqual(thread.posts, [])
                 self.assertNotEqual(code, 0)
-                self.assertIn("Operation cancelled." if terminal == "no" else "use --yes", errors)
+                self._assert_logged(logged, "Operation cancelled." if terminal == "no" else "use --yes")
                 self.assertLessEqual(clock[0], CHECK_LIMIT)
                 return
         self.assertEqual(len(thread.posts), 1, errors)
@@ -314,26 +328,24 @@ class ThreadSendMatrixTests(AgentApiTestCase):
             self.assertNotEqual(code, 0)
             self.assertEqual(output, "")
             if answer == 422:
-                self.assertIn("so it can't take another message yet", errors)
+                self._assert_logged(logged, "so it can't take another message yet")
             else:
                 # The message may have arrived, so the error says how to check before sending it again.
-                self.assertIn("so it may or may not have reached the agent. Before you send it again, check with "
-                              f"'az sre thread list-messages --thread-id {THREAD}'", errors)
+                self._assert_logged(logged, "so the message may or may not have reached the agent. Before you run the "
+                                    f"CLI command again, check with 'az sre thread list-messages --thread-id {THREAD}'")
             return
         if no_wait:
-            self.assertEqual((code, json.loads(output) if output else None), (0, CREATED), errors)
+            self.assertEqual((code, json.loads(output) if output else None), (0, PRINTED), errors)
+            self._assert_logged(logged)
             return
         self.assertLessEqual(clock[0] - sent_at, WAIT_LIMIT)
         self.assertEqual(code, scenario.code, errors)
-        if scenario.warning:
-            self.assertIn(scenario.warning, errors)
-        if scenario.warning != EARLIER_TURN:
-            self.assertNotIn(EARLIER_TURN, errors)
         if scenario.error:
-            self.assertIn(f"Sent the message to thread '{THREAD}', but waiting for the agent's reply failed:", errors)
-            self.assertIn(scenario.error, errors)
+            self._assert_logged(logged, f"Sent the message to thread '{THREAD}', but waiting for the agent's reply "
+                                "failed:", scenario.error)
             self.assertEqual(output, "")
             return
+        self._assert_logged(logged, *([scenario.warning] if scenario.warning else []))
         final = thread.timelines[1][-1][2]
         written = [message["text"] for message in final[final.index(SENT) + 1:] if message["text"]]
         reply = json.loads(output)["reply"]
@@ -342,27 +354,37 @@ class ThreadSendMatrixTests(AgentApiTestCase):
             if message["text"] and message["author"]["role"] == "SREAgent":
                 self.assertNotIn(message["text"], reply)
 
-    def test_each_start_flag_and_answer_to_the_message(self):
-        # Each starting state, with and without --yes, a terminal and --no-wait, and each answer the service can give
-        # the message. Where the message is sent and taken, the agent then answers it. Nothing is sent once the user
-        # declines, or without a terminal to ask in, and --no-wait matters only once the service takes the message:
-        # any other answer fails before the wait.
-        for name, start in STARTS.items():
-            scenario = next(iter(_scenarios(name == RUNNING).values()))
-            for yes in (False, True):
-                for terminal in ("yes", "no", "none") if start.asks and not yes else ("none",):
-                    sent = not start.asks or yes or terminal == "yes"
-                    for answer_name, (answer, arrives) in ANSWERS.items() if sent else [("201", (201, True))]:
-                        for no_wait in (False, True) if sent and answer == 201 else (False,):
-                            with self.subTest(start=name, yes=yes, terminal=terminal, no_wait=no_wait,
-                                              answer=answer_name):
-                                self._check(start, scenario, yes, terminal, no_wait, answer, arrives)
+    def _each_flag_and_answer(self, name):
+        """From the starting state name, with and without --yes, a terminal and --no-wait, and each answer the service
+        can give the message. Where the message is sent and taken, the agent then answers it. Nothing is sent once the
+        user declines, or without a terminal to ask in, and --no-wait matters only once the service takes the message:
+        any other answer fails before the wait."""
+        start = STARTS[name]
+        scenario = next(iter(_scenarios(name == RUNNING).values()))
+        for yes in (False, True):
+            for terminal in ("yes", "no", "none") if start.asks and not yes else ("none",):
+                sent = not start.asks or yes or terminal == "yes"
+                for answer_name, (answer, arrives) in ANSWERS.items() if sent else [("201", (201, True))]:
+                    for no_wait in (False, True) if sent and answer == 201 else (False,):
+                        with self.subTest(yes=yes, terminal=terminal, no_wait=no_wait, answer=answer_name):
+                            self._check(start, scenario, yes, terminal, no_wait, answer, arrives)
 
-    def test_each_start_and_what_the_agent_then_does(self):
-        for name, start in STARTS.items():
-            for scenario_name, scenario in _scenarios(name == RUNNING).items():
-                with self.subTest(start=name, scenario=scenario_name):
-                    self._check(start, scenario, True, "none", False, 201, True)
+    def _what_the_agent_then_does(self, name):
+        """From the starting state name, each thing the agent can do after the message."""
+        start = STARTS[name]
+        for scenario_name, scenario in _scenarios(name == RUNNING).items():
+            with self.subTest(scenario=scenario_name):
+                self._check(start, scenario, True, "none", False, 201, True)
+
+
+# A test of each kind for each starting state, named for it: a failure names its starting state, and its subtests name
+# the rest of the cell.
+for _name in STARTS:
+    _slug = re.sub(r"\W+", "_", _name).strip("_").lower()
+    setattr(ThreadSendMatrixTests, f"test_each_flag_and_answer_from_{_slug}",
+            lambda self, name=_name: self._each_flag_and_answer(name))
+    setattr(ThreadSendMatrixTests, f"test_what_the_agent_then_does_from_{_slug}",
+            lambda self, name=_name: self._what_the_agent_then_does(name))
 
 
 # The recorded runs asked the agent to run a wait with its Azure CLI tool, and to reply DONE once it had finished.
@@ -381,6 +403,9 @@ WAIT_B = "az group wait -n rg --custom tags.b --interval 10 --timeout 280"
 B_INTRO = _agent("Running the specified Azure CLI wait command.")
 FACTS_ASK = _message("User", "Write a numbered list of 150 short facts about resource groups, and run nothing.")
 FACTS = _agent("1. A resource group holds resources that share a lifecycle.\n2. It belongs to one subscription.")
+# The live run of Dec 15 started each thread with this turn.
+READY_ASK = _message("User", "Reply with the word READY only, and run nothing.")
+READY = _agent("READY")
 
 
 def _read(at, state, *added, intro=EARLIER_INTRO, ended=False):
@@ -420,10 +445,28 @@ class _SequenceTestCase(AgentApiTestCase):
 
 
 class RecordedSequenceTests(_SequenceTestCase):
-    """The sequences that the two live runs of Dec 14 recorded (see the plan's `thread send` section), through
-    'thread send' and through 'thread wait' after it. Runs 1 to 6 are the first live run's, and a1 to c3 the second's.
-    The reply each one prints must be the agent's answer to the last message the service took, never the earlier
-    turn's, and without the warning that it may be."""
+    """The sequences that the live runs of Dec 14 and Dec 15 recorded (see the plan's `thread send` and `thread wait`
+    sections), through 'thread send' and through 'thread wait' after it. Runs 1 to 6 are the first live run's of Dec 14,
+    and a1 to c3 the second's. The reply each one prints must be the agent's answer to the last message the service
+    took, never the earlier turn's, and without the warning that it may be."""
+
+    def test_a_message_listed_while_the_thread_still_reads_idle(self):
+        # The live run of Dec 15: in two threads, a read right after the service took the message, before the first
+        # read of Processing, gave Idle with the message listed and nothing after it. The agent hadn't started on it,
+        # so the wait goes on through Processing, which lasted while the agent wrote its long answer, and prints the
+        # answer, with nothing else logged.
+        before = [(0, "Idle", [READY_ASK, READY])]
+        after = [(0, "Idle", [READY_ASK, READY, FACTS_ASK]), (0.5, "Processing", [READY_ASK, READY, FACTS_ASK]),
+                 (10, "Idle", [READY_ASK, READY, FACTS_ASK, FACTS])]
+        for waits in ("send", "thread wait after send --no-wait"):
+            with self.subTest(waits=waits):
+                self._thread(before, after)
+                if waits == "send":
+                    code, output, errors = self._send_message(FACTS_ASK)
+                else:
+                    self.assertEqual(self._send_message(FACTS_ASK, "--no-wait")[0], 0)
+                    code, output, errors = self._run("wait", "-t", THREAD)
+                self.assertEqual((code, json.loads(output)["reply"], notices(errors)), (0, FACTS["text"], []), errors)
 
     def test_a_run_with_nothing_sent_during_it(self):
         # Run 1, the control: the thread read PendingApproval until the agent command ended, then Processing while the
@@ -571,10 +614,9 @@ class RecordedSequenceTests(_SequenceTestCase):
 
 class EarlierTurnTests(_SequenceTestCase):
     """Sequences no run recorded, in which a message is sent while an approved agent command from the turn before it
-    runs, and the thread reads PendingApproval after the message, with nothing after it yet, while that agent command
-    still runs. The CLI warns
-    that the reply may be the end of that earlier turn when the agent command has finished by the first sign of the
-    agent starting on the message, Processing or a message after it, and only then."""
+    runs. The CLI warns that the reply may be the end of that earlier turn when it saw the agent command run, at
+    'thread send''s check before sending or at a check of the wait, and the agent command had finished by the first
+    sign of the agent starting on the message, Processing or a message after it, and only then."""
 
     def test_the_earlier_turns_run_ends_before_the_agent_starts_on_the_message(self):
         # Once the run has ended, the thread reads Processing while the agent ends the earlier turn, whose DONE comes
@@ -595,6 +637,17 @@ class EarlierTurnTests(_SequenceTestCase):
                 self._thread(during, after)
                 self.assertEqual(self._send_message(PONG_ASK, "--no-wait")[0], 0)
                 self.assertEqual(self._waited(warns=True), "DONE")
+
+    def test_the_earlier_turns_run_ends_while_send_sends_the_message(self):
+        # send's check before sending saw the earlier turn's agent command run, and it ended before the service took
+        # the message, so no check of the wait sees it run: the thread reads Processing from the first check, and the
+        # earlier turn's DONE comes after the message. send saw the run, so it warns.
+        during = [_read(0, "PendingApproval")]
+        after = [_read(0, "Processing", PONG_ASK, ended=True), _read(2, "Idle", PONG_ASK, DONE, ended=True)]
+        self._thread(during, after)
+        code, output, errors = self._send_message(PONG_ASK)
+        self.assertEqual((code, json.loads(output)["reply"]), (0, "DONE"), errors)
+        self.assertIn(EARLIER_TURN, errors)
 
     def test_the_earlier_turns_run_has_ended_when_one_for_the_message_runs(self):
         # The first sign of the agent starting on the message is an agent command for it, one that needed no
@@ -618,9 +671,10 @@ class EarlierTurnTests(_SequenceTestCase):
 
     def test_the_earlier_turns_run_still_runs_when_the_agent_starts_on_the_message(self):
         # The agent starts on the message while the run goes on, as in the live runs: the thread reads Processing, or
-        # lists the answer while it still reads PendingApproval. The whole thread is read once, at that first sign, so
-        # the run may end before the answer, as in the second and fourth sequences. The reply is the answer, without
-        # the warning.
+        # lists the answer while it reads PendingApproval or Idle. The whole thread is read once, at that first sign,
+        # so the run may end before the answer, as in the second and fourth sequences. In the last two, the wait has
+        # found the last user message before that read, and the run's agent command comes before that message, so the
+        # read must still start at the beginning of the thread. The reply is the answer, without the warning.
         during = [_read(0, "PendingApproval")]
         sequences = {
             "Processing, then the answer during the run": [
@@ -641,6 +695,12 @@ class EarlierTurnTests(_SequenceTestCase):
                 _read(0, "PendingApproval", PONG_ASK), _read(1, "Processing", PONG_ASK),
                 _read(2, "PendingApproval", PONG_ASK), _read(2.5, "Processing", PONG_ASK, ended=True),
                 _read(3.5, "Idle", PONG_ASK, PONG, ended=True)],
+            "the answer listed with Idle during the run": [
+                _read(0, "PendingApproval", PONG_ASK), _read(1, "Idle", PONG_ASK, PONG),
+                _read(60, "Idle", PONG_ASK, PONG, ended=True)],
+            "Idle, then PendingApproval during the run, then Processing": [
+                _read(0, "Idle", PONG_ASK), _read(1, "PendingApproval", PONG_ASK), _read(2, "Processing", PONG_ASK),
+                _read(3.5, "Idle", PONG_ASK, PONG), _read(60, "Idle", PONG_ASK, PONG, ended=True)],
         }
         for name, after in sequences.items():
             with self.subTest(sequence=name, waits="send"):

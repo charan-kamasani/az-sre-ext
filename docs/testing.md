@@ -79,7 +79,7 @@ is a wheel snapshot, not a live symlink to source:
 cd src/sre
 python -m build --wheel
 az extension remove --name sre
-az extension add --source dist/sre-1.0.0b1-py3-none-any.whl -y
+az extension add --source dist/sre-1.0.1b1-py3-none-any.whl -y
 ```
 
 **For read-only / idempotent checks**, use your long-lived test agent

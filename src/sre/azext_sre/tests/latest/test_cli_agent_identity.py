@@ -82,6 +82,13 @@ def _strip_write_only(agent):
     return view
 
 
+# More requests than any test sends. A loop in a CLI command that doesn't stop would otherwise spin on the fake's
+# answers, which repeat, until something killed the run; past this, the test fails instead. It's an Exception,
+# unlike the agent API fake's _RunawayLoop, since AAZ's LRO poller sends a long-running operation's requests on a
+# thread of its own, and gives the CLI command only an Exception that one raises.
+MAX_REQUESTS = 1000
+
+
 class FakeArm:
     """In-memory Microsoft.App/agents and user-assigned identities."""
 
@@ -94,6 +101,7 @@ class FakeArm:
     def __init__(self):
         self.resources = {}
         self.requests = []
+        self.request_count = 0
         self.injected = []
         self.operations = {}
         self.lro_statuses = ["InProgress", "Succeeded"]
@@ -153,6 +161,9 @@ class FakeArm:
     # ---- transport -----------------------------------------------------------------------
     def send(self, adapter, request, **kwargs):
         del adapter
+        self.request_count += 1
+        if self.request_count > MAX_REQUESTS:
+            raise AssertionError(f"A CLI command sent more than {MAX_REQUESTS} requests.")
         url = urlparse(request.url)
         if url.hostname == "myagent.abc.swedencentral.azuresre.ai":
             self.requests.append((request.method, url.path, None, None))
@@ -660,11 +671,15 @@ class AgentCreateTests(AgentCliTestCase):
 
     def test_create_waits_for_the_settings_update_to_finish(self):
         self.arm.patch_is_async = True
-        code, _, errors = self.invoke(*self.CREATE, "--monthly-unit-limit", "700",
-                                      "--experimental-settings", '{"EnableWorkspaceTools": true}', "-o", "none")
+        code, output, errors = self.invoke(*self.CREATE, "--monthly-unit-limit", "700",
+                                           "--experimental-settings", '{"EnableWorkspaceTools": true}', "-o", "json")
         self.assertEqual(code, 0, errors)
         self.assertEqual(self.arm.writes("/agents/myagent")[-1], ("PATCH", {"properties": {
             "experimentalSettings": {"EnableWorkspaceTools": True}, "monthlyAgentUnitLimit": 700}}))
+        # The output shows what the PATCH set: in a lab, its absence looked like the flags weren't set.
+        properties = json.loads(output)["properties"]
+        self.assertEqual((properties.get("experimentalSettings"), properties.get("monthlyAgentUnitLimit")),
+                         ({"EnableWorkspaceTools": True}, 700))
         code, _, errors = self.invoke("sre", "agent", "update", "-g", "rg", "-n", "myagent", "--tags", "env=prod",
                                       "-o", "none")
         self.assertEqual(code, 0, errors)
@@ -823,6 +838,55 @@ class AgentLifecycleTests(AgentCliTestCase):
         code, _, errors = self.invoke(
             "sre", "agent", "update", "-g", "rg", "-n", "myagent", "--default-model", "null", "-o", "none")
         self.assertEqual(code, 0, errors)
+
+    def test_action_configuration_without_an_identity_keeps_the_agents(self):
+        # --action-configuration replaces the whole object, and the service rejects one without an identity. In a lab,
+        # '{mode:Review}' failed so on an agent linked to Application Insights.
+        identity = self.arm.add_identity("agent-identity")
+        action = {"mode": "Autonomous", "identity": identity, "accessLevel": "High"}
+        app_insights = {"logConfiguration": {"applicationInsightsConfiguration": {"appId": "app-1",
+                                                                                   "connectionString": "cs"}}}
+        for label, properties, method in (("PUT", {}, "PUT"),
+                                          ("PATCH on an App Insights agent", app_insights, "PATCH")):
+            with self.subTest(label):
+                self.arm.requests.clear()
+                self.arm.add_agent(identity={"type": "UserAssigned", "userAssignedIdentities": {identity: {}}},
+                                   properties={"actionConfiguration": dict(action), **copy.deepcopy(properties)})
+                for given, stored in (("{mode:Review}", {**action, "mode": "Review"}),
+                                      ("{mode:Review,access-level:Low}", {**action, "mode": "Review", "accessLevel": "Low"})):
+                    code, _, errors = self.invoke(
+                        "sre", "agent", "update", "-g", "rg", "-n", "myagent", "--action-configuration", given,
+                        "-o", "none")
+                    self.assertEqual(code, 0, errors)
+                    self.assertEqual(self.arm.agent()["properties"]["actionConfiguration"], stored)
+                self.assertEqual({m for m, _ in self.arm.writes()}, {method})
+
+    def test_action_configuration_without_an_identity_on_an_agent_without_one(self):
+        # A live check's agent from 'agent create' had no action configuration, so there was nothing to keep.
+        identity = self.arm.add_identity("agent-identity")
+        for agent_identity, used in (
+                ({"type": "SystemAssigned, UserAssigned", "userAssignedIdentities": {identity: {}}}, identity),
+                ({"type": "SystemAssigned"}, "system")):
+            with self.subTest(used=used):
+                self.arm.add_agent(identity=agent_identity)
+                code, _, errors = self.invoke("sre", "agent", "update", "-g", "rg", "-n", "myagent",
+                                              "--action-configuration", "{mode:Review}", "-o", "none")
+                self.assertEqual(code, 0, errors)
+                self.assertEqual(self.arm.agent()["properties"]["actionConfiguration"],
+                                 {"mode": "Review", "identity": used})
+        # With two user-assigned identities, it can't tell which one, and with no managed identity, there's none to use.
+        several = {"type": "UserAssigned", "userAssignedIdentities": {
+            identity: {}, self.arm.add_identity("second-identity"): {}}}
+        for agent_identity, missing in ((several, "more than one user-assigned identity"),
+                                        ({"type": "None"}, "no managed identity")):
+            with self.subTest(missing=missing):
+                self.arm.add_agent(identity=agent_identity)
+                self.arm.requests.clear()
+                code, _, errors = self.invoke("sre", "agent", "update", "-g", "rg", "-n", "myagent",
+                                              "--action-configuration", "{mode:Review}", "-o", "none")
+                self.assertNotEqual(code, 0)
+                self.assertIn(f"--action-configuration has no identity, and the agent has {missing}.", errors)
+                self.assertEqual(self.arm.writes(), [])
 
     def test_patch_update_removes_what_a_put_would_and_keeps_the_app_insights_link(self):
         self.arm.add_agent(tags={"env": "prod"}, properties={

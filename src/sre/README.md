@@ -8,7 +8,7 @@ agent's own data plane directly.
 ## How to install ##
 
 ```bash
-az extension add --source dist/sre-1.0.0b1-py3-none-any.whl -y
+az extension add --source dist/sre-1.0.1b1-py3-none-any.whl -y
 ```
 
 ## How to use ##

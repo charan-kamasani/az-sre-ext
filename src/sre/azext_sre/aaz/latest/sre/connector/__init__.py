@@ -14,5 +14,8 @@ from ._delete import *
 from ._list import *
 from ._list_secret import *
 from ._show import *
+from ._show_definition import *
+from ._show_status import *
+from ._test import *
 from ._update import *
 from ._wait import *

@@ -616,6 +616,41 @@ class ExtensionCommandCliTests(unittest.TestCase):
                 self.assertEqual([(r.host, r.body, r.auth) for r in posts],
                                  [(AGENT_HOST, '{"alert": "x"}', f"Bearer FAKE-TOKEN[{DATA_PLANE_AUDIENCE}]")])
 
+    def test_show_and_invoke_find_a_trigger_by_the_name_it_was_created_with(self):
+        # As in a lab: a trigger created through the agent's own API has its ID as its resource name.
+        trigger_id = "00000000-0000-4000-8000-0000000000c3"
+
+        def trigger(identifier):
+            return {"id": identifier, "name": "ticketing-pr-validation", "agentPrompt": "p", "triggerEnabled": True,
+                    "triggerUrl": f"https://{AGENT_HOST}/api/v1/httptriggers/trigger/{identifier}"}
+
+        for route in ("arm", "direct"):
+            with self.subTest(route=route):
+                self._reset()
+                self.service.store[("httpTriggers", trigger_id)] = trigger(trigger_id)
+                code, out, err = self._az(*self._command("http-trigger", "show", "--name", "Ticketing-PR-Validation"),
+                                          route=route)
+                self.assertEqual(code, 0, err)
+                self.assertEqual(json.loads(out)["name"], trigger_id)
+                code, _, err = self._az(*self._command("http-trigger", "invoke", "--name", "ticketing-pr-validation"),
+                                        route=route)
+                self.assertEqual(code, 0, err)
+                self.assertEqual([r.path for r in self.service.requests if r.method == "POST"],
+                                 [f"/api/v1/httptriggers/trigger/{trigger_id}"])
+
+                code, _, err = self._az(*self._command("http-trigger", "show", "--name", "nope"), route=route)
+                self.assertEqual(code, 3)
+                self.assertIn("nope", err)
+
+                # With two triggers of that name, neither is called.
+                self.service.store[("httpTriggers", "second-id")] = trigger("second-id")
+                self.service.requests.clear()
+                code, _, err = self._az(*self._command("http-trigger", "invoke", "--name", "ticketing-pr-validation"),
+                                        route=route)
+                self.assertNotEqual(code, 0)
+                self.assertIn("The agent has 2 HTTP triggers named 'ticketing-pr-validation'", err)
+                self.assertEqual([r for r in self.service.requests if r.method == "POST"], [])
+
     def test_invoke_sends_the_token_only_to_the_agents_own_endpoint(self):
         for route in ("arm", "direct"):
             for origin in (OTHER_AGENT_HOST, f"{AGENT_HOST}:8443"):
@@ -747,6 +782,24 @@ class ExtensionCommandCliTests(unittest.TestCase):
                 self.assertEqual(code, 0, err)
                 self.assertEqual(self.service.store[("scheduledTasks", "t1")]["agentMode"], "Autonomous")
 
+    def test_hook_activation_mode_is_accepted_in_any_case(self):
+        # The agent's API lists an on-demand hook as "ondemand".
+        hook = NOUNS["hook"].value
+        for route in ("arm", "direct"):
+            for given, sent in (("ondemand", "onDemand"), ("ONDEMAND", "onDemand"), ("Always", "always")):
+                with self.subTest(route=route, given=given):
+                    self._reset()
+                    value = json.dumps({**hook, "activationMode": given})
+                    code, _, err = self._az(*self._command("hook", "create", "-n", "h1", "--value", value), route=route)
+                    self.assertEqual(code, 0, err)
+                    self.assertEqual(self.service.store[("hooks", "h1")]["activationMode"], sent)
+        self._reset()
+        value = json.dumps({**hook, "activationMode": "sometimes"})
+        code, _, err = self._az(*self._command("hook", "create", "-n", "h1", "--value", value))
+        self.assertNotEqual(code, 0)
+        self.assertIn('--value.activationMode must be "always" or "onDemand"', err)
+        self.assertEqual(self._puts(), [])
+
     def test_skill_create_attaches_additional_files(self):
         folder = os.path.join(self.config_dir, "compliance")
         os.makedirs(os.path.join(folder, "refs"))
@@ -770,6 +823,29 @@ class ExtensionCommandCliTests(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertIn("--additional-file", err)
         self.assertEqual(self._puts(), [])
+
+    def test_file_paths_expand_home(self):
+        # A quoted path, such as one with a space, reaches the CLI with its ~.
+        home = os.path.join(self.config_dir, "my home")
+        os.makedirs(os.path.join(home, "compliance", "refs"))
+        self._write(os.path.join("my home", "compliance", "SKILL.md"),
+                    "---\nname: compliance\ndescription: Check deployments\n---\nSee refs/query.kql.\n")
+        self._write(os.path.join("my home", "compliance", "refs", "query.kql"), "AzureActivity\n")
+        self._write(os.path.join("my home", "readonly.py"), "print('deny writes')\n")
+        with patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}):
+            code, _, err = self._az(*self._command(
+                "skill", "create", "--file-path", "~/compliance/SKILL.md",
+                "--additional-file", "~/compliance/refs/query.kql"))
+            self.assertEqual(code, 0, err)
+            code, _, err = self._az(*self._command(
+                "subagent", "create", "--name", "sa1", "--value", json.dumps(NOUNS["subagent"].value),
+                "--pre-tool-use-script-file", "~/readonly.py"))
+            self.assertEqual(code, 0, err)
+        self.assertEqual(self.service.store[("skills", "compliance")]["additionalFiles"],
+                         [{"filePath": "refs/query.kql", "content": "AzureActivity\n"}])
+        self.assertEqual(self.service.store[("subagents", "sa1")]["hooks"], {"PreToolUse": [
+            {"type": "command", "matcher": "(?s:.*)", "timeout": 30, "failMode": "block",
+             "script": "print('deny writes')\n"}]})
 
 
 def _bash_command_lines(text):
