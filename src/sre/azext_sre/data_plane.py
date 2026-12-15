@@ -765,7 +765,7 @@ def _poll(cli_ctx, check, timeout, message):
 class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMessages):
     __doc__ = f"""Wait until the agent stops working on a thread.
 
-    Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message, or, in a thread a scheduled task's run, an HTTP trigger's call or an incident's alert started, to what that asks. The reply leaves out the agent's reasoning, its notes on the way, its steps with tools, such as "Terminal: ...", and data for the portal, such as a chart's; 'az sre thread list-messages' shows every message. When the agent is waiting for an approval or for your answer to a question, the CLI command says so. If the agent stops with no reply to the last message listed, the CLI command checks again for up to {REPLY_GRACE_SECONDS} seconds, within --timeout, and if none is listed by then, prints the empty reply with a warning. While the thread reads PendingApproval because an approved agent command runs, the CLI command keeps waiting. The agent can answer a message sent during that run before the agent command ends: the thread then reads Idle, and the CLI command ends although the agent command still runs. If the CLI command sees an approved agent command from the turn before the last message run, and that agent command finishes before the thread shows the agent starting on that message, the CLI command warns that the reply may be the end of that turn. It fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message {NOT_STARTED_SECONDS} seconds after the CLI command began or after its last check that saw an approved agent command run.
+    Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message, or, in a thread a scheduled task's run, an HTTP trigger's call or an incident's alert started, to what that asks. The reply leaves out the agent's reasoning, its notes on the way, its steps with tools, such as "Terminal: ...", and data for the portal, such as a chart's; 'az sre thread list-messages' shows every message. When the agent is waiting for an approval or for your answer to a question, the CLI command says so. If the agent stops with no reply to the last message listed, the CLI command checks again for up to {REPLY_GRACE_SECONDS} seconds, within --timeout, and if none is listed by then, prints the empty reply with a warning. While the thread reads PendingApproval because an approved agent command runs, the CLI command keeps waiting. The agent can answer a message sent during that run before the agent command ends: the thread then reads Idle, and the CLI command ends although the agent command still runs. The CLI command warns that the reply may be the end of the turn before the last message only if one of its checks saw an approved agent command from that turn run, which a check sees only while the thread reads PendingApproval, and that agent command finished before the thread showed the agent starting on that message. It fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message {NOT_STARTED_SECONDS} seconds after the CLI command began or after its last check that saw an approved agent command run.
     {READ_ROLE_HELP}
 
     :example: Wait up to 10 minutes for the agent's reply
@@ -827,9 +827,10 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
     def _answered(self):
         """Whether a complete message follows the thread's last user message or trigger's prompt.
 
-        This assumes that the service lists a sent message by the time the request that sends it returns. The
-        live runs are consistent with that, but it isn't confirmed: until the new message is listed, the reply to
-        the message before it would count as the answer."""
+        This assumes that the service lists a sent message by the time the request that sends it returns: until the
+        new message is listed, the reply to the message before it would count as the answer. In the first live run on
+        Dec 14, the first full read after the service's answer listed each message sent, and in one run a full read
+        sent before that answer already did (see the plan's 'thread wait' section)."""
         messages = self._list_messages(skip=self._from)
         prompts = [index for index, message in enumerate(messages) if _is_prompt(message)]
         if not prompts:
@@ -1009,6 +1010,8 @@ class _NotIdempotent:
 
     def _general_error(self, status, message, page):
         # A gateway's 502 or 504 can come back after the agent got the request; a 503 says the service didn't take it.
+        # Checking _sending is defensive: what runs before or after the request does so through _call, whose CLI
+        # command gives its own errors, so only the request's errors come here.
         if self._sending and status in agent_api.GATEWAY_STATUSES and status not in agent_api.NOT_TAKEN_STATUSES:
             return AzureInternalError(self._may_have_arrived(f"{status} ({message or 'no details'})"))
         return super()._general_error(status, message, page)

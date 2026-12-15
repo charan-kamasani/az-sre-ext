@@ -27,7 +27,7 @@ rest.
 | The [Azure MCP Server](https://github.com/microsoft/mcp)'s SRE Agent tools (`tools/Azure.Mcp.Tools.SreAgent`) | Thread, approval and memory routes and bodies. |
 | [Agent permissions](https://learn.microsoft.com/azure/sre-agent/permissions) on Learn | The agent acts with its own identity, and asks for the user's permissions (on-behalf-of) when that identity lacks them. Only an SRE Agent Administrator can authorize that, and the agent doesn't keep the permissions. |
 | The built-in SRE Agent role definitions | Read from ARM with `az role definition list`. |
-| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` CLI commands against seven more test agents, the built `incident` and `approval` CLI commands and the phase 2 CLI commands against one more each on 2026-12-02, and the changes to phase 1's and phase 2's CLI commands up to then, `incident create` among them, against one more each on 2026-12-03. Six lab runs on 2026-12-09 used them on Azure Monitor incidents. Phase 1's changes after those ran against one more test agent, with Azure Monitor, on 2026-12-11, and phase 2's against another on 2026-12-09 and 2026-12-10. `thread send` and `wait` around an approved agent command ran against three more on 2026-12-14 ([first record][send-run], [second][send-run-2]). The changes that have run offline only are in [Still open](#still-open), items 6 and 7. |
+| Observed API behavior | About 670 requests against a test agent on 2026-11-30, then the built `thread` CLI commands against seven more test agents, the built `incident` and `approval` CLI commands and the phase 2 CLI commands against one more each on 2026-12-02, and the changes to phase 1's and phase 2's CLI commands up to then, `incident create` among them, against one more each on 2026-12-03. Six lab runs on 2026-12-09 used them on Azure Monitor incidents. Phase 1's changes after those ran against one more test agent, with Azure Monitor, on 2026-12-11, and phase 2's against another on 2026-12-09 and 2026-12-10. `thread send` and `wait` around an approved agent command ran against three more on 2026-12-14 ([first record][send-run], [second][send-run-2]), and the end of their wait against one more on 2026-12-15 ([record][idle-run]). The changes that have run offline only are in [Still open](#still-open), items 6 and 7. |
 
 The agent's API has no machine-readable description, so each route below was called on a running
 agent before it was planned. Details marked "to confirm live" haven't been seen on a running agent
@@ -280,9 +280,11 @@ REST:
   never to hand off to it answered the first message, and the main agent answered a `send` that
   followed.
 - In the live checks the agent was working on the message within 0.1 s of the call, and one-word
-  replies were done in 2 to 5 seconds. It may only start after the call returns (to confirm
-  live), so unless `--no-wait` is given, the CLI then waits like `thread wait`, which doesn't count
-  on that timing.
+  replies were done in 2 to 5 seconds. For messages sent to a thread during a run, the first live
+  run on Dec 14 recorded more: the first state read after the service's answer read `Processing`,
+  and in run 5 a state read sent before the answer already did ([record][send-run]; see
+  `thread wait`). Unless `--no-wait` is given, the CLI then waits like `thread wait`, which doesn't
+  count on that timing.
 - A gateway's 502 or 504 can come back after the agent got the request, as a 504 did for a
   decision on an agent command in a lab run and in the live run on Dec 11 (see
   `approval approve`), and so can a request that gets no answer. Then the CLI can't tell whether
@@ -345,12 +347,14 @@ REST:
     bullet.
   - Otherwise, it reads the thread again every second, as `thread wait` does, sends once the state
     changes, and asks only if the thread still reads `PendingApproval` after 60 seconds.
-- A message sent while an approved agent command runs, as two live runs on Dec 14 recorded it,
-  with a build of d795cf7. The first ([record][send-run]) sent a message while an approved
-  `az group wait` ran with the agent's identity, or in one thread with the caller's permissions,
-  in 12 threads, and ran a control with nothing sent during the run. Runs 1 to 6 of that record
-  were read every half second until the thread had read `Idle` for 2 minutes after the run, and
-  run 1 was the control. The second ([record][send-run-2]) ended the earlier turn's agent command
+- A message sent while an approved agent command runs, as two live runs on Dec 14 recorded it.
+  The first ([record][send-run]) sent a message while an approved `az group wait` ran, in 12
+  threads: runs 2 to 6 of that record, with a build of d795cf7, and seven earlier threads on
+  another test agent, for which the record names no build. The agent command ran with the agent's
+  identity, except in one of the seven, which ran it with the caller's permissions. Run 1, a
+  control with the same build, sent nothing during the run. Runs 1 to 6 were read every half
+  second until the thread had read `Idle` for 2 minutes after the run. The second
+  ([record][send-run-2]), with a build of d795cf7 too, ended the earlier turn's agent command
   during the turn for a message that asked for an agent command of its own, in 9 more threads.
   - The agent didn't finish the earlier turn first. In the control, the thread read `Processing`
     from 0.2 to 2.0 seconds after the agent command ended, and the agent ended the turn with the
@@ -396,13 +400,16 @@ REST:
     `thread wait` after `send --no-wait` (run 5). Since nothing from the earlier turn came after
     the new message in any of the 21 threads of the two runs, the CLI takes what follows the last
     user message as the reply. It warns that the reply may be the end of the earlier turn only when
-    it can't tell: when a check saw an approved agent command from before the last user message
-    run, and that agent command had finished by the first sign of the agent starting on the
-    message, `Processing` or a message after it. No run produced that: in runs 2 to 6, the thread
-    read `Processing` from the first read after the service took the message, and in the second
-    run, whenever `thread wait` saw A run, B's agent command already followed the message, while
-    the other CLI commands never saw A run and then end. Both runs ran one kind of agent command,
-    so an earlier turn's ending written after a message sent during a run stays in
+    the CLI command saw an approved agent command from before the last user message run, and that
+    agent command had finished by the first sign of the agent starting on the message,
+    `Processing` or a message after it. A CLI command sees an agent command run only at a check
+    that reads the thread as `PendingApproval`: `send`'s check before sending, which `--yes`
+    skips, or a check of the wait. So without such a check before the first sign, as in a
+    `thread wait` started after that agent command ended, or after `send --yes`, it doesn't warn
+    about a reply that could be the end of the earlier turn. No run recorded that case: in runs 2
+    to 6 and in the 9 threads of the second run, the thread read `Processing` after the message
+    while the earlier turn's agent command still ran. Both runs ran one kind of agent command, so
+    an earlier turn's ending written after a message sent during a run stays in
     [Still open](#still-open), item 6.
 - Unless `--no-wait` is given, the CLI then waits like `thread wait`. Output as for `create`,
   including when the wait fails after the message was sent. With `--no-wait`, the
@@ -490,7 +497,24 @@ REST:
   that user message on, and fails if the agent hasn't started within 60 seconds. It also assumes
   that a sent message is listed by the time the call that sends it returns. The live checks are
   consistent with that: in that run, the first full read after the service's answer listed each of
-  those six messages.
+  those six messages. In the live run on Dec 15 ([record][idle-run]), two reads right after the
+  service took a message, before the first `Processing` read, gave `Idle` with the message listed
+  and nothing after it.
+- Once the agent has started, a thread that reads `Idle` or `Waiting` ends the wait, and the reply
+  is what's listed after the last user message. The service lists a message only once it's
+  complete, so a thread that read `Idle` before the answer was listed would give an empty reply. No
+  live run recorded that. In the records of Dec 11 and Dec 14, 41 turns ended after `Processing`
+  with a known answer, and every read of the messages from the first `Idle` or `Waiting` read on
+  listed it; its `timeStamp`, which the service sets when the message completes, came 0.026 to
+  0.973 s before that read. The live run on Dec 15, with a build of 42ac7fed, aimed at it: in 20
+  turns, 10 of them with a 150-line answer that streamed for 6.5 to 14 s, no read gave `Idle`
+  without the answer, the answer's `timeStamp` came 0.04 to 0.47 s before the first `Idle` read,
+  and the ten CLI commands printed the whole answer ([record][idle-run]). That the service lists
+  the answer before it sets `Idle` is inferred: a window shorter than the gaps between the reads,
+  about 0.3 s, can't be ruled out. So when the thread reads `Idle` or `Waiting` with no reply
+  listed, neither an answer's text nor a question, the CLI checks again for up to 5 seconds, within
+  `--timeout`, and if none is listed by then, prints the empty reply with a warning that names
+  `list-messages`. That has run offline only.
 - An approved agent command that runs doesn't count as the agent starting on the last message
   either, since it may have started before that message, as when `send` sends during a run. The CLI
   keeps waiting while it runs, up to `--timeout`, and then as for any message: until the thread
@@ -501,9 +525,10 @@ REST:
   after a message sent during a run, that was the agent's answer to it in every recorded thread,
   also when `thread wait` kept waiting through the end of the earlier turn's agent command while
   one that the message asked for ran, in the second live run on Dec 14 ([record][send-run-2];
-  see `send`). When the CLI sees an agent command from the turn before the last message run, and
-  that agent command finishes before the thread shows the agent starting on that message, the CLI
-  warns that the reply may be the end of that turn (see `send`).
+  see `send`). When a check that read the thread as `PendingApproval` saw an agent command from
+  the turn before the last message run, and that agent command had finished by the first sign of
+  the agent starting on that message, the CLI warns that the reply may be the end of that turn,
+  and only then (see `send`).
 - States seen: `Processing`, `Idle`, `PendingApproval` (also while an agent command waits for
   authorization) and `Waiting` (the agent asked a question; `thread list-needs-attention` shows it
   pending on `Question`). The API reference also lists `Completed` and `Failed`. Neither has been
@@ -511,7 +536,10 @@ REST:
   `Idle`, with the agent's message saying so as the reply (to confirm live).
 - On `PendingApproval`, the CLI reads the whole thread, as `send` and `approval list` do, since an
   agent command waiting for a decision may be anywhere in it. The runs saw them only after the last
-  user message; the other case is covered offline. It says what the thread waits for:
+  user message; the other case is covered offline. It reads all of it at the first such check
+  only: later checks read again from the first message that holds an agent command that waits or
+  runs, or a tool call that waits, since its status can still change, and keep the messages before
+  it. It says what the thread waits for:
   agent commands waiting for approval, with `approval list`, `approve` and `reject`; agent commands
   waiting for authorization, with `approve --use-my-permissions`; and tool calls waiting for
   approval, with the portal. A thread also reads `PendingApproval` while an approved agent command
@@ -521,11 +549,11 @@ REST:
   and 121 to 153 seconds for an `az group wait`, and so it did in the control of the first live run
   on Dec 14. In runs 2 to 6 of that run, a message sent during the run made the thread read
   `Processing` at once, and `Idle` once the agent had answered it, while the agent command still
-  ran; `send`'s wait then ended before the agent command did ([record][send-run]; see `send`). In
-  the second, where the message asked for an agent command of its own, the thread read
-  `Processing` after the message, then `PendingApproval` from when the agent proposed that agent
-  command until it had run, and the earlier turn's agent command's end didn't change the state
-  ([record][send-run-2]).
+  ran; `send`'s wait in run 4, and `thread wait` after `send --no-wait` in run 5, then ended
+  before the agent command did ([record][send-run]; see `send`). In the second, where the message
+  asked for an agent command of its own, the thread read `Processing` after the message, then
+  `PendingApproval` from when the agent proposed that agent command until it had run, and the
+  earlier turn's agent command's end didn't change the state ([record][send-run-2]).
   So while the thread reads `PendingApproval`, an agent command runs and nothing waits, the CLI
   keeps waiting, up to `--timeout`, as during `Processing`. The CLI doesn't look for a tool call
   that runs, since none was seen in that state: in the run on Dec 11, the thread left
@@ -1300,16 +1328,20 @@ the earlier commands at tag `data-plane-thread-incident`.
    `approval`). `az vm run-command invoke` waited even with a read-only script. Whether that's the
    rule isn't known, so the `approval` help says only that the agent can ask before it runs an
    agent command, such as an Azure CLI or kubectl call that changes resources.
-6. **What changed after e18550e has run offline only, except what the Dec 14 runs checked:** the
-   live run on Dec 11 used a build of e18550e, and its report is in two PR comments:
+6. **What changed after e18550e has run offline only, except what the runs of Dec 14 and Dec 15
+   checked:** the live run on Dec 11 used a build of e18550e, and its report is in two PR comments:
    [the run, check by check][run-checks], and [the bug it found][run-bug]. Two live runs on Dec 14
-   ran `thread send` and `wait` around an approved agent command with a build of d795cf7, and
-   their records are in two more: [the first][send-run], and [the second][send-run-2], in which
-   the earlier turn's agent command ended during the turn for the new message (see `thread send`).
-   The next live run should check:
+   ran `thread send` and `wait` around an approved agent command with a build of d795cf7, in runs
+   1 to 6 of the first and in all of the second, and their records are in two more:
+   [the first][send-run], and [the second][send-run-2], in which the earlier turn's agent command
+   ended during the turn for the new message (see `thread send`). A live run on Dec 15, with a
+   build of 42ac7fed, checked when the thread reads `Idle` against when the answer is listed
+   ([record][idle-run]; see `thread wait`). The next live run should check:
    - `thread wait` started while an approved agent command runs for longer than 60 seconds, with
      nothing sent during the run, as in the first record's control, and `thread wait --timeout` on
      a thread that reads `PendingApproval` with nothing waiting, which none of these runs produced;
+   - `thread wait` while an approved agent command runs on a thread of more than 100 messages,
+     which it reads whole only at its first check that reads `PendingApproval`;
    - an earlier turn's ending written after a message sent during a run, which the CLI would print
      as the reply, with a warning only when the CLI saw that turn's agent command run and it
      finished before the agent started on the message: none came in the 21 threads of the two runs
@@ -1321,8 +1353,9 @@ the earlier commands at tag `data-plane-thread-incident`.
      waits, which should stop 10 minutes after the decision was sent, and `approve` and `reject`
      with `--approval-id` in upper case;
    - what the last runs couldn't produce: a `/status` that still reads `PendingAuthorization` right
-     after an answer of `Running`, a rejection without an answer, and a gateway's 502 or 504, or no
-     answer, to the request that starts a thread or sends a message;
+     after an answer of `Running`, a rejection without an answer, a gateway's 502 or 504, or no
+     answer, to the request that starts a thread or sends a message, and a thread that reads `Idle`
+     or `Waiting` after `Processing` before its reply is listed;
    - `incident show` with an alert's resource ID under a resource inside a group.
 7. **Phase 2 details marked "to confirm live" above:** incident IDs longer than 1,000 characters or
    with other characters, and whether an incident's title has a length limit; what PDF and Office
@@ -1354,6 +1387,7 @@ the earlier commands at tag `data-plane-thread-incident`.
 [api-checks]: https://github.com/charan-kamasani/az-sre-ext/pull/99#issuecomment-7634169702
 [send-run]: https://github.com/charan-kamasani/az-sre-ext/pull/99#issuecomment-7713778143
 [send-run-2]: https://github.com/charan-kamasani/az-sre-ext/pull/99#issuecomment-7716423135
+[idle-run]: https://github.com/charan-kamasani/az-sre-ext/pull/99#issuecomment-7741259533
 
 ## How the commands are built
 
