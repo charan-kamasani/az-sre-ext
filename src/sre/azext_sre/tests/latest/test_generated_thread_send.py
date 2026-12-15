@@ -6,9 +6,10 @@ state with --yes, a terminal and --no-wait, and with each answer to the message;
 does. The checks are what send promises, not how its code does it: the reply printed is what the agent wrote after the
 new message, never an earlier turn's; send exits 0 only when the agent answered the message, or with a warning that its
 help documents; it sends the message at most once, and not at all when the user declines or it refuses; when the
-service's answer leaves it unclear whether the message arrived, it says how to check before sending it again; it warns
-that the reply may be the end of an earlier turn only where the sequence calls for it; no wait goes past its limit; and
---no-wait returns as soon as the service answers the message.
+service's answer leaves it unclear whether the message arrived, it says how to check before sending it again; it logs
+only the warning or the error that the cell calls for, so it warns that the reply may be the end of an earlier turn only
+where the sequence calls for it; no wait goes past its limit; and --no-wait returns as soon as the service answers the
+message.
 
 A message sent while an approved agent command runs follows what the first live run of Dec 14 recorded (see the plan's
 `thread send` section): the thread reads Processing as soon as the service takes the message, the agent answers it
@@ -32,6 +33,7 @@ from unittest.mock import patch
 import requests
 from knack.prompting import NoTTYException
 
+from .cli_output import notices
 from .test_generated_thread import EMPTY_ID, MESSAGES, THREAD, AgentApiTestCase, _message, _tool_approval
 
 NEW = "Tag the group env=test."
@@ -276,6 +278,13 @@ ANSWERS = {
 
 class ThreadSendMatrixTests(AgentApiTestCase):
 
+    def _assert_logged(self, logged, *texts):
+        """That the CLI command logged one line holding each of texts, a warning or its error, or with no texts,
+        nothing."""
+        self.assertEqual(len(logged), 1 if texts else 0, logged)
+        for text in texts:
+            self.assertIn(text, logged[0])
+
     def _check(self, start, scenario, yes, terminal, no_wait, answer, arrives):
         """Run 'thread send' once against a fresh thread and clock, and check what it promises."""
         self.requests.clear()
@@ -291,6 +300,7 @@ class ThreadSendMatrixTests(AgentApiTestCase):
                   "none": {"side_effect": NoTTYException}}[terminal]
         with patch("knack.prompting.prompt_y_n", **prompt) as asked:
             code, output, errors = self._run("send", "-t", THREAD, "--message", NEW, *flags)
+        logged = notices(errors)
 
         asks = start.asks is not None and not yes
         self.assertEqual(asked.called, asks, errors)
@@ -303,7 +313,7 @@ class ThreadSendMatrixTests(AgentApiTestCase):
                 # Declined, or no terminal to ask in: nothing is sent, and the wait before the question had its limit.
                 self.assertEqual(thread.posts, [])
                 self.assertNotEqual(code, 0)
-                self.assertIn("Operation cancelled." if terminal == "no" else "use --yes", errors)
+                self._assert_logged(logged, "Operation cancelled." if terminal == "no" else "use --yes")
                 self.assertLessEqual(clock[0], CHECK_LIMIT)
                 return
         self.assertEqual(len(thread.posts), 1, errors)
@@ -316,26 +326,24 @@ class ThreadSendMatrixTests(AgentApiTestCase):
             self.assertNotEqual(code, 0)
             self.assertEqual(output, "")
             if answer == 422:
-                self.assertIn("so it can't take another message yet", errors)
+                self._assert_logged(logged, "so it can't take another message yet")
             else:
                 # The message may have arrived, so the error says how to check before sending it again.
-                self.assertIn("so the message may or may not have reached the agent. Before you run the CLI command "
-                              f"again, check with 'az sre thread list-messages --thread-id {THREAD}'", errors)
+                self._assert_logged(logged, "so the message may or may not have reached the agent. Before you run the "
+                                    f"CLI command again, check with 'az sre thread list-messages --thread-id {THREAD}'")
             return
         if no_wait:
             self.assertEqual((code, json.loads(output) if output else None), (0, PRINTED), errors)
+            self._assert_logged(logged)
             return
         self.assertLessEqual(clock[0] - sent_at, WAIT_LIMIT)
         self.assertEqual(code, scenario.code, errors)
-        if scenario.warning:
-            self.assertIn(scenario.warning, errors)
-        if scenario.warning != EARLIER_TURN:
-            self.assertNotIn(EARLIER_TURN, errors)
         if scenario.error:
-            self.assertIn(f"Sent the message to thread '{THREAD}', but waiting for the agent's reply failed:", errors)
-            self.assertIn(scenario.error, errors)
+            self._assert_logged(logged, f"Sent the message to thread '{THREAD}', but waiting for the agent's reply "
+                                "failed:", scenario.error)
             self.assertEqual(output, "")
             return
+        self._assert_logged(logged, *([scenario.warning] if scenario.warning else []))
         final = thread.timelines[1][-1][2]
         written = [message["text"] for message in final[final.index(SENT) + 1:] if message["text"]]
         reply = json.loads(output)["reply"]
