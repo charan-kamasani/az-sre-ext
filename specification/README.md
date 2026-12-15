@@ -19,8 +19,8 @@ regenerate (see [CONTRIBUTING.md](../CONTRIBUTING.md#regenerating-the-generated-
 ## Agent data plane (provisional)
 
 The agent's own API has no published contract yet. The preview
-`az sre thread` commands are generated from a provisional description of
-it, written in TypeSpec. It's based on the public
+`az sre thread`, `incident` and `approval` CLI commands are generated from a
+provisional description of it, written in TypeSpec. It's based on the public
 [API reference](https://sre.azure.com/docs/reference/api-reference) and
 checked against a running agent.
 
@@ -65,8 +65,12 @@ Deliberate choices:
   `modifiedTimestamp desc`, and `--top` is 25.
 - Message list: no `orderby` is declared. The service returns messages oldest
   first, which is the order the CLI wants.
-- Threads, messages, attention items and subagents spread `Record<unknown>`,
-  so fields the service adds are kept.
+- `Thread`, `Message`, `AttentionItem`, `Subagent`, `IncidentCounts`,
+  `StatusCount`, `Execution`, `ExecutionActionResult` and `OboScope` spread
+  `Record<unknown>`, so fields the service adds to them are kept. The list
+  wrappers, `ThreadList`, `AttentionItemList` and `MessageList`, and the
+  error body, `ErrorResponse` and `ErrorDetail`, don't, so a field the
+  service adds at their top level isn't kept.
 - Every operation declares one error shape,
   `{"error": {"code", "message"}}`, because it's the only one aaz-dev
   accepts. The service returns other shapes too.

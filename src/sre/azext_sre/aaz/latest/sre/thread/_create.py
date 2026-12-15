@@ -19,7 +19,7 @@ class Create(AAZCommand):
     """Start a thread and wait for the agent's reply.
 
     Prints the thread's ID, the agent's state and its reply. With --no-wait it prints the new thread as soon as it exists; run 'az sre thread wait' to wait for the reply later.
-    --subagent sends only the first message to that subagent; later messages go to the main agent. If the agent has no subagent by that name, the command fails before it sends the message.
+    --subagent sends only the first message to that subagent; later messages go to the main agent. If the agent has no subagent by that name, the CLI command fails before it sends the message.
     Needs a running agent and the SRE Agent Standard User or Administrator role on it.
 
     :example: Ask the agent a question and wait for its reply
