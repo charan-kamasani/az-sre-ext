@@ -28,6 +28,8 @@ from requests.exceptions import ReadTimeout, SSLError
 
 from azext_sre import COMMAND_LOADER_CLS, agent_api, data_plane
 
+from .cli_output import notices
+
 
 SUBSCRIPTION = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 ARM_SCOPE = "https://management.core.windows.net//.default"
@@ -773,6 +775,56 @@ class ThreadCommandTests(AgentApiTestCase):
                 self.assertIn(f"before it runs: {owner}.", errors)
                 self.assertNotIn(named, errors)
 
+    def test_wait_checks_again_when_the_agent_stops_before_its_reply_is_listed(self):
+        # No live run recorded a thread that read Idle or Waiting, after Processing, before the agent's reply was
+        # listed, but a window shorter than the gaps between the reads couldn't be ruled out. So after such a read the
+        # CLI checks again for up to REPLY_GRACE_SECONDS, and prints the reply once it's listed: an answer, also after a
+        # reasoning summary that came first, or a question, which counts also when only its userQuestion holds it.
+        ask = _message("User", "Which group should I tag?")
+        reasoning = _message("SREAgent", "**Choosing** I need the group's name.", messageType="Reasoning")
+        answer = _message("SREAgent", "Tag rg-web.")
+        question = _message("SREAgent", "Which environment?",
+                            userQuestion={"question": "Which environment?", "status": "Pending"})
+        field_only = {**question, "text": ""}
+        asked = f"waiting for your answer on thread '{THREAD}': Which environment?"
+        sequences = {
+            "Idle, then the answer": ("Idle", [[ask], [ask], [ask, answer]], "Tag rg-web.", []),
+            "Idle, with a reasoning summary, then the answer": (
+                "Idle", [[ask, reasoning], [ask, reasoning, answer]], "Tag rg-web.", []),
+            "Waiting, then the question": ("Waiting", [[ask], [ask, question]], "Which environment?", [asked]),
+            "Waiting, with the question in its field only": ("Waiting", [[ask, field_only]], "", [asked]),
+        }
+        for name, (state, listings, reply, warnings) in sequences.items():
+            with self.subTest(sequence=name):
+                self.requests.clear()
+                self._use_a_fake_clock()
+                self._route("GET", MESSAGES, _thread_states(
+                    ("Processing", [ask]), *((state, listing) for listing in listings)))
+                code, output, errors = self._run("wait", "-t", THREAD)
+                self.assertEqual((code, json.loads(output)), (0, {"threadId": THREAD, "state": state, "reply": reply}),
+                                 errors)
+                logged = notices(errors)
+                self.assertEqual(len(logged), len(warnings), logged)
+                for line, warning in zip(logged, warnings):
+                    self.assertIn(warning, line)
+
+    def test_wait_warns_when_no_reply_is_listed_after_the_agent_stops(self):
+        # When no reply is listed by then, the CLI prints the reply as it is, empty, with a warning that names
+        # list-messages, rather than wait for one until --timeout. The checks stop at --timeout too.
+        ask = _message("User", "Which group should I tag?")
+        for timeout, stops_at in ((3600, 1 + data_plane.REPLY_GRACE_SECONDS), (3, 3)):
+            with self.subTest(timeout=timeout):
+                clock = self._use_a_fake_clock()
+                self._route("GET", MESSAGES, _thread_states(("Processing", [ask]), ("Idle", [ask])))
+                code, output, errors = self._run("wait", "-t", THREAD, "--timeout", str(timeout))
+                self.assertEqual((code, json.loads(output)), (0, {"threadId": THREAD, "state": "Idle", "reply": ""}),
+                                 errors)
+                self.assertEqual(clock[0], stops_at)
+                logged = notices(errors)
+                self.assertEqual(len(logged), 1, logged)
+                self.assertIn(f"Thread '{THREAD}' reads Idle, but no reply to the last message is listed. Read the "
+                              f"thread with 'az sre thread list-messages --thread-id {THREAD}'", logged[0])
+
     def test_wait_gives_up_when_the_agent_doesnt_start(self):
         self._route("GET", MESSAGES, (200, {"value": [_message("User", "Why?")], "state": "Idle"}))
         self._use_a_fake_clock()
@@ -1517,16 +1569,15 @@ class ThreadCommandTests(AgentApiTestCase):
 
     def test_wait_leaves_a_scheduled_tasks_prompt_out_of_the_reply(self):
         # A scheduled task's run starts its thread with the task's prompt, written as the agent's message, as in a
-        # live run. Until the agent starts, the thread reads Idle with only that message.
+        # live run. Until the agent starts, the thread reads Idle with only that message, here for longer than
+        # REPLY_GRACE_SECONDS: if the prompt counted as an answer, the wait would end with no reply by then.
         prompt = _live_message(1, "SREAgent", '[SCHEDULED_TASK_EXECUTION]{"taskName":"daily-digest","agentPrompt":'
                                '"Reply with exactly the word TASKOK."}[/SCHEDULED_TASK_EXECUTION]')
         answer = _live_message(2, "SREAgent", "TASKOK")
-        self._route("GET", MESSAGES,
-                    (200, {"value": [], "state": "Idle"}),
-                    (200, {"value": [prompt], "state": "Idle"}),
-                    (200, {"value": [], "state": "Processing"}),
-                    (200, {"value": [], "state": "Idle"}),
-                    (200, {"value": [prompt, answer], "state": "Idle"}))
+        self._use_a_fake_clock()
+        self._route("GET", MESSAGES, _thread_states(
+            *[("Idle", [prompt])] * (data_plane.REPLY_GRACE_SECONDS + 5), ("Processing", [prompt]),
+            ("Idle", [prompt, answer])))
         self.assertEqual(self._invoke("wait", "-t", THREAD), {"threadId": THREAD, "state": "Idle", "reply": "TASKOK"})
         self.assertEqual(self._invoke("list-messages", "-t", THREAD), [prompt, answer])
 

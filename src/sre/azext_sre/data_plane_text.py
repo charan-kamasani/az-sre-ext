@@ -40,6 +40,14 @@ NOT_STARTED_SECONDS = 60
 # waiting. Its help gives it.
 CANCEL_SECONDS = 60
 
+# How long, in seconds, 'thread wait' checks again when the thread reads Idle or Waiting with no reply listed after the
+# last message, before it prints the reply as it is with a warning. It limits that wait in 'thread wait', where it never
+# goes past --timeout, and so in the wait of 'thread create' and 'thread send'. No live run recorded such a read after
+# Processing: in the run aimed at it, each answer's timeStamp, which the service sets when the message completes, came
+# 0.04 to 0.47 seconds before the first Idle read, and a window shorter than the gaps between its reads, about 0.3
+# seconds, couldn't be ruled out. The help of 'thread wait' gives it.
+REPLY_GRACE_SECONDS = 5
+
 # Why 'thread delete' asks first: its question starts with it, and so does its error without a terminal.
 THREAD_DELETE_WARNING = "Deleting a thread also deletes the scheduled tasks that run in it."
 

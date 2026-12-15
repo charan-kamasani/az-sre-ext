@@ -100,8 +100,8 @@ from .custom import (
     _agent_endpoint_origin, _arg_value, _check_agent_target, _check_connector_name, _is_azuresre_https_url,
     _is_knowledge_type, _token_object_id, _validate_agent_url)
 from .data_plane_text import (
-    APPROVAL_TIMEOUT_SECONDS, CANCEL_SECONDS, DEFAULT_THREAD_ORDER, NOT_STARTED_SECONDS, TEXT_VALUES_NOTE,
-    THREAD_DELETE_WARNING, THREAD_FILTER_FIELDS)
+    APPROVAL_TIMEOUT_SECONDS, CANCEL_SECONDS, DEFAULT_THREAD_ORDER, NOT_STARTED_SECONDS, REPLY_GRACE_SECONDS,
+    TEXT_VALUES_NOTE, THREAD_DELETE_WARNING, THREAD_FILTER_FIELDS)
 from .roles import (
     ADMIN_ROLE_HELP, ADMIN_ROLES, CONNECTOR_READ_ROLES, CONNECTOR_WRITE_ROLES, MEMORY_READ_ROLES, READ_ROLE_HELP,
     READ_ROLES, SCHEDULED_TASK_ROLES, WRITE_ROLES)
@@ -545,6 +545,13 @@ def _reply(messages):
     return text, replies
 
 
+def _reply_listed(messages):
+    """Whether messages list the agent's reply since the last message it answers: the text of an answer (see _reply), or
+    a question that waits for the user's answer, which its userQuestion holds whether or not the message has text."""
+    text, replies = _reply(messages)
+    return bool(text) or any(True for _ in _pending_questions(replies))
+
+
 def _shown(text):
     """Text the agent wrote, for a question or a warning, with each character that isn't printable escaped as repr()
     would, such as \\r or \\x1b, so that the terminal shows all of it and can't be made to show something else."""
@@ -758,7 +765,7 @@ def _poll(cli_ctx, check, timeout, message):
 class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMessages):
     __doc__ = f"""Wait until the agent stops working on a thread.
 
-    Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message, or, in a thread a scheduled task's run, an HTTP trigger's call or an incident's alert started, to what that asks. The reply leaves out the agent's reasoning, its notes on the way, its steps with tools, such as "Terminal: ...", and data for the portal, such as a chart's; 'az sre thread list-messages' shows every message. When the agent is waiting for an approval or for your answer to a question, the CLI command says so. While the thread reads PendingApproval because an approved agent command runs, the CLI command keeps waiting. The agent can answer a message sent during that run before the agent command ends: the thread then reads Idle, and the CLI command ends although the agent command still runs. If the CLI command sees an approved agent command from the turn before the last message run, and that agent command finishes before the thread shows the agent starting on that message, the CLI command warns that the reply may be the end of that turn. It fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message {NOT_STARTED_SECONDS} seconds after the CLI command began or after its last check that saw an approved agent command run.
+    Checks the thread every --interval seconds until the agent has answered the last message and stopped working on it, then prints the thread's ID, its state and the agent's reply to the last user message, or, in a thread a scheduled task's run, an HTTP trigger's call or an incident's alert started, to what that asks. The reply leaves out the agent's reasoning, its notes on the way, its steps with tools, such as "Terminal: ...", and data for the portal, such as a chart's; 'az sre thread list-messages' shows every message. When the agent is waiting for an approval or for your answer to a question, the CLI command says so. If the agent stops with no reply to the last message listed, the CLI command checks again for up to {REPLY_GRACE_SECONDS} seconds, within --timeout, and if none is listed by then, prints the empty reply with a warning. While the thread reads PendingApproval because an approved agent command runs, the CLI command keeps waiting. The agent can answer a message sent during that run before the agent command ends: the thread then reads Idle, and the CLI command ends although the agent command still runs. If the CLI command sees an approved agent command from the turn before the last message run, and that agent command finishes before the thread shows the agent starting on that message, the CLI command warns that the reply may be the end of that turn. It fails if the service reports that the run failed (state Failed), when --timeout is reached, or when the agent hasn't started on the last message {NOT_STARTED_SECONDS} seconds after the CLI command began or after its last check that saw an approved agent command run.
     {READ_ROLE_HELP}
 
     :example: Wait up to 10 minutes for the agent's reply
@@ -841,6 +848,8 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
         ready = start
         # When the thread began to read PendingApproval with nothing waiting (see _nothing_waits), or None.
         nothing_waits_since = None
+        # When the thread began to read Idle or Waiting with no reply listed (see REPLY_GRACE_SECONDS), or None.
+        unlisted_since = None
         # Whether the reply may be the end of the turn before the last message (see _EarlierTurn).
         earlier = _EarlierTurn(self.RUN_SEEN)
         self._from = 0
@@ -876,6 +885,17 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
                 elif started or self._answered():
                     earlier.started(lambda: self._whole_thread() if whole is None else whole)
                     messages = self._list_messages(skip=self._from) if whole is None else whole
+                    if state in ("Idle", "Waiting") and not _reply_listed(messages):
+                        # The agent stopped, but its reply isn't listed: no run recorded that, but the state may have
+                        # come before the listing, so check again for a while, never past --timeout.
+                        now = time.monotonic()
+                        unlisted_since = now if unlisted_since is None else unlisted_since
+                        deadline = min(unlisted_since + REPLY_GRACE_SECONDS, start + timeout)
+                        if now >= deadline:
+                            break
+                        time.sleep(min(interval, deadline - now))
+                        continue
+                    unlisted_since = None
                     if not _nothing_waits(thread_id, state, messages):
                         break
                     now = time.monotonic()
@@ -888,6 +908,7 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
                     time.sleep(min(interval, deadline - now))
                     continue
                 nothing_waits_since = None
+                unlisted_since = None
                 now = time.monotonic()
                 # --timeout ends every wait. Until the agent starts, so does NOT_STARTED_SECONDS from when it could
                 # start, which moves with each check while an approved agent command still runs.
@@ -913,6 +934,10 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
                 "to that message: an agent command from that turn finished before the thread showed the agent "
                 "starting on the message. Read the thread with 'az sre thread list-messages --thread-id %s' with the "
                 "same agent options.", thread_id, thread_id)
+        if state in ("Idle", "Waiting") and not _reply_listed(messages):
+            logger.warning(
+                "Thread '%s' reads %s, but no reply to the last message is listed. Read the thread with 'az sre thread "
+                "list-messages --thread-id %s' with the same agent options.", thread_id, state, thread_id)
         if state == "PendingApproval":
             waits = list(_waits_for(thread_id, messages))
             for kind, sentence in waits:
