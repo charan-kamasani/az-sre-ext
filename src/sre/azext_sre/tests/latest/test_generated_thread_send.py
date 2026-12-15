@@ -592,10 +592,9 @@ class RecordedSequenceTests(_SequenceTestCase):
 
 class EarlierTurnTests(_SequenceTestCase):
     """Sequences no run recorded, in which a message is sent while an approved agent command from the turn before it
-    runs, and the thread reads PendingApproval after the message, with nothing after it yet, while that agent command
-    still runs. The CLI warns
-    that the reply may be the end of that earlier turn when the agent command has finished by the first sign of the
-    agent starting on the message, Processing or a message after it, and only then."""
+    runs. The CLI warns that the reply may be the end of that earlier turn when it saw the agent command run, at
+    'thread send''s check before sending or at a check of the wait, and the agent command had finished by the first
+    sign of the agent starting on the message, Processing or a message after it, and only then."""
 
     def test_the_earlier_turns_run_ends_before_the_agent_starts_on_the_message(self):
         # Once the run has ended, the thread reads Processing while the agent ends the earlier turn, whose DONE comes
@@ -616,6 +615,17 @@ class EarlierTurnTests(_SequenceTestCase):
                 self._thread(during, after)
                 self.assertEqual(self._send_message(PONG_ASK, "--no-wait")[0], 0)
                 self.assertEqual(self._waited(warns=True), "DONE")
+
+    def test_the_earlier_turns_run_ends_while_send_sends_the_message(self):
+        # send's check before sending saw the earlier turn's agent command run, and it ended before the service took
+        # the message, so no check of the wait sees it run: the thread reads Processing from the first check, and the
+        # earlier turn's DONE comes after the message. send saw the run, so it warns.
+        during = [_read(0, "PendingApproval")]
+        after = [_read(0, "Processing", PONG_ASK, ended=True), _read(2, "Idle", PONG_ASK, DONE, ended=True)]
+        self._thread(during, after)
+        code, output, errors = self._send_message(PONG_ASK)
+        self.assertEqual((code, json.loads(output)["reply"]), (0, "DONE"), errors)
+        self.assertIn(EARLIER_TURN, errors)
 
     def test_the_earlier_turns_run_has_ended_when_one_for_the_message_runs(self):
         # The first sign of the agent starting on the message is an agent command for it, one that needed no

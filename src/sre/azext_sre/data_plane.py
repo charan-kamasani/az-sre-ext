@@ -687,13 +687,16 @@ class _EarlierTurn:
 
     After a message sent while an approved agent command from the turn before it runs, the agent could end that turn
     once the run is over, after the new message. In the live runs, the agent started on the new message at once, and
-    the earlier turn's ending never came. So the wait flags the reply only when it can't tell which turn the reply is
-    from: a check saw that agent command run before any sign that the agent had started on the message, and the
-    agent command had finished by the first sign, Processing or a complete message after the last user message."""
+    the earlier turn's ending never came. So the wait flags the reply when a check saw that agent command run before
+    any sign that the agent had started on the message, and the agent command had finished by the first sign,
+    Processing or a complete message after the last user message. A check sees it run only while the thread reads
+    PendingApproval: a check of the wait, or 'thread send''s check before sending, which _WaitAfterRun passes on. So
+    without such a check, as in a 'thread wait' started after the run, or after 'thread send --yes', the wait doesn't
+    flag a reply that could be the end of that turn."""
 
-    def __init__(self):
+    def __init__(self, seen=False):
         # Whether a check saw an agent command from before the last user message run, with no sign of a start since.
-        self._seen = False
+        self._seen = seen
         # Whether that agent command had finished by the first sign.
         self.ended = False
 
@@ -757,6 +760,9 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
     _result = None
     # Where the thread's last user message or trigger's prompt is, so later checks read the thread from there on.
     _from = 0
+    # Whether a check before the wait saw an approved agent command run before the last user message (see
+    # _WaitAfterRun).
+    RUN_SEEN = False
 
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
@@ -813,7 +819,7 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
         # When the thread began to read PendingApproval with nothing waiting (see _nothing_waits), or None.
         nothing_waits_since = None
         # Whether the reply may be the end of the turn before the last message (see _EarlierTurn).
-        earlier = _EarlierTurn()
+        earlier = _EarlierTurn(self.RUN_SEEN)
         self._from = 0
         progress = self.cli_ctx.get_progress_controller()
         progress.begin()
@@ -898,6 +904,15 @@ class ThreadWait(_AgentDataPlaneCommand, _MessagePages, _GeneratedThreadListMess
                 "%s --message <answer>' with the same agent options.",
                 thread_id, f": {questions}" if questions else "", thread_id)
         return {"threadId": thread_id, "state": state, "reply": reply}
+
+
+class _WaitAfterRun(ThreadWait):
+    """Not registered: the wait that 'thread send' runs after its check before sending saw an approved agent command
+    run (see ThreadSend._confirm). The message comes after that agent command, so the wait starts as one whose own
+    check saw it run before any sign of a start (see _EarlierTurn)."""
+
+    AZ_NAME = None
+    RUN_SEEN = True
 
 
 class _NotIdempotent:
@@ -996,16 +1011,16 @@ class _WaitsForReply(_NotIdempotent):
             if isinstance(name, str) and name != subagent and name.casefold() == subagent.casefold():
                 self.ctx.args.subagent = name
 
-    def _wait_for_reply(self, thread_id, done):
-        """Unless --no-wait, wait like 'thread wait'. done says what the request did; if the wait fails, the error
-        starts with it and says how to keep waiting, since running the CLI command again would send the message
-        again."""
+    def _wait_for_reply(self, thread_id, done, wait=ThreadWait):
+        """Unless --no-wait, wait like 'thread wait', with wait, ThreadWait or a subclass. done says what the request
+        did; if the wait fails, the error starts with it and says how to keep waiting, since running the CLI command
+        again would send the message again."""
         if _arg_value(self.ctx.args.no_wait):
             return
         keep_waiting = (f"Run 'az sre thread wait --thread-id {thread_id}' with the same agent options to wait for "
                         "the reply.")
         try:
-            self._reply = self._call(ThreadWait, thread_id=thread_id)
+            self._reply = self._call(wait, thread_id=thread_id)
         except KeyboardInterrupt:
             logger.warning("%s. %s", done, keep_waiting)
             raise
@@ -1090,6 +1105,8 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
 
     REQUEST = "sends the message"
     MAY_HAVE = "the message may or may not have reached the agent"
+    # Whether the check before sending saw an approved agent command run (see _confirm).
+    _saw_run = False
 
     @classmethod
     def _build_arguments_schema(cls, *args, **kwargs):
@@ -1104,6 +1121,7 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
         return schema
 
     def _before_sending(self):
+        self._saw_run = False
         self._check_subagent()
         if not _arg_value(self.ctx.args.yes):
             self._confirm(_arg_value(self.ctx.args.thread_id))
@@ -1115,9 +1133,10 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
     def _confirm(self, thread_id):
         """Ask first when the thread waits for an approval: the service cancels the pending approvals and the agent
         commands waiting on them, and runs the new message instead. While an approved agent command runs (see
-        _works_on_agent_command), nothing waits for a decision, so send without asking, as during Processing. A thread
-        that reads PendingApproval with nothing waiting or running gets the question only once it has read that way for
-        NOT_STARTED_SECONDS (see _nothing_waits)."""
+        _works_on_agent_command), nothing waits for a decision, so send without asking, as during Processing; the
+        message then comes after that agent command, so the wait after it starts as one that saw it run (see
+        _WaitAfterRun). A thread that reads PendingApproval with nothing waiting or running gets the question only once
+        it has read that way for NOT_STARTED_SECONDS (see _nothing_waits)."""
         # Only an approval needs the question. The message is sent even when the thread reads Processing, since the
         # agent can finish before the message arrives; if it hasn't, the service answers 422 (see _general_error).
         start = time.monotonic()
@@ -1126,7 +1145,10 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
             while True:
                 thread = self._call(_ThreadState, thread_id=thread_id)
                 state, messages = thread["state"], thread["messages"]
-                if state != "PendingApproval" or _works_on_agent_command(thread_id, state, messages):
+                if state != "PendingApproval":
+                    return
+                if _works_on_agent_command(thread_id, state, messages):
+                    self._saw_run = True
                     return
                 if not _nothing_waits(thread_id, state, messages) or time.monotonic() - start >= NOT_STARTED_SECONDS:
                     break
@@ -1147,7 +1169,8 @@ class ThreadSend(_WaitsForReply, _AgentDataPlaneCommand, _GeneratedThreadSend):
     def post_operations(self):
         super().post_operations()
         thread_id = _arg_value(self.ctx.args.thread_id)
-        self._wait_for_reply(thread_id, f"Sent the message to thread '{thread_id}'")
+        self._wait_for_reply(thread_id, f"Sent the message to thread '{thread_id}'",
+                             _WaitAfterRun if self._saw_run else ThreadWait)
 
     def _general_error(self, status, message, page):
         if status == 422:
